@@ -262,14 +262,17 @@ describe('the byline, the profile header and the comments from the map, with the
     const store = makeAtomStore()
     cookie = reader.session
     await open(`/article/${slug}`, store)
-    const held = () => [store.get(ProfileRecord.atom(writer.name)), store.get(CommentRecord.atom(id))]
+    const held = (): ReadonlyArray<Option.Option<unknown>> => [
+      store.get(ProfileRecord.atom(writer.name)),
+      store.get(CommentRecord.atom(id)),
+    ]
     const before = held()
     cookie = '' // the session is gone: every write is Unauthorized
     await submit('.article-meta .follow button')
     await type('.comment-form textarea', 'lost')
     await submit('.comment-form button')
     await submit('.mod-options button')
-    expect([before.map(Option.isSome), held(), comments(), all('.article-meta .follow button')]).toEqual([
+    expect([before.map((o) => Option.isSome(o)), held(), comments(), all('.article-meta .follow button')]).toEqual([
       [true, true],
       before,
       ['kept'],
