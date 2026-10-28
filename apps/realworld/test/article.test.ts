@@ -1,9 +1,10 @@
 // The article page, its comments and the editor in a browser: pages are server-rendered by the real `start` app and
 // hydrated by `startRouter`; Server Service calls go to the same app through `fetch`, which keeps the session cookie.
 // Node environment with a jsdom window installed below, as in auth.test.ts (`node:sqlite`).
+import { type AtomStore, makeAtomStore } from '@sleekstack/core'
 import { type Navigation, startRouter } from '@sleekstack/router'
 import { flush } from '@sleekstack/testing'
-import { Layer } from 'effect'
+import { Layer, Option } from 'effect'
 import { act } from 'react'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { builtinEnvironments } from 'vitest/environments'
@@ -15,6 +16,8 @@ vi.hoisted(() => {
 const { app } = await import('../server/app')
 const { pages } = await import('../src/app')
 const { QueriesLive } = await import('../src/layers')
+const { ProfileRecord } = await import('../src/modules/identity')
+const { CommentRecord } = await import('../src/modules/comments')
 const { default: ServerServicesLive } = await import('virtual:sleek/server')
 
 const browser = await builtinEnvironments.jsdom.setup(globalThis, { jsdom: { url: 'http://conduit.test/' } })
@@ -86,8 +89,8 @@ afterEach(async () => {
 const serve = (path: string) =>
   app.fetch(new Request(new URL(path, location.origin), { headers: cookie ? { cookie } : {} }))
 
-/** Loads `path` as a browser does: the server's page, hydrated by the router. */
-const open = async (path: string) => {
+/** Loads `path` as a browser does: the server's page, hydrated by the router (into `store`, as `main.tsx` gives one). */
+const open = async (path: string, store?: AtomStore) => {
   const response = await serve(path)
   expect(response.status).toBe(200)
   history.replaceState(null, '', path)
@@ -98,6 +101,7 @@ const open = async (path: string) => {
       container,
       layer: Layer.mergeAll(QueriesLive, ServerServicesLive),
       onError,
+      ...(store && { store }),
     }),
   )
   await flush()
@@ -111,6 +115,8 @@ const settle = async (run: () => unknown) => {
   await flush()
 }
 const submit = (selector: string) => settle(() => $(selector)!.closest('form')!.requestSubmit())
+const click = (selector: string) => settle(() => $(selector)!.click())
+const hover = (selector: string) => settle(() => $(selector)!.dispatchEvent(new MouseEvent('mouseenter')))
 const type = (selector: string, value: string) =>
   settle(() => {
     const field = $<HTMLInputElement | HTMLTextAreaElement>(selector)!
@@ -200,6 +206,75 @@ describe('article page', () => {
   it('an unknown article is the 404 page', async () => {
     const response = await serve('/article/no-such-article')
     expect([response.status, (await response.text()).includes('Page not found')]).toEqual([404, true])
+  })
+})
+
+// As main.tsx runs the app: one Store, so the Profile and Comment records outlive a page.
+describe('the byline, the profile header and the comments from the map, with the app Store', () => {
+  it('following on the byline shows on the profile header with no call, and unfollowing there shows on the byline', async () => {
+    const [writer, reader] = [await user(), await user()]
+    const slug = await post(writer.session, 'Followed')
+    cookie = reader.session
+    await open(`/article/${slug}`, makeAtomStore())
+    // Each page is prefetched before the write: its loader's author is older than the follow's answer.
+    await hover('.article-meta a.author')
+    await submit('.article-meta .follow button')
+    calls.mockClear()
+    await click('.article-meta a.author')
+    expect([location.pathname, calls.mock.calls, all('.user-info .follow button')]).toEqual([
+      `/profile/${writer.name}`,
+      [],
+      [`Unfollow ${writer.name}`],
+    ])
+
+    await hover('.preview-link')
+    await submit('.user-info .follow button')
+    calls.mockClear()
+    await click('.preview-link')
+    expect([location.pathname, calls.mock.calls, all('.article-meta .follow button')]).toEqual([
+      `/article/${slug}`,
+      [],
+      [`Follow ${writer.name}`],
+    ])
+  })
+
+  it('a posted comment appears from its record, and a deleted one is evicted and disappears', async () => {
+    const [writer, reader] = [await user(), await user()]
+    const slug = await post(writer.session, 'Commented')
+    const store = makeAtomStore()
+    cookie = reader.session
+    await open(`/article/${slug}`, store)
+    await type('.comment-form textarea', 'mine')
+    await submit('.comment-form button')
+    const id = String((await fn('CommentsApi.list', { slug })).value[0].id)
+    expect([comments(), Option.map(store.get(CommentRecord.atom(id)), (c) => c.body)]).toEqual([
+      ['mine'],
+      Option.some('mine'),
+    ])
+    await submit('.mod-options button')
+    expect([comments(), store.get(CommentRecord.atom(id))]).toEqual([[], Option.none()])
+  })
+
+  it('a write the server refuses changes nothing: a follow, a comment and a delete leave the map and the page', async () => {
+    const [writer, reader] = [await user(), await user()]
+    const slug = await post(writer.session, 'Refused')
+    const id = String((await comment(reader.session, slug, 'kept')).value.id)
+    const store = makeAtomStore()
+    cookie = reader.session
+    await open(`/article/${slug}`, store)
+    const held = () => [store.get(ProfileRecord.atom(writer.name)), store.get(CommentRecord.atom(id))]
+    const before = held()
+    cookie = '' // the session is gone: every write is Unauthorized
+    await submit('.article-meta .follow button')
+    await type('.comment-form textarea', 'lost')
+    await submit('.comment-form button')
+    await submit('.mod-options button')
+    expect([before.map(Option.isSome), held(), comments(), all('.article-meta .follow button')]).toEqual([
+      [true, true],
+      before,
+      ['kept'],
+      [`Follow ${writer.name}`],
+    ])
   })
 })
 

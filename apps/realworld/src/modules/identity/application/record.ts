@@ -1,0 +1,58 @@
+import type { AtomStore } from '@sleekstack/core'
+import { Store, useAtomValue } from '@sleekstack/ui'
+import { Effect, Option } from 'effect'
+import type { Profile } from '../domain/model'
+import { ProfileRecord, profileWire } from '../domain/record'
+
+// As for the Article record: `push` carries no fetch time, so each page entry and each acknowledged follow takes a tick,
+// and an entry keeps a profile followed or unfollowed since the entry before it.
+let clock = 0
+
+/** Per Store: the tick of the last page entry, of each profile's last acknowledged follow, and the loader results pushed. */
+interface Order {
+  entered: number
+  readonly acked: Map<string, number>
+  readonly pushed: WeakSet<object>
+}
+const orders = new WeakMap<AtomStore, Order>()
+const orderOf = (store: AtomStore) => {
+  let order = orders.get(store)
+  if (!order) orders.set(store, (order = { entered: 0, acked: new Map(), pushed: new WeakSet() }))
+  return order
+}
+
+// Loaders and services decode a profile with the same Schema, so a `ParseError` here is a defect.
+const push = (profile: Profile) => Effect.orDie(ProfileRecord.push(profileWire(profile)))
+
+/**
+ * Pushes `profiles`, from `loaded` (a page's loader result), the first time the Store sees it: they replace what the map
+ * holds, except a profile followed or unfollowed since the previous entry, as the load may be an older prefetch. One
+ * call per page: a second would start at the first one's tick.
+ */
+export const enterProfiles = (loaded: object, profiles: ReadonlyArray<Profile>) =>
+  Effect.flatMap(Store, (store) => {
+    const order = orderOf(store)
+    if (order.pushed.has(loaded)) return Effect.void
+    order.pushed.add(loaded)
+    const startedAt = order.entered
+    order.entered = ++clock
+    return Effect.forEach(
+      profiles.filter((p) => (order.acked.get(p.username) ?? -Infinity) < startedAt),
+      push,
+      { discard: true },
+    )
+  })
+
+/** Pushes `profile`, a follow's or unfollow's answer: no page entered after it replaces it with an older load. */
+export const pushFollowed = (profile: Profile) =>
+  Effect.flatMap(Store, (store) => {
+    orderOf(store).acked.set(profile.username, ++clock)
+    return push(profile)
+  })
+
+/** The Profile record of `profile`'s username, else `profile` itself (never pushed, or evicted). */
+export const useProfileRecord = (profile: Profile) =>
+  Effect.map(
+    useAtomValue(ProfileRecord.atom(profile.username)),
+    Option.getOrElse((): Profile => profile),
+  )

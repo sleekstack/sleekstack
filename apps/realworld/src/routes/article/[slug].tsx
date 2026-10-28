@@ -2,12 +2,12 @@
 import { type DraftSpec, useDraft } from '@sleekstack/model'
 import { Link, useLoader } from '@sleekstack/router'
 import { useAction, useAtomValue, useFormStatus, useLocal, useSetAtom } from '@sleekstack/ui'
-import { Effect } from 'effect'
+import { Effect, Either, Option } from 'effect'
 import { table } from 'virtual:sleekstack/routes'
 import { Article, FavoriteButton, formatDate, markdown, type Toggle, useArticle } from '../../modules/articles'
 import { ArticlesApi, CommentsApi } from 'virtual:sleek/rpc'
-import { Comment, NewComment } from '../../modules/comments'
-import type { Account } from '../../modules/identity'
+import { type Comment, CommentRecord, enterComments, NewComment, pushComment } from '../../modules/comments'
+import { type Account, enterProfiles, useProfileRecord } from '../../modules/identity'
 import { ErrorList, errorsOf, toHome } from '../../pages/form'
 import { article, authLoaders, comments, editLoaders, profileLoaders, viewer } from '../../pages/loaders'
 import { code, previewTargets } from '../_links'
@@ -42,13 +42,13 @@ const OwnerActions = function* ({ slug }: { slug: string }) {
   )
 }
 
-/** The author row: Edit and Delete for the author, Follow and Favorite for anyone else. */
+/** The author row, the author read from their Profile record: Edit and Delete for the author, Follow and Favorite for anyone else. */
 const ArticleMeta = function* ({ article, me }: { article: Article; me: Account | null }) {
   const api = yield* ArticlesApi
   const toggle: Toggle | null = me
     ? (a) => (a.favorited ? api.unfavorite({ slug: a.slug }) : api.favorite({ slug: a.slug }))
     : null
-  const { author } = article
+  const author = yield* useProfileRecord(article.author)
   return (
     <div class="article-meta">
       <Link
@@ -89,24 +89,17 @@ const CommentDraft = {
   toDto: (d) => Effect.succeed(d),
 } satisfies DraftSpec<NewComment, NewComment>
 
-/** The new-comment form; a posted comment goes to `onAdded` and the form clears. */
-const CommentForm = function* ({
-  slug,
-  me,
-  onAdded,
-}: {
-  slug: string
-  me: Account
-  onAdded: (comment: Comment) => void
-}) {
+/** The new-comment form; a posted comment is pushed into the map, its id goes to `onAdded` and the form clears. */
+const CommentForm = function* ({ slug, me, onAdded }: { slug: string; me: Account; onAdded: (id: string) => void }) {
   const api = yield* CommentsApi
   const draft = yield* useDraft(CommentDraft, undefined)
   const setBody = yield* useSetAtom(draft.field('body'))
   const [added, add] = yield* useAction(() =>
     Effect.flatMap(draft.toDto(), (comment) => api.add({ slug, comment })).pipe(
+      Effect.flatMap(pushComment),
       Effect.tap((comment) =>
         Effect.sync(() => {
-          onAdded(comment)
+          onAdded(comment.id)
           draft.reset()
         }),
       ),
@@ -139,24 +132,17 @@ const CommentForm = function* ({
   )
 }
 
-/** One comment; its author gets a delete button, and a deleted comment goes to `onDeleted`. */
-const CommentCard = function* ({
-  slug,
-  comment,
-  mine,
-  onDeleted,
-}: {
-  slug: string
-  comment: Comment
-  mine: boolean
-  onDeleted: (id: number) => void
-}) {
+/** The comment `id`, read from its record; its author gets a delete button. A delete evicts it, and it shows nothing. */
+const CommentCard = function* ({ slug, id, me }: { slug: string; id: string; me: Account | null }) {
   const api = yield* CommentsApi
   const [deleted, remove] = yield* useAction(() =>
-    api.delete({ slug, id: comment.id }).pipe(Effect.tap(() => Effect.sync(() => onDeleted(comment.id)))),
+    Effect.zipRight(api.delete({ slug, id: Number(id) }), CommentRecord.evict(id)),
   )
   const { pending } = yield* useFormStatus(deleted)
   const outcome = yield* useAtomValue(deleted)
+  const held = yield* useAtomValue(CommentRecord.atom(id))
+  if (Option.isNone(held)) return <></>
+  const comment = held.value
   const { author } = comment
   return (
     <div class="card">
@@ -183,7 +169,7 @@ const CommentCard = function* ({
           {author.username}
         </Link>
         <span class="date-posted">{formatDate(comment.createdAt)}</span>
-        {mine && (
+        {me?.username === author.username && (
           <form class="mod-options" action={remove}>
             <button type="submit" class="btn btn-sm btn-link" disabled={pending} aria-label="Delete comment">
               <i class="ion-trash-a"></i>
@@ -196,25 +182,32 @@ const CommentCard = function* ({
   )
 }
 
-/** Edits since the loader's list: `base` is the list they apply to, so a reloaded list drops them. */
-interface Edited {
+/** The ids of comments posted since the loader's list, newest first: `base` is that list, so a reloaded list drops them. */
+interface Posted {
   readonly base: ReadonlyArray<Comment>
-  readonly list: ReadonlyArray<Comment>
+  readonly ids: ReadonlyArray<string>
 }
 
-/** The comment form (or a sign-in prompt) and the comments, newest first. */
-const Comments = function* ({ slug, me }: { slug: string; me: Account | null }) {
-  const loaded = yield* Effect.either(useLoader(comments))
-  const [edited, setEdited] = yield* useLocal<Edited | null>(null)
-  if (loaded._tag === 'Left') return <div>The comments could not be loaded: try again.</div>
-  const base = loaded.right
-  const list = edited?.base === base ? edited.list : base
-  const edit = (f: (list: ReadonlyArray<Comment>) => ReadonlyArray<Comment>) =>
-    setEdited((prev) => ({ base, list: f(prev?.base === base ? prev.list : base) }))
+/** The comment form (or a sign-in prompt) and `listed`, the loader's comments, newest first: each from its record. */
+const Comments = function* ({
+  slug,
+  me,
+  listed,
+}: {
+  slug: string
+  me: Account | null
+  listed: Either.Either<ReadonlyArray<Comment>, unknown>
+}) {
+  const [posted, setPosted] = yield* useLocal<Posted | null>(null)
+  if (listed._tag === 'Left') return <div>The comments could not be loaded: try again.</div>
+  const base = listed.right
+  yield* enterComments(base)
+  const postedIds = (p: Posted | null) => (p?.base === base ? p.ids : [])
+  const ids = [...postedIds(posted), ...base.map((c) => String(c.id))]
   return (
     <>
       {me ? (
-        <CommentForm slug={slug} me={me} onAdded={(c) => edit((l) => [c, ...l])} />
+        <CommentForm slug={slug} me={me} onAdded={(id) => setPosted((p) => ({ base, ids: [id, ...postedIds(p)] }))} />
       ) : (
         <p>
           <Link table={table} loaders={authLoaders} code={code('login')} href="/login">
@@ -227,14 +220,8 @@ const Comments = function* ({ slug, me }: { slug: string; me: Account | null }) 
           to add comments on this article.
         </p>
       )}
-      {list.map((c) => (
-        <CommentCard
-          key={c.id}
-          slug={slug}
-          comment={c}
-          mine={me?.username === c.author.username}
-          onDeleted={(id) => edit((l) => l.filter((x) => x.id !== id))}
-        />
+      {ids.map((id) => (
+        <CommentCard key={id} slug={slug} id={id} me={me} />
       ))}
     </>
   )
@@ -245,6 +232,10 @@ const ArticleView = function* () {
   const me = yield* Effect.orElseSucceed(useLoader(viewer), () => null)
   if (shown._tag === 'Left') return <div class="container page">The article could not be loaded: try again.</div>
   const a = yield* useArticle(shown.right)
+  const listed = yield* Effect.either(useLoader(comments))
+  // The byline's and the comments' authors in one entry: a second entry on the page would start at this one's tick.
+  const commenters = Either.getOrElse(listed, () => []).map((c) => c.author)
+  yield* enterProfiles(shown.right, [shown.right.author, ...commenters])
   return (
     <div class="article-page">
       <div class="banner">
@@ -269,7 +260,7 @@ const ArticleView = function* () {
         <hr />
         <div class="row">
           <div class="col-xs-12 col-md-8 offset-md-2">
-            <Comments slug={a.slug} me={me} />
+            <Comments slug={a.slug} me={me} listed={listed} />
           </div>
         </div>
       </div>

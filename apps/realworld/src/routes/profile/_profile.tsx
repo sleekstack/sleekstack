@@ -1,11 +1,10 @@
 /** @jsxImportSource @sleekstack/ui */
-import { Result } from '@sleekstack/core'
 import { Link, useLoader } from '@sleekstack/router'
-import { useAction, useAtomValue, useDerivedAtom, useFormStatus } from '@sleekstack/ui'
-import { Effect, Option } from 'effect'
+import { useAction, useFormStatus } from '@sleekstack/ui'
+import { Effect } from 'effect'
 import { table } from 'virtual:sleekstack/routes'
 import { IdentityApi } from 'virtual:sleek/rpc'
-import type { Profile } from '../../modules/identity'
+import { enterProfiles, type Profile, pushFollowed, useProfileRecord } from '../../modules/identity'
 import {
   type ArticleSource,
   authLoaders,
@@ -22,19 +21,20 @@ import { code } from '../_links'
 
 const profileHref = (username: string) => `/profile/${encodeURIComponent(username)}`
 
-/** Follow or unfollow `user`; the button shows the server's answer. A signed-out viewer gets a link to `/login`. */
+/**
+ * Follow or unfollow `user`, a Profile record; the server's answer is pushed into the map, so every view of the record
+ * shows it. A signed-out viewer gets a link to `/login`.
+ */
 const Follow = function* ({ user, signedIn }: { user: Profile; signedIn: boolean }) {
   const api = yield* IdentityApi
-  const [result, run] = yield* useAction((): Effect.Effect<Profile, unknown> =>
-    (current.following ? api.unfollow : api.follow)({ username: current.username }),
+  const [result, run] = yield* useAction(() =>
+    Effect.flatMap((user.following ? api.unfollow : api.follow)({ username: user.username }), pushFollowed),
   )
-  const confirmed = yield* useDerivedAtom((get) => Option.getOrElse(Result.value(get(result)), () => user))
-  const current = yield* useAtomValue(confirmed)
   const { pending } = yield* useFormStatus(result)
-  const style = `btn btn-sm action-btn ${current.following ? 'btn-secondary' : 'btn-outline-secondary'}`
+  const style = `btn btn-sm action-btn ${user.following ? 'btn-secondary' : 'btn-outline-secondary'}`
   const label = (
     <>
-      <i class="ion-plus-round"></i> {current.following ? 'Unfollow' : 'Follow'} {current.username}
+      <i class="ion-plus-round"></i> {user.following ? 'Unfollow' : 'Follow'} {user.username}
     </>
   )
   if (!signedIn)
@@ -52,14 +52,15 @@ const Follow = function* ({ user, signedIn }: { user: Profile; signedIn: boolean
   )
 }
 
-/** Follow or unfollow `user`, or a link to `/login` for a signed-out viewer. */
+/** Follow or unfollow `user`, the Profile record, or a link to `/login` for a signed-out viewer. */
 export const FollowButton = (props: { user: Profile; signedIn: boolean }) => <Follow {...props} />
 
 const ProfileView = function* ({ favorites }: { favorites: boolean }) {
   const shown = yield* Effect.either(useLoader(profile))
   const me = yield* Effect.orElseSucceed(useLoader(viewer), () => null)
   if (shown._tag === 'Left') return <div class="container page">The profile could not be loaded: try again.</div>
-  const user = shown.right
+  yield* enterProfiles(shown.right, [shown.right])
+  const user = yield* useProfileRecord(shown.right)
   const source: ArticleSource = favorites ? favoritedArticles : authoredArticles
   return (
     <div class="profile-page">
