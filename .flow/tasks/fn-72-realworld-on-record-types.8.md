@@ -35,9 +35,22 @@ Found by task 1: `startRouter` calls `mount` and `hydrateMount` without a store,
 - [ ] TBD
 
 ## Done summary
-TBD
+`startRouter` takes an optional `store` (`StartOptions.store`, typed `Store['Type']` from `@sleekstack/ui`). When it is given, the hydrated first page and every page a navigation shows (the not-found page too) mount into that Store, hydration seeds it from the state script, and the router never disposes it, not even in `dispose()`. Without it, each page still gets a new Store. ADR 0058 (Proposed, draft) records the decision. The router README row and the CONTEXT `Store` entry are updated.
 
+Tests: `packages/router/src/__tests__/store.test.ts`. Each case is listed below with the acceptance item or R10 error it covers.
+- AC1: "with a store, an atom written on page a is read on page b and back on a".
+- AC2 and the R10 error "never disposed": "a given store is not disposed by navigation or by dispose()" (dispose spy, called 0 times).
+- AC2 default pin: "without a store, a navigation mounts the next page in a new Store".
+- AC3 and the R10 errors "seeds" and "malformed": "hydrating with a given store: the server state seeds it" and "...: a malformed state script is reported and seeds nothing" (one `HydratePayloadInvalid`).
+Before the fix, the three given-store cases failed: the store was ignored, and page b read `b 0`. The existing navigation tests pass unchanged. The fixture graph check output is byte-identical before and after.
+
+Finding for tasks 1 to 7 (stated in ADR 0058's Consequences): a given Store keeps records and `Atom.keepAlive` atoms across pages. A plain atom that no page reads is still dropped when idle, so it does not carry a value across a navigation. A probe confirmed this.
+
+Baseline: green (`pnpm turbo run test typecheck --filter=@sleekstack/router...`, pre-edit).
+
+stage: impl-review - skipped(config: REVIEW_MODE=none)
+Tier: implementer
 ## Evidence
-- Commits:
-- Tests:
+- Commits: 41f155993397795d2dec30d2af6e99ee3f27f427
+- Tests: pnpm turbo run test typecheck --filter=@sleekstack/router..., (cd packages/cli/src/__tests__/fixtures/effect-app && node ../../../../bin/cli.js check --json --entry runtime.ts) # before/after identical, npx vitest run test/records.test.ts (apps/realworld, default-lifetime pin, sanity)
 - PRs:
