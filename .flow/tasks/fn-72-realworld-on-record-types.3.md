@@ -34,9 +34,47 @@ Every article a list returns is pushed into the map, and favoriting updates the 
 - [ ] TBD
 
 ## Done summary
-TBD
+Article lists and the favorite button now share one Article record. `useArticleList` pushes every article it shows into the map. Previews and the heart button read the record, and a successful toggle pushes the server's answer, so the list, the article page and the favorites tab show the same article.
 
+### How the pushes are ordered (`articles/application/record.ts`)
+
+`push` carries no fetch time, so the app keeps its own ticks per Store:
+
+- **Writes:** `pushWritten` records an acknowledgement tick for the article's slug.
+- **Fetched list pages:** `loadArticles` wraps the `queryFn`. It takes a tick when the fetch starts and skips any article whose write was acknowledged after that tick.
+- **Page entry (drift 1, decided):** `enter` pushes a page's loader result the first time the Store sees that result, and it replaces what the map holds. The one exception is an article written after the previous page was entered: the router does not say when a load started, and a hover prefetch can be older than the favorite, so that write is kept.
+- **Article page:** `useArticle` follows the same rule. A revisit now shows the reloaded loader value, such as another reader's favorite count. Before, the map won for the app's lifetime.
+
+### Drift 2 (home `pageAtom`)
+
+There is no carry-over. The plain atom is dropped while no page reads it, as ADR 0058's consequence says, so `_home.tsx` needs no code change. A test pins this behavior. Making `pageAtom` `keepAlive` makes that test fail, so the test can catch a carried page.
+
+### Tests
+
+`test/feed.test.ts`, "one Article record behind every list and page, with the app Store":
+- "favoriting in a list shows on the article page with no call, and on the favorites tab" (AC1)
+- "a favorite the server refuses changes no view: the Article record keeps its value" (AC2)
+- "an older list response does not overwrite a newer pushed article: a tag list prefetched before the favorite shows it" (AC2)
+- "the home and tag pages start at page zero after a navigation" (drift 2)
+
+`test/records.test.ts`:
+- "a list fetch that started before a write was acknowledged does not overwrite its answer; a later one does" (the fetch path of the same rule)
+- Task 1's revisit test is rewritten for the drift-1 decision. A second reader favorites the article between visits, and the revisit now shows count 1 from the reloaded loader. The old version asserted that the map won.
+
+Red check: each new guard test failed against a deliberately broken version (ordering ignored, push before the call, the old push-only-while-empty rule), and the 3 cross-page tests failed before the change. The existing list, feed and pagination tests are unchanged and pass.
+
+### Notes and gaps (nothing added to @sleekstack/model)
+
+- **Model gap:** `push` cannot take a `startedAt` or set `ackedAt`. `ingest` and `stamp` already order `find` against `commit`, but they are internal. The app therefore keeps its own ticks.
+- **Router gap:** loader results carry no load-start time. The entry rule uses the previous page's entry as a lower bound, so the first page entered after a write shows the write's answer, not a fresher loader value. The entry after that replaces it.
+- **"Without a refetch":** the article page in AC1 makes no call (its loader was prefetched). The favorites tab still reloads its loaders, which give list membership, and the router reloads loaders on every navigation. The record itself is never fetched.
+- **Task 5:** `pushWritten` is the write-side push. It is not exported from the module index yet. Export it when the editor's writes need it.
+- **Task 6:** an evict empties the record, but its ack tick stays. The next entry may skip that article, and the view then falls back to its loader or list value, which is still correct.
+- Baseline: green via handoff (verified at 1d5c2310; HEAD has moved since only by `.flow/` commits). After the change: 13 files and 173 tests pass, typecheck passes, `sleekstack check` is clean, and Prettier is clean apart from the two generated `.d.ts` files, which were already unformatted. `pnpm-lock.yaml` is untouched.
+
+stage: impl-review - skipped(config: REVIEW_MODE=none)
+Tier: implementer (actual: claude-opus-5-5)
 ## Evidence
-- Commits:
-- Tests:
+- Commits: 43564595c33acfd64f4c5e1f949757ab88f43bfd
+- Tests: pnpm turbo run test typecheck --filter=realworld, pnpm --filter realworld check
 - PRs:
