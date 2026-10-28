@@ -1,8 +1,8 @@
 import type { AtomStore } from '@sleekstack/core'
 import { Store, useAtomValue } from '@sleekstack/ui'
 import { Effect, Option } from 'effect'
-import type { Profile } from '../domain/model'
-import { ProfileRecord, profileWire } from '../domain/record'
+import type { Account, Profile } from '../domain/model'
+import { AccountRecord, accountWire, ProfileRecord, profileWire } from '../domain/record'
 
 // As for the Article record: `push` carries no fetch time, so each page entry and each acknowledged follow takes a tick,
 // and an entry keeps a profile followed or unfollowed since the entry before it.
@@ -48,6 +48,28 @@ export const pushFollowed = (profile: Profile) =>
   Effect.flatMap(Store, (store) => {
     orderOf(store).acked.set(profile.username, ++clock)
     return push(profile)
+  })
+
+// Accounts are decoded with the same Schema too. `accountWire` copies field by field: a token the value carries (the
+// in-process `IdentityApi.current` answers the full `User`) never reaches the map.
+/** Pushes `account`, a sign-in's or a settings save's answer, or the settings page's loaded account. */
+export const pushAccount = (account: Account) => Effect.orDie(AccountRecord.push(accountWire(account)))
+
+/** Per Store, the loaded accounts already pushed. */
+const enteredAccounts = new WeakMap<AtomStore, WeakSet<object>>()
+
+/**
+ * Pushes `loaded`, a page's signed-in account, the first time the Store sees it: it replaces what the map holds, as the
+ * account changes only by this viewer's saves, and each one navigates to a page that loads it again (never prefetched).
+ * A re-render never puts it back over a save's answer.
+ */
+export const enterAccount = (loaded: Account) =>
+  Effect.flatMap(Store, (store) => {
+    let seen = enteredAccounts.get(store)
+    if (!seen) enteredAccounts.set(store, (seen = new WeakSet()))
+    if (seen.has(loaded)) return Effect.void
+    seen.add(loaded)
+    return pushAccount(loaded)
   })
 
 /** The Profile record of `profile`'s username, else `profile` itself (never pushed, or evicted). */

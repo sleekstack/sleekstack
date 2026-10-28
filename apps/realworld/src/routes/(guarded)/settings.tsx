@@ -2,9 +2,9 @@
 import { type DraftSpec, useDraft } from '@sleekstack/model'
 import { useLoader } from '@sleekstack/router'
 import { useAction, useAtomValue, useFormStatus, useSetAtom } from '@sleekstack/ui'
-import { Effect, Schema } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import { IdentityApi } from 'virtual:sleek/rpc'
-import type { Account, UpdateUser } from '../../modules/identity'
+import { type Account, AccountRecord, enterAccount, pushAccount, type UpdateUser } from '../../modules/identity'
 import { Field } from '../../pages/field'
 import { ErrorList, errorsOf, toHome } from '../../pages/form'
 import { signedIn } from '../../pages/loaders'
@@ -18,24 +18,39 @@ const SettingsForm = Schema.Struct({
 })
 type SettingsForm = typeof SettingsForm.Type
 
-// A blank image or bio is cleared; a blank password leaves the password as it is.
+// A blank image or bio is cleared; a blank password leaves the password as it is. Not the record's own Draft: `password`
+// is no Account field. Seeded from the Account record, which is empty only once evicted.
 const SettingsDraft = {
   schema: () => SettingsForm,
-  create: (user) => ({
-    image: user.image ?? '',
-    username: user.username,
-    bio: user.bio ?? '',
-    email: user.email,
-    password: '',
-  }),
+  create: (record) => {
+    const user = Option.getOrNull(record)
+    return {
+      image: user?.image ?? '',
+      username: user?.username ?? '',
+      bio: user?.bio ?? '',
+      email: user?.email ?? '',
+      password: '',
+    }
+  },
   toDto: (d) => Effect.succeed({ ...d, image: d.image.trim() || null, bio: d.bio.trim() ? d.bio : null }),
-} satisfies DraftSpec<SettingsForm, UpdateUser, Account>
+} satisfies DraftSpec<SettingsForm, UpdateUser, Option.Option<Account>>
 
 const Settings = function* ({ user }: { user: Account }) {
+  yield* enterAccount(user)
   const api = yield* IdentityApi
-  const draft = yield* useDraft(SettingsDraft, user)
+  const draft = yield* useDraft(SettingsDraft, AccountRecord.atom(user.username))
   const setBio = yield* useSetAtom(draft.field('bio'))
-  const [saved, save] = yield* useAction(() => Effect.flatMap(draft.toDto(), api.update))
+  // The answer is pushed; a new username is a new id, so the old one is evicted.
+  const [saved, save] = yield* useAction(() =>
+    Effect.flatMap(draft.toDto(), (dto) =>
+      Effect.tap(api.update(dto), (account) =>
+        Effect.zipRight(
+          pushAccount(account),
+          account.username === user.username ? Effect.void : AccountRecord.evict(user.username),
+        ),
+      ),
+    ),
+  )
   const saving = (yield* useFormStatus(saved)).pending
   const [loggedOut, logout] = yield* useAction(() => api.logout())
   const loggingOut = (yield* useFormStatus(loggedOut)).pending

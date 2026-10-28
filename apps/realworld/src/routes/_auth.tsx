@@ -5,7 +5,7 @@ import { type Child, useAction, useAtomValue, useFormStatus } from '@sleekstack/
 import { Effect } from 'effect'
 import { table } from 'virtual:sleekstack/routes'
 import { IdentityApi } from 'virtual:sleek/rpc'
-import { LoginUser, NewUser } from '../modules/identity'
+import { LoginUser, NewUser, pushAccount } from '../modules/identity'
 import { Field } from '../pages/field'
 import { ErrorList, errorsOf, toHome } from '../pages/form'
 import { authLoaders } from '../pages/loaders'
@@ -41,7 +41,9 @@ const RegisterDraft = {
 const LoginForm = function* () {
   const api = yield* IdentityApi
   const draft = yield* useDraft(LoginDraft, undefined)
-  const [result, submit] = yield* useAction(() => Effect.flatMap(draft.toDto(), api.login))
+  const [result, submit] = yield* useAction(() =>
+    Effect.flatMap(draft.toDto(), (d) => Effect.tap(api.login(d), pushAccount)),
+  )
   const { pending } = yield* useFormStatus(result)
   const outcome = yield* useAtomValue(result)
   return (
@@ -61,7 +63,9 @@ const LoginForm = function* () {
 const RegisterForm = function* () {
   const api = yield* IdentityApi
   const draft = yield* useDraft(RegisterDraft, undefined)
-  const [result, submit] = yield* useAction(() => Effect.flatMap(draft.toDto(), api.register))
+  const [result, submit] = yield* useAction(() =>
+    Effect.flatMap(draft.toDto(), (d) => Effect.tap(api.register(d), pushAccount)),
+  )
   const { pending } = yield* useFormStatus(result)
   const outcome = yield* useAtomValue(result)
   return (

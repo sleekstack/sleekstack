@@ -4,7 +4,8 @@
 import { type AtomStore, makeAtomStore } from '@sleekstack/core'
 import { type Navigation, startRouter } from '@sleekstack/router'
 import { flush } from '@sleekstack/testing'
-import { Layer, Option } from 'effect'
+import { Store } from '@sleekstack/ui'
+import { Effect, Layer, Option } from 'effect'
 import { act } from 'react'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { builtinEnvironments } from 'vitest/environments'
@@ -18,6 +19,7 @@ const { pages } = await import('../src/app')
 const { QueriesLive } = await import('../src/layers')
 const { ProfileRecord } = await import('../src/modules/identity')
 const { CommentRecord } = await import('../src/modules/comments')
+const { ArticleRecord, pushWritten } = await import('../src/modules/articles')
 const { default: ServerServicesLive } = await import('virtual:sleek/server')
 
 const browser = await builtinEnvironments.jsdom.setup(globalThis, { jsdom: { url: 'http://conduit.test/' } })
@@ -336,6 +338,51 @@ describe('editor', () => {
     await type('input[placeholder="Article Title"]', 'New title')
     await submit('button[type="submit"]')
     expect([location.pathname, all('.banner h1')]).toEqual(['/article/new-title', ['New title']])
+  })
+
+  describe('with the app Store', () => {
+    /** A new user's article, with this browser signed in as them; returns its slug. */
+    const ownArticle = async (title: string, body: string) => {
+      const writer = await user()
+      const slug = await post(writer.session, title, body)
+      cookie = writer.session
+      return slug
+    }
+
+    it('the Draft is seeded from the Article record, and a refused save writes nothing to the map', async () => {
+      const slug = await ownArticle('Seeded', 'loaded body')
+      const store = makeAtomStore()
+      await open(`/article/${slug}`, store)
+      // The edit page is prefetched before the write: its loader's article is older than the pushed answer.
+      await hover('.article-meta a.btn')
+      const written = Option.getOrThrow(store.get(ArticleRecord.atom(slug)))
+      await act(() =>
+        Effect.runPromise(Effect.provideService(pushWritten({ ...written, body: 'pushed body' }), Store, store)),
+      )
+      await click('.article-meta a.btn')
+      expect([location.pathname, $<HTMLTextAreaElement>('textarea')!.value]).toEqual([`/editor/${slug}`, 'pushed body'])
+
+      const before = store.get(ArticleRecord.atom(slug))
+      await type('input[placeholder="Article Title"]', '')
+      await submit('button[type="submit"]')
+      expect(all('.error-messages li')).toEqual(["title can't be blank"])
+      expect(store.get(ArticleRecord.atom(slug))).toBe(before)
+    })
+
+    it('a new title pushes the article under its new slug and evicts the old slug', async () => {
+      const slug = await ownArticle('Before rename', 'b')
+      const store = makeAtomStore()
+      await open(`/editor/${slug}`, store)
+      expect(Option.isSome(store.get(ArticleRecord.atom(slug)))).toBe(true)
+      await type('input[placeholder="Article Title"]', 'After rename')
+      await submit('button[type="submit"]')
+      const renamed = decodeURIComponent(location.pathname.replace('/article/', ''))
+      expect([
+        renamed === slug,
+        store.get(ArticleRecord.atom(slug)),
+        Option.map(store.get(ArticleRecord.atom(renamed)), (a) => a.title),
+      ]).toEqual([false, Option.none(), Option.some('After rename')])
+    })
   })
 
   it("another user's edit page sends them to the article, on the server and in the browser", async () => {

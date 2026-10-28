@@ -2,9 +2,11 @@
 // `startRouter`, and its Server Service calls go to the same app through `fetch`, which keeps the HttpOnly session
 // cookie the way a browser does. The file runs in Node (the server needs `node:sqlite`, which a jsdom-environment
 // file cannot import) with a jsdom window installed below.
+import { type AtomStore, makeAtomStore } from '@sleekstack/core'
 import { type Navigation, startRouter } from '@sleekstack/router'
 import { flush } from '@sleekstack/testing'
-import { Layer } from 'effect'
+import { Store } from '@sleekstack/ui'
+import { Effect, Layer, Option } from 'effect'
 import { act } from 'react'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { builtinEnvironments } from 'vitest/environments'
@@ -17,6 +19,7 @@ vi.hoisted(() => {
 const { app, SESSION } = await import('../server/app')
 const { pages } = await import('../src/app')
 const { QueriesLive } = await import('../src/layers')
+const { AccountRecord, pushAccount } = await import('../src/modules/identity')
 const { default: ServerServicesLive } = await import('virtual:sleek/server')
 
 /** The browser's cookie jar: the session cookie the app set, sent back on every request. */
@@ -57,8 +60,11 @@ afterEach(async () => {
   onError.mockClear()
 })
 
-/** Loads `path` as a browser does: the server's page, hydrated by the router. Returns the page and its header element. */
-const open = async (path: string) => {
+/**
+ * Loads `path` as a browser does: the server's page, hydrated by the router (into `store`, as `main.tsx` gives one).
+ * Returns the page and its header element.
+ */
+const open = async (path: string, store?: AtomStore) => {
   const response = await serve(path)
   expect(response.status).toBe(200)
   history.replaceState(null, '', path)
@@ -71,6 +77,7 @@ const open = async (path: string) => {
       container,
       layer: Layer.mergeAll(QueriesLive, ServerServicesLive),
       onError,
+      ...(store && { store }),
     }),
   )
   await flush()
@@ -167,6 +174,67 @@ describe('auth pages', () => {
     expect(errors().sort()).toEqual(['email has already been taken', 'username has already been taken'])
     expect([$('[placeholder="Username"]').value, $('[placeholder="Password"]').value]).toEqual(['bob', 'other1'])
     expect(onError).not.toHaveBeenCalled()
+  })
+})
+
+// As main.tsx runs the app: one Store, so the Account record outlives a page.
+describe('the Account record, with the app Store', () => {
+  const account = (store: AtomStore, name: string) => store.get(AccountRecord.atom(name))
+
+  it('register, login and the settings page push the Account through accountWire: no pushed wire carries a token', async () => {
+    const push = vi.spyOn(AccountRecord, 'push')
+    const store = makeAtomStore()
+    await open('/register', store)
+    type('Username', 'eve')
+    type('Email', 'eve@x.io')
+    type('Password', 'secret1')
+    await submit('button[type=submit]')
+    // The server renders the page in process, where `IdentityApi.current` answers the full User, token included.
+    expect((await serve('/settings')).status).toBe(200)
+    await act(() => nav!.navigate('/login'))
+    await flush()
+    type('Email', 'eve@x.io')
+    type('Password', 'secret1')
+    await submit('button[type=submit]')
+    expect(push.mock.calls.map(([wire]) => [wire.username, 'token' in wire])).toEqual([
+      ['eve', false],
+      ['eve', false],
+      ['eve', false],
+    ])
+    expect(Option.isSome(account(store, 'eve'))).toBe(true)
+    push.mockRestore()
+  })
+
+  it('the settings Draft is seeded from the Account record, and a refused save writes nothing to the map', async () => {
+    await signUp('fay')
+    const store = makeAtomStore()
+    await open('/settings', store)
+    const loaded = Option.getOrThrow(account(store, 'fay'))
+    await act(() => Effect.runPromise(Effect.provideService(pushAccount({ ...loaded, bio: 'pushed' }), Store, store)))
+    await flush()
+    expect($<HTMLTextAreaElement>('textarea').value).toBe('pushed')
+
+    const before = account(store, 'fay')
+    type('Email', 'ann@x.io') // ann registered in the first test
+    await submit('.settings-page form button[type=submit]')
+    expect(errors()).toEqual(['email has already been taken'])
+    expect(account(store, 'fay')).toBe(before)
+  })
+
+  it('a new username pushes the Account under it and evicts the old one; settings reopen seeded from it', async () => {
+    await signUp('gus')
+    const store = makeAtomStore()
+    await open('/settings', store)
+    expect(Option.isSome(account(store, 'gus'))).toBe(true)
+    type('Your Name', 'gus2')
+    await submit('.settings-page form button[type=submit]')
+    expect([location.pathname, account(store, 'gus'), Option.map(account(store, 'gus2'), (a) => a.username)]).toEqual([
+      '/',
+      Option.none(),
+      Option.some('gus2'),
+    ])
+    await click('/settings')
+    expect($('[placeholder="Your Name"]').value).toBe('gus2')
   })
 })
 

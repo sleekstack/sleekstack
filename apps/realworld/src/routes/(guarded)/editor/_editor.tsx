@@ -2,9 +2,9 @@
 import { type DraftSpec, useDraft } from '@sleekstack/model'
 import { useLoader } from '@sleekstack/router'
 import { useAction, useAtomValue, useFormStatus, useSetAtom } from '@sleekstack/ui'
-import { Effect, Schema } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import { ArticlesApi } from 'virtual:sleek/rpc'
-import { Article, type NewArticle } from '../../../modules/articles'
+import { Article, ArticleRecord, type NewArticle, pushWritten, useArticle } from '../../../modules/articles'
 import { Field } from '../../../pages/field'
 import { ErrorList, errorsOf, toPage } from '../../../pages/form'
 import { editable } from '../../../pages/loaders'
@@ -21,29 +21,38 @@ const EditorForm = Schema.Struct({
 })
 type EditorForm = typeof EditorForm.Type
 
+// Seeded from the Article record of an edit, blank for a new article (`None`).
 const EditorDraft = {
   schema: () => EditorForm,
-  create: (a) => ({
-    title: a?.title ?? '',
-    description: a?.description ?? '',
-    body: a?.body ?? '',
-    tag: '',
-    tagList: a?.tagList ?? [],
-  }),
+  create: (record) => {
+    const a = Option.getOrNull(record)
+    return {
+      title: a?.title ?? '',
+      description: a?.description ?? '',
+      body: a?.body ?? '',
+      tag: '',
+      tagList: a?.tagList ?? [],
+    }
+  },
   toDto: ({ title, description, body, tagList }) => Effect.succeed({ title, description, body, tagList }),
-} satisfies DraftSpec<EditorForm, NewArticle, Article | null>
+} satisfies DraftSpec<EditorForm, NewArticle, Option.Option<Article>>
 
 /** A new article (`article` null) or an edit of `article`; a save lands on the saved article. */
 const Editor = function* ({ article }: { article: Article | null }) {
   const api = yield* ArticlesApi
-  const draft = yield* useDraft(EditorDraft, article)
+  const draft = yield* useDraft(EditorDraft, article ? ArticleRecord.atom(article.slug) : Option.none())
   const setBody = yield* useSetAtom(draft.field('body'))
   const setTag = yield* useSetAtom(draft.field('tag'))
   const tagList = yield* useAtomValue(draft.field('tagList'))
   const setTags = yield* useSetAtom(draft.field('tagList'))
+  // The answer is pushed; a new title gives a new slug, a new id, so the old one is evicted.
   const [saved, save] = yield* useAction(() =>
     Effect.flatMap(draft.toDto(), (dto) =>
-      article ? api.update({ slug: article.slug, article: dto }) : api.create(dto),
+      article
+        ? Effect.tap(api.update({ slug: article.slug, article: dto }), (a) =>
+            Effect.zipRight(pushWritten(a), a.slug === article.slug ? Effect.void : ArticleRecord.evict(article.slug)),
+          )
+        : Effect.tap(api.create(dto), pushWritten),
     ),
   )
   const { pending } = yield* useFormStatus(saved)
@@ -114,5 +123,5 @@ export const NewArticlePage = () => <Editor article={null} />
 export const EditArticlePage = function* () {
   const a = yield* Effect.either(useLoader(editable))
   if (a._tag === 'Left') return <div class="container page">The article could not be loaded: try again.</div>
-  return <Editor article={a.right} />
+  return <Editor article={yield* useArticle(a.right)} />
 }
