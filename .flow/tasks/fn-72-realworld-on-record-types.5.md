@@ -12,6 +12,7 @@ Create, update, login, register and settings keep their service calls, push the 
 **Files:** `apps/realworld/src/routes/(guarded)/editor/_editor.tsx`, `apps/realworld/src/routes/(guarded)/settings.tsx`, `apps/realworld/src/routes/_auth.tsx`, `apps/realworld/src/modules/`, `apps/realworld/test/`
 
 ### Approach
+- Drift from task 2: on the server `IdentityApi.current` returns the full user, token included. Push Accounts only through task 2's `accountWire` (it copies field by field and drops the token), never as a spread User, and add a test that no pushed Account carries a `token`.
 - Editor (`_editor.tsx:46`): after `create`/`update` push the returned article; on update with a new slug evict the old one. The Draft's `src` is the record's atom for an existing article (`useDraft(spec, src)` takes an atom), so an edit page opened from a list shows the pushed values.
 - Settings (`settings.tsx:38`): after `update` push the Account; a changed username evicts the old id. Keep the standalone `DraftSpec` because `password` is not a record field.
 - Auth (`_auth.tsx`): login and register push the Account; viewer-change eviction is task 7.

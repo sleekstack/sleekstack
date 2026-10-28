@@ -12,6 +12,7 @@ The profile header, the byline and the comments read Profile and Comment records
 **Files:** `apps/realworld/src/routes/profile/_profile.tsx`, `apps/realworld/src/routes/article/[slug].tsx`, `apps/realworld/src/modules/identity/`, `apps/realworld/src/modules/comments/`, `apps/realworld/src/pages/loaders.ts`, `apps/realworld/test/`
 
 ### Approach
+- Drift from task 2: Article and Comment keep an embedded `author` (no `ref`), so an Article record's `author.following` goes stale after a follow. The byline and the profile header must both read `ProfileRecord.atom(author.username)` (push the author of each article and comment into it), not the embedded author.
 - Push the loader's profile and every comment into the map; render the follow button, byline and header from `Profile` records; after `follow`/`unfollow` push the answer (`_profile.tsx:29`).
 - Comments: push the list's items; a posted or deleted comment is a service call followed by `push` or `evict` of that id; the list order stays the loader's (newest first), as records have no list.
 - Relationships (`related`) only if task 2 chose `ref` for authors; otherwise skip.
