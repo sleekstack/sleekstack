@@ -1,4 +1,4 @@
-import { hydrateMount, type Mounted, mount, type Node } from '@sleekstack/ui'
+import { hydrateMount, type Mounted, mount, type Node, type Store } from '@sleekstack/ui'
 import { Cause, Effect, Exit, Fiber, Layer, Option } from 'effect'
 import { match, routeLayer, type RouteTable } from './index'
 import { type Held, isFor, Loaders, Navigating, withLoaders } from './loader'
@@ -10,6 +10,12 @@ export type StartOptions<R = never> = AppLayer<R> & {
   readonly container: Element
   /** Gets failures the router does not handle itself (a `RedirectLoop`, a page's unhandled error). */
   readonly onError?: (cause: Cause.Cause<unknown>) => void
+  /**
+   * The Store every page mounts into, so records and kept-alive atoms outlive a navigation (ADR 0058); hydration seeds it
+   * from the server state. The app owns it: the router never disposes it, not even in `dispose()`. Without it each page
+   * gets a new Store, disposed when the page goes.
+   */
+  readonly store?: Store['Type']
 }
 
 /** A started router: `navigate` pushes `href` once its loaders settle; the latest navigation wins. */
@@ -33,7 +39,7 @@ export const startRouter = async <T extends RouteTable, R>(
 ): Promise<Navigation> => {
   // The layer check is the signature's; inside, pages run under the merged layers.
   const r: Router = router
-  const { container } = opts
+  const { container, store } = opts
   const base = opts.layer ?? Layer.empty
   const all = new Map<string, Held>()
   const loaders = withLoaders(all).pipe(Layer.provideMerge(base))
@@ -58,7 +64,7 @@ export const startRouter = async <T extends RouteTable, R>(
   }
   const show = async (app: Effect.Effect<Node, any, any>, route?: Layer.Layer<any>, navigating = {}) => {
     const layer = Layer.merge(loaders, Layer.succeed(Navigating, navigating))
-    mounted = await mount(app, { container, layer: route ? Layer.merge(layer, route) : layer, onError })
+    mounted = await mount(app, { container, layer: route ? Layer.merge(layer, route) : layer, onError, store })
   }
 
   const go = (href: string, mode: Mode): Promise<void> => {
@@ -129,7 +135,7 @@ export const startRouter = async <T extends RouteTable, R>(
   if (app) {
     // The server already settled the loaders and sent their results: adopt its DOM without running them again.
     const layer = Option.isSome(first) ? Layer.merge(loaders, routeLayer(first.value)) : loaders
-    mounted = await hydrateMount(app, { container, layer, onError })
+    mounted = await hydrateMount(app, { container, layer, onError, store })
   } else await go(location.pathname + location.search + location.hash, 'replace')
 
   return {

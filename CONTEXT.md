@@ -138,7 +138,7 @@ _Avoid_: concurrent render, lane, priority
 _Avoid_: Teleport, createPortal
 
 **Store** _(ui)_:
-The `Store` Tag over core's `AtomStore`, one per `mount`. A host component that reads an atom through `useAtomValue` / `useAtom` re-runs when it changes; the Reconciler patches its subtree and matched guests keep their React state (ADR 0015).
+The `Store` Tag over core's `AtomStore`, one per `mount` unless one is given (`startRouter({ store })` gives every page the app's one, ADR 0058). A host component that reads an atom through `useAtomValue` / `useAtom` re-runs when it changes; the Reconciler patches its subtree and matched guests keep their React state (ADR 0015).
 _Avoid_: State, signal
 
 **Reconciler**:
