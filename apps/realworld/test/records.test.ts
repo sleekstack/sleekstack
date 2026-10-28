@@ -7,7 +7,7 @@ import { defineRecord } from '@sleekstack/model'
 import { handle, loader, type Navigation, router, routes, startRouter, useLoader } from '@sleekstack/router'
 import { flush } from '@sleekstack/testing'
 import { el, Store } from '@sleekstack/ui'
-import { Effect, Either, Layer, Option, Schema } from 'effect'
+import { Cause, Effect, Either, Exit, Layer, Option, Schema } from 'effect'
 import { act } from 'react'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { builtinEnvironments } from 'vitest/environments'
@@ -20,6 +20,10 @@ const { app } = await import('../server/app')
 const { pages: realworld } = await import('../src/app')
 const { AppLive, QueriesLive } = await import('../src/layers')
 const { ArticleRecord } = await import('../src/modules/articles')
+const { AccountRecord, ProfileRecord } = await import('../src/modules/identity')
+const { CommentRecord } = await import('../src/modules/comments')
+const { commentWire } = await import('../src/modules/comments/domain/record')
+const { IdentityApi } = await import('virtual:sleek/rpc')
 const { default: ServerServicesLive } = await import('virtual:sleek/server')
 /** The browser's layer, as `main.tsx` composes it. */
 const layer = Layer.provideMerge(Layer.mergeAll(AppLive, QueriesLive), ServerServicesLive)
@@ -170,5 +174,65 @@ describe('the Article record with the app Store', () => {
       )
     expect(Either.map(await find(slug), (a) => [a.id, a.title])).toEqual(Either.right([slug, 'Found']))
     expect(Either.mapLeft(await find('nope'), (e) => e._tag)).toEqual(Either.left('NotFound'))
+  })
+})
+
+describe('the Profile, Account and Comment records', () => {
+  /** How `effect` ends with the app's adapters over `services`, in a new Store: its value, its failure's tag, or `'defect'`. */
+  const outcome = async <A, E>(
+    effect: Effect.Effect<A, E, Layer.Layer.Success<typeof AppLive> | Store>,
+    services = ServerServicesLive,
+  ) =>
+    Exit.match(
+      await Effect.runPromiseExit(
+        effect.pipe(Effect.provide(Layer.provide(AppLive, services)), Effect.provideService(Store, makeAtomStore())),
+      ),
+      {
+        onSuccess: (value): A | string => value,
+        onFailure: (cause) => (Cause.isDie(cause) ? 'defect' : (Cause.squash(cause) as { readonly _tag: string })._tag),
+      },
+    )
+  const account = { id: 'ann', email: 'ann@x.io', username: 'ann', bio: null, image: null }
+  /** The Server Services, but `IdentityApi.current` answers ann with her token, as it does in process on the server. */
+  const signedIn = Layer.merge(
+    ServerServicesLive,
+    Layer.succeed(IdentityApi, { current: () => Effect.succeed({ ...account, token: 'ann-token' }) } as never),
+  )
+
+  it('Profile find goes through IdentityApi.profile: id is the username, and an unknown username fails typed NotFound', async () => {
+    const name = `p${++n}`
+    await fn('IdentityApi.register', { username: name, email: `${name}@x.io`, password: 'secret1' })
+    const find = (id: string) => outcome(Effect.map(ProfileRecord.find(id), (p) => [p.id, p.username, p.following]))
+    expect([await find(name), await find('nobody')]).toEqual([[name, name, false], 'NotFound'])
+  })
+
+  it('Account find answers the signed-in user only: another username fails NotFound, an anonymous viewer the typed Unauthorized', async () => {
+    const find = (id: string, services?: typeof signedIn) =>
+      outcome(
+        Effect.map(AccountRecord.find(id), (a) => a.id),
+        services,
+      )
+    expect([await find('ann', signedIn), await find('bob', signedIn), await find('ann')]).toEqual([
+      'ann',
+      'NotFound',
+      'Unauthorized',
+    ])
+  })
+
+  it('the token is absent from every Account record: neither the adapter wire nor the record keeps the one current carries', async () => {
+    const wire = Effect.flatMap(AccountRecord.adapter, (adapter) => adapter.find('ann'))
+    expect(await outcome(Effect.all([wire, AccountRecord.find('ann')]), signedIn)).toEqual([account, account])
+  })
+
+  it('a Comment is filled by push, its id the number as a string; every Comment adapter call is a defect', async () => {
+    const author = { username: 'ann', bio: null, image: null, following: false }
+    const comment = { id: 7, createdAt: 'c', updatedAt: 'u', body: 'b', author }
+    const pushed = Effect.map(CommentRecord.push(commentWire(comment)), (c) => c.id)
+    const save = Effect.flatMap(CommentRecord.adapter, (adapter) => adapter.save('7', {}))
+    expect([await outcome(pushed), await outcome(CommentRecord.find('7')), await outcome(save)]).toEqual([
+      '7',
+      'defect',
+      'defect',
+    ])
   })
 })
