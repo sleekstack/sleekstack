@@ -7,7 +7,7 @@ import { routes } from '../vite.config'
 
 // Layout of src/ (modular clean architecture; dependencies point inward):
 //   modules/<name>/   one per domain (identity, articles, comments), each with its own layers:
-//     domain/           pure model: entities, ports (service Tags); no framework
+//     domain/           pure model: entities, Record Types, ports (service Tags); no UI framework
 //     application/      use cases and UI state over the domain
 //     infrastructure/   adapters for the module's ports; `infrastructure/index` exports its Layers
 //     presentation/     the UI
@@ -42,7 +42,9 @@ const ruleOf = (mod: string): Rule | undefined => {
     const [, , rest] = m as unknown as [string, string, string]
     if (rest === 'index') return { local: ['domain/', 'application/', 'presentation/'], packages: [] }
     const layer = rest.split('/')[0]
-    if (layer === 'domain') return { local: ['domain/', 'errors'], packages: ['effect'] }
+    // Record Types are domain: `@sleekstack/model`, and the generated client's error types for an adapter's failures.
+    if (layer === 'domain')
+      return { local: ['domain/', 'errors'], packages: ['effect', '@sleekstack/model', '@sleekstack/start/client'] }
     if (layer === 'application')
       return {
         local: ['domain/', 'application/', 'errors'],
@@ -55,7 +57,8 @@ const ruleOf = (mod: string): Rule | undefined => {
           UI,
         ],
       }
-    if (layer === 'infrastructure') return { local: ['domain/', 'infrastructure/', 'errors'], packages: ['effect'] }
+    if (layer === 'infrastructure')
+      return { local: ['domain/', 'infrastructure/', 'errors'], packages: ['effect', RPC] }
     if (layer === 'presentation')
       return {
         local: ['domain/', 'application/', 'presentation/', 'errors'],
@@ -86,7 +89,10 @@ const ruleOf = (mod: string): Rule | undefined => {
     errors: { local: [], packages: ['effect'] },
     layers: { local: [], packages: ['effect', '@sleekstack/query/ui'] },
     app: { local: [], packages: [UI, '@sleekstack/router', ROUTES] },
-    main: { local: ['app', 'layers'], packages: ['effect', '@sleekstack/router', 'virtual:sleek/server'] },
+    main: {
+      local: ['app', 'layers'],
+      packages: ['effect', '@sleekstack/core', '@sleekstack/router', 'virtual:sleek/server'],
+    },
   }
   return exact[mod]
 }

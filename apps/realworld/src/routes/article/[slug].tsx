@@ -4,7 +4,7 @@ import { Link, useLoader } from '@sleekstack/router'
 import { useAction, useAtomValue, useFormStatus, useLocal, useSetAtom } from '@sleekstack/ui'
 import { Effect } from 'effect'
 import { table } from 'virtual:sleekstack/routes'
-import { Article, FavoriteButton, formatDate, markdown, type Toggle } from '../../modules/articles'
+import { Article, FavoriteButton, formatDate, markdown, type Toggle, useArticle } from '../../modules/articles'
 import { ArticlesApi, CommentsApi } from 'virtual:sleek/rpc'
 import { Comment, NewComment } from '../../modules/comments'
 import type { Account } from '../../modules/identity'
@@ -244,7 +244,7 @@ const ArticleView = function* () {
   const shown = yield* Effect.either(useLoader(article))
   const me = yield* Effect.orElseSucceed(useLoader(viewer), () => null)
   if (shown._tag === 'Left') return <div class="container page">The article could not be loaded: try again.</div>
-  const a = shown.right
+  const a = yield* useArticle(shown.right)
   return (
     <div class="article-page">
       <div class="banner">

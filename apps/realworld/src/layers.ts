@@ -1,8 +1,8 @@
 import { UiQueryClientLive } from '@sleekstack/query/ui'
-import { Layer } from 'effect'
+import { ArticleAdapterLive } from './modules/articles/infrastructure'
 
-/** The client composition root: the only importer of the modules' `infrastructure`. */
-export const AppLive = Layer.empty
+/** The client composition root: the only importer of the modules' `infrastructure`. Needs the Server Services. */
+export const AppLive = ArticleAdapterLive
 
 /**
  * The browser's `QueryClient`. The router builds it again for every page it shows, so a navigation (the one after a
