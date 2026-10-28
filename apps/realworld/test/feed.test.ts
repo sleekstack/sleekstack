@@ -1,9 +1,10 @@
 // The home feeds, the tag tab, pagination, favorites and the profile pages in a browser: pages are server-rendered by the
 // real `start` app and hydrated by `startRouter`; Server Service calls go to the same app through `fetch`, which keeps
 // the session cookie. Node environment with a jsdom window installed below, as in auth.test.ts (`node:sqlite`).
+import { type AtomStore, makeAtomStore } from '@sleekstack/core'
 import { type Navigation, startRouter } from '@sleekstack/router'
 import { flush } from '@sleekstack/testing'
-import { Layer } from 'effect'
+import { Layer, Option } from 'effect'
 import { act } from 'react'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { builtinEnvironments } from 'vitest/environments'
@@ -15,6 +16,7 @@ vi.hoisted(() => {
 const { app } = await import('../server/app')
 const { pages } = await import('../src/app')
 const { QueriesLive } = await import('../src/layers')
+const { ArticleRecord } = await import('../src/modules/articles')
 const { default: ServerServicesLive } = await import('virtual:sleek/server')
 
 const browser = await builtinEnvironments.jsdom.setup(globalThis, { jsdom: { url: 'http://conduit.test/' } })
@@ -80,8 +82,8 @@ afterEach(async () => {
 const serve = (path: string) =>
   app.fetch(new Request(new URL(path, location.origin), { headers: cookie ? { cookie } : {} }))
 
-/** Loads `path` as a browser does: the server's page, hydrated by the router. */
-const open = async (path: string) => {
+/** Loads `path` as a browser does: the server's page, hydrated by the router (into `store`, as `main.tsx` gives one). */
+const open = async (path: string, store?: AtomStore) => {
   const response = await serve(path)
   expect(response.status).toBe(200)
   history.replaceState(null, '', path)
@@ -92,6 +94,7 @@ const open = async (path: string) => {
       container,
       layer: Layer.mergeAll(QueriesLive, ServerServicesLive),
       onError,
+      ...(store && { store }),
     }),
   )
   await flush()
@@ -106,6 +109,8 @@ const act_ = async (run: () => unknown) => {
   await act(async () => void run())
   await flush()
 }
+const hover = (selector: string) =>
+  act_(() => container.querySelector(selector)!.dispatchEvent(new MouseEvent('mouseenter')))
 const click = (selector: string) => act_(() => container.querySelector<HTMLElement>(selector)!.click())
 const submit = (selector: string) =>
   act_(() => container.querySelector<HTMLElement>(selector)!.closest('form')!.requestSubmit())
@@ -220,6 +225,82 @@ describe('home feeds', () => {
     await act_(release)
     expect(hearts()).toEqual(['0'])
     expect(container.querySelector('.favorite button')!.className).toContain('btn-outline-primary')
+  })
+})
+
+// As main.tsx runs the app: one Store, so the Article records outlive a page.
+describe('one Article record behind every list and page, with the app Store', () => {
+  const heart = () => container.querySelector('.article-meta .favorite button')!
+
+  it('favoriting in a list shows on the article page with no call, and on the favorites tab', async () => {
+    const [writer, fan] = [await user(), await user()]
+    const { value } = await post(writer.session, 'Shared', ['shared'])
+    cookie = fan.session
+    await open('/tag/shared', makeAtomStore())
+    // Prefetched before the favorite: the article page's loader result is older than the favorite's answer.
+    await hover('.preview-link')
+    await submit('.favorite button')
+    calls.mockClear()
+    await click('.preview-link')
+    expect([location.pathname, calls.mock.calls, heart().textContent!.trim(), heart().className]).toEqual([
+      `/article/${value.slug}`,
+      [],
+      '1',
+      expect.stringContaining('btn-primary'),
+    ])
+
+    await act_(() => nav!.navigate(`/profile/${fan.name}/favorites`))
+    expect([titles(), hearts(), container.querySelector('.article-preview .favorite button')!.className]).toEqual([
+      ['Shared'],
+      ['1'],
+      expect.stringContaining('btn-primary'),
+    ])
+  })
+
+  it('a favorite the server refuses changes no view: the Article record keeps its value', async () => {
+    const [writer, fan] = [await user(), await user()]
+    const { value } = await post(writer.session, 'Refused', ['refused'])
+    cookie = fan.session
+    const store = makeAtomStore()
+    await open('/tag/refused', store)
+    const before = store.get(ArticleRecord.atom(value.slug))
+    await fn('ArticlesApi.delete', { slug: value.slug }, writer.session) // the favorite will be a NotFound
+    await submit('.favorite button')
+    expect([Option.map(before, (a) => a.favorited), store.get(ArticleRecord.atom(value.slug)), hearts()]).toEqual([
+      Option.some(false),
+      before,
+      ['0'],
+    ])
+  })
+
+  it('an older list response does not overwrite a newer pushed article: a tag list prefetched before the favorite shows it', async () => {
+    const [writer, fan] = [await user(), await user()]
+    await post(writer.session, 'Raced', ['raced'])
+    cookie = fan.session
+    await open('/', makeAtomStore())
+    expect(titles()[0]).toBe('Raced')
+    await hover('.sidebar a[href="/tag/raced"]')
+    await submit('.favorite button')
+    calls.mockClear()
+    await click('.sidebar a[href="/tag/raced"]')
+    expect([location.pathname, calls.mock.calls, hearts()]).toEqual(['/tag/raced', [], ['1']])
+  })
+
+  it('the home and tag pages start at page zero after a navigation', async () => {
+    const a = await user()
+    for (let i = 1; i <= 11; i++) await post(a.session, `Zero ${i}`, ['zero'])
+    await open('/tag/zero', makeAtomStore())
+    const second = '.pagination li:nth-child(2) .page-link'
+    await click(second)
+    await act_(() => nav!.navigate('/'))
+    await act_(() => nav!.navigate('/tag/zero'))
+    expect(all('.pagination .active')).toEqual(['1'])
+
+    await act_(() => nav!.navigate('/'))
+    await click(second)
+    await act_(() => nav!.navigate('/tag/zero'))
+    await act_(() => nav!.navigate('/'))
+    expect(all('.pagination .active')).toEqual(['1'])
   })
 })
 

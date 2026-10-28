@@ -10,6 +10,7 @@ import { el, Store } from '@sleekstack/ui'
 import { Cause, Effect, Either, Exit, Layer, Option, Schema } from 'effect'
 import { act } from 'react'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import type { ArticleList } from '../src/modules/articles'
 import { builtinEnvironments } from 'vitest/environments'
 
 vi.hoisted(() => {
@@ -20,6 +21,7 @@ const { app } = await import('../server/app')
 const { pages: realworld } = await import('../src/app')
 const { AppLive, QueriesLive } = await import('../src/layers')
 const { ArticleRecord } = await import('../src/modules/articles')
+const { loadArticles, pushWritten } = await import('../src/modules/articles/application/record')
 const { AccountRecord, ProfileRecord } = await import('../src/modules/identity')
 const { CommentRecord } = await import('../src/modules/comments')
 const { commentWire } = await import('../src/modules/comments/domain/record')
@@ -135,7 +137,7 @@ describe('the Identity Map under the router', () => {
 describe('the Article record with the app Store', () => {
   const heart = () => document.querySelector('.article-meta .ion-heart')!.parentElement!.textContent!.trim()
 
-  it('the hydrated article page fills it from loader data with no call; /article -> / -> /article keeps it, and the page reads the map, not the reloaded loader', async () => {
+  it('the hydrated article page fills it from loader data with no call; /article -> / keeps it, and a revisit replaces it with the reloaded loader result', async () => {
     const slug = await post('Kept')
     const path = `/article/${slug}`
     const html = await (await app.fetch(new Request(new URL(path, location.origin)))).text()
@@ -151,15 +153,47 @@ describe('the Article record with the app Store', () => {
     await act(() => nav!.navigate('/'))
     await flush()
     expect(store.get(ArticleRecord.atom(slug))).toEqual(filled)
-    // A newer value, as a favorite on another page would push; the loader's reload on the way back must not replace it.
-    const pushed = { ...Option.getOrThrow(filled), favoritesCount: 9 }
-    await Effect.runPromise(Effect.provideService(ArticleRecord.push(pushed), Store, store))
+    // Another reader favorites it meanwhile: the record still holds the count the map was filled with.
+    const other = await fn('IdentityApi.register', { username: `o${++n}`, email: `o${n}@x.io`, password: 'secret1' })
+    await fn('ArticlesApi.favorite', { slug }, other.session)
     calls.mockClear()
     await act(() => nav!.navigate(path))
     await flush()
-    // The router reloads the route's loaders (the layout's `viewer` too) on every navigation; the record is not fetched.
+    // The router reloads the route's loaders (the layout's `viewer` too) on every navigation; the record is not fetched,
+    // and the reload, newer than anything pushed before the navigation, replaces it.
     expect(calls.mock.calls).toEqual([['IdentityApi.current'], ['ArticlesApi.get'], ['CommentsApi.list']])
-    expect([store.get(ArticleRecord.atom(slug)), heart()]).toEqual([Option.some(pushed), '9'])
+    expect([Option.map(store.get(ArticleRecord.atom(slug)), (a) => a.favoritesCount), heart()]).toEqual([
+      Option.some(1),
+      '1',
+    ])
+  })
+
+  it('a list fetch that started before a write was acknowledged does not overwrite its answer; a later one does', async () => {
+    const author = { username: 'ann', bio: null, image: null, following: false }
+    const article = {
+      slug: 'raced',
+      title: 't',
+      description: 'd',
+      body: 'b',
+      tagList: [],
+      createdAt: 'c',
+      updatedAt: 'u',
+      favorited: false,
+      favoritesCount: 0,
+      author,
+    }
+    const store = makeAtomStore()
+    const run = <A, E>(effect: Effect.Effect<A, E, Store>) =>
+      Effect.runPromise(Effect.provideService(effect, Store, store))
+    const favorited = () => Option.map(store.get(ArticleRecord.atom('raced')), (a) => a.favorited)
+    let answer!: (list: ArticleList) => void
+    const loading = run(loadArticles(Effect.promise(() => new Promise<ArticleList>((r) => (answer = r)))))
+    await run(pushWritten({ ...article, favorited: true, favoritesCount: 1 }))
+    answer({ articles: [article], articlesCount: 1 })
+    await loading
+    const older = favorited()
+    await run(loadArticles(Effect.succeed({ articles: [article], articlesCount: 1 })))
+    expect([older, favorited()]).toEqual([Option.some(true), Option.some(false)])
   })
 
   it('find goes through the adapter over ArticlesApi: id is the slug, and an unknown slug fails typed NotFound', async () => {

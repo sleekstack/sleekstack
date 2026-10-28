@@ -21,7 +21,7 @@ const LoadFailed = () => <div class="article-preview">Articles could not be load
  * A list's previews with its page links, through the query cache: the first page is seeded from the route's loader
  * (server-rendered, hydrated with no call); a picked page is fetched when first shown. A favorite marks every list
  * stale, so returning to a page shows the server's current state. A page being fetched shows "Loading", never its
- * stale previews: a preview's favorite button keeps the article it first rendered.
+ * stale previews. Each preview shows its article's record, which the list pushes and a favorite updates.
  */
 export const ArticleFeed = function* ({ source }: { source: ArticleSource }) {
   const api = yield* ArticlesApi

@@ -1,9 +1,10 @@
 /** @jsxImportSource @sleekstack/ui */
-import { Result } from '@sleekstack/core'
 import { Link, type LinkProps, type RouteTable } from '@sleekstack/router'
 import { useAction, useAtomValue, useDerivedAtom, useFormStatus, useOptimistic } from '@sleekstack/ui'
-import { type Effect, Option } from 'effect'
+import { Effect, Option } from 'effect'
+import { pushWritten, useArticleRecord } from '../application/record'
 import type { Article } from '../domain/model'
+import { ArticleRecord } from '../domain/record'
 
 /** Favorites or unfavorites `article` on the server, and returns it as the viewer now sees it. */
 export type Toggle = (article: Article) => Effect.Effect<Article, unknown>
@@ -38,8 +39,8 @@ const favorited = (a: Article, on: boolean): Article => ({
 })
 
 /**
- * The heart button: the new count shows at once and rolls back when the server refuses. A signed-out viewer gets a link
- * to `/login` instead.
+ * The heart button: the new count shows at once and rolls back when the server refuses; the server's answer is pushed
+ * into the map. A signed-out viewer gets a link to `/login` instead.
  */
 const Favorite = function* ({
   article,
@@ -50,11 +51,13 @@ const Favorite = function* ({
   toggle: Toggle | null
   links: PreviewLinks
 }) {
-  const [result, run] = yield* useAction((): Effect.Effect<Article, unknown> =>
-    optimistic(!current.favorited, toggle!(current)),
+  const [result, run] = yield* useAction(() =>
+    optimistic(!current.favorited, Effect.tap(toggle!(current), pushWritten)),
   )
-  // The article as the server last returned it: the latest toggle's result, else the one the list loaded.
-  const confirmed = yield* useDerivedAtom((get) => Option.getOrElse(Result.value(get(result)), () => article))
+  // The article's record, where this toggle's answer and every other view's land; else the one the page loaded.
+  const confirmed = yield* useDerivedAtom((get) =>
+    Option.getOrElse(get(ArticleRecord.atom(article.slug)), (): Article => article),
+  )
   const [shown, optimistic] = yield* useOptimistic(confirmed, favorited)
   const current = yield* useAtomValue(confirmed)
   const view = yield* useAtomValue(shown)
@@ -85,47 +88,50 @@ export const FavoriteButton = (props: { article: Article; toggle: Toggle | null;
   <Favorite {...props} />
 )
 
-const ArticlePreview = ({
-  article,
+const ArticlePreview = function* ({
+  article: listed,
   toggle,
   links,
 }: {
   article: Article
   toggle: Toggle | null
   links: PreviewLinks
-}) => (
-  <div class="article-preview">
-    <div class="article-meta">
-      <Link table={links.table} {...links.profile} href={profileHref(article.author.username)}>
-        {article.author.image && <img src={article.author.image} alt="" />}
-      </Link>
-      <div class="info">
-        <Link table={links.table} {...links.profile} href={profileHref(article.author.username)} class="author">
-          {article.author.username}
+}) {
+  const article = yield* useArticleRecord(listed)
+  return (
+    <div class="article-preview">
+      <div class="article-meta">
+        <Link table={links.table} {...links.profile} href={profileHref(article.author.username)}>
+          {article.author.image && <img src={article.author.image} alt="" />}
         </Link>
-        <span class="date">{formatDate(article.createdAt)}</span>
+        <div class="info">
+          <Link table={links.table} {...links.profile} href={profileHref(article.author.username)} class="author">
+            {article.author.username}
+          </Link>
+          <span class="date">{formatDate(article.createdAt)}</span>
+        </div>
+        <FavoriteButton article={article} toggle={toggle} links={links} />
       </div>
-      <FavoriteButton article={article} toggle={toggle} links={links} />
+      <Link
+        table={links.table}
+        {...links.article}
+        href={`/article/${encodeURIComponent(article.slug)}`}
+        class="preview-link"
+      >
+        <h1>{article.title}</h1>
+        <p>{article.description}</p>
+        <span>Read more...</span>
+        <ul class="tag-list">
+          {article.tagList.map((t) => (
+            <li key={t} class="tag-default tag-pill tag-outline">
+              {t}
+            </li>
+          ))}
+        </ul>
+      </Link>
     </div>
-    <Link
-      table={links.table}
-      {...links.article}
-      href={`/article/${encodeURIComponent(article.slug)}`}
-      class="preview-link"
-    >
-      <h1>{article.title}</h1>
-      <p>{article.description}</p>
-      <span>Read more...</span>
-      <ul class="tag-list">
-        {article.tagList.map((t) => (
-          <li key={t} class="tag-default tag-pill tag-outline">
-            {t}
-          </li>
-        ))}
-      </ul>
-    </Link>
-  </div>
-)
+  )
+}
 
 /** One page of previews, or the empty state. `toggle` is `null` for a signed-out viewer; `links` are its link targets. */
 export const ArticlePreviews = ({
