@@ -44,6 +44,52 @@ REST status codes and error bodies:
 
 Register, create article and add comment answer 201. Deleting an article or a comment answers 204 with no body.
 
+## Records
+
+The entities that several pages show are Record Types (`@sleekstack/model`, [ADR 0041](../../docs/adr/0041-records-layer.md)), so every view of one entity reads one value from the Identity Map. A favorite in a list shows on the article page, and a follow on the byline shows on the profile header.
+
+| Record Type | Id                     | Defined in                              | Adapter `find`                                                          |
+| ----------- | ---------------------- | --------------------------------------- | ----------------------------------------------------------------------- |
+| Article     | the slug               | `src/modules/articles/domain/record.ts` | `ArticlesApi.get`                                                       |
+| Profile     | the username           | `src/modules/identity/domain/record.ts` | `IdentityApi.profile`                                                   |
+| Account     | the username           | `src/modules/identity/domain/record.ts` | `IdentityApi.current`, and `NotFound` for any other username            |
+| Comment     | the number as a string | `src/modules/comments/domain/record.ts` | none: every adapter call is a defect, and comments are filled by `push` |
+
+The Record Types and their Record Adapter Tags are domain. The adapters are Layers in each module's `infrastructure/index.ts`, written by hand over the Server Service Tags from `virtual:sleek/rpc`, so they run in process on the server and through the generated client in the browser. Only `AppLive` in `src/layers.ts` composes them, and `test/architecture.test.ts` checks that placement. Every adapter's `save` is a defect. Article and Comment embed their author rather than a `ref`, because the wire carries it whole. The Account wire is built field by field (`accountWire`), so a token never reaches the map.
+
+### One Store for the app
+
+By default `startRouter` mounts every page in a new Store, so the Identity Map would last one page (`test/records.test.ts` pins this). `src/main.tsx` passes one app Store (the `store` option, [ADR 0058](../../docs/adr/0058-router-app-store.md)), so records outlive a navigation. An atom that no page reads is still dropped, so the home page number starts at zero after a navigation.
+
+Record atoms are not serialized. A server-rendered page's loader data reaches the hydrated page through the router, and the page pushes it into the browser's map on its first render, with no call. The router still reloads a route's loaders on every navigation: the records spare `find` calls and keep views in step, not loader calls.
+
+### How records are filled
+
+The helpers are in each module's `application/record.ts`.
+
+- A page's loader result is pushed the first time the Store sees it, and it replaces what the map holds, so a revisit shows the reloaded value. The exception is an article favorited or saved, or a profile followed or unfollowed, since the previous page entry: the router does not say when a load started, and a prefetched load can be older than the write, so the write's answer stays.
+- `useArticleList` pushes every article of a fetched list page, except one whose write was acknowledged after the fetch started.
+- Writes push their answer: favorite, follow, create, update, a posted comment, login, register and settings. A refused write pushes nothing.
+- A rename evicts the old id: a new title gives the article a new slug, and a new username gives the Account a new id. A deleted comment is evicted.
+- The editor's and the settings page's Drafts are seeded from the Article and Account records.
+
+Records hold what one viewer sees (`favorited`, `following`). The root `_layout.tsx` compares the viewer of the page being shown with the viewer of the Store's last page. When they differ (sign-in, sign-out, register, a new username), it evicts every Article, Comment and Profile record and every Account but the new viewer's, before the page renders. It runs after the navigation, because a page still on screen would refill from the old viewer's loader data. The first page in a Store, a viewer the browser could not load, and a failed login (which does not navigate) evict nothing.
+
+### What is not a record
+
+- Login and register are `useAction` forms that call `IdentityApi` and push the Account. They are not Record operations.
+- Article lists (the feeds, the tag tab, a profile's articles and favorites) keep their loaders and `useArticleList`. Records have no `list`.
+- Writes are Server Service calls, not `commit`. `commit` needs the saved record to keep its id, and a new title or username changes it.
+- No record is served with `records(...)` ([ADR 0057](../../docs/adr/0057-served-records.md)). It serves a record's wire form as a bare body at an `[id]` route, while the Conduit wire (slug ids, `{ article }` envelopes, viewer-relative fields) is fixed by the RealWorld spec.
+
+### Gaps in `@sleekstack/model`
+
+Nothing was added to the model for this app. These are the gaps the app works around:
+
+- `push` carries no fetch time, so a loaded value cannot be ordered against a pushed one. The articles and identity modules keep their own ticks per Store for each load and each acknowledged write.
+- `evict` takes one id, with no way to evict every record of a type or of a Store. Each module remembers, per Store, every id it pushed, and evicts those.
+- `defineRecord` refuses an adapter whose error type is `never` (the Tag is invariant), so `CommentAdapter` declares `unknown`.
+
 ## Postman (Newman) run
 
 This run is manual and is not part of CI. Upstream removed the Postman collection in 2026 in favor of Hurl and Bruno suites. The run below pins the classic collection at commit `1fcad4a`, the last one before the v2 error rules. Start the server on a fresh database, then run the collection against it:
