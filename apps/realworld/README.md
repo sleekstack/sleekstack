@@ -67,7 +67,7 @@ Record atoms are not serialized. A server-rendered page's loader data reaches th
 
 The helpers are in each module's `application/record.ts`.
 
-- A page's loader result is pushed the first time the Store sees it, and it replaces what the map holds, so a revisit shows the reloaded value. The exception is an article favorited or saved, or a profile followed or unfollowed, since the previous page entry: the router does not say when a load started, and a prefetched load can be older than the write, so the write's answer stays.
+- A page's loader result is pushed the first time the Store sees it, and it replaces what the map holds, so a revisit shows the reloaded value. The exception is an article favorited or saved, or a profile followed or unfollowed, after the load started: a prefetched load can be older than the write, so the write's answer stays. The router does not say when a load started, so the loaders that fill records (`article`, `profile`, each list's first page) are wrapped in `stampLoad`, which stamps the result with the tick the load started at.
 - `useArticleList` pushes every article of a fetched list page, except one whose write was acknowledged after the fetch started.
 - Writes push their answer: favorite, follow, create, update, a posted comment, login, register and settings. A refused write pushes nothing.
 - A rename evicts the old id: a new title gives the article a new slug, and a new username gives the Account a new id. A deleted comment is evicted.
@@ -86,7 +86,7 @@ Records hold what one viewer sees (`favorited`, `following`). The root `_layout.
 
 Nothing was added to the model for this app. These are the gaps the app works around:
 
-- `push` carries no fetch time, so a loaded value cannot be ordered against a pushed one. The articles and identity modules keep their own ticks per Store for each load and each acknowledged write.
+- `push` carries no fetch time, so a loaded value cannot be ordered against a pushed one. The identity module's clock gives each load (`stampLoad`) and each acknowledged write a tick, and the modules keep the writes' ticks per Store.
 - `evict` takes one id, with no way to evict every record of a type or of a Store. Each module remembers, per Store, every id it pushed, and evicts those.
 - `defineRecord` refuses an adapter whose error type is `never` (the Tag is invariant), so `CommentAdapter` declares `unknown`.
 

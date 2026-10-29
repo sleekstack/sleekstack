@@ -12,9 +12,11 @@ import { type Context, Effect, Schema } from 'effect'
 import { ArticlesApi, CommentsApi, IdentityApi } from 'virtual:sleek/rpc'
 import { Article, ArticleList } from '../modules/articles'
 import { Comment } from '../modules/comments'
-import { Account, Profile } from '../modules/identity'
+import { Account, Profile, stampLoad } from '../modules/identity'
 
 // The loaders that a link on another page names, apart from the pages so any page imports them without a cycle.
+// The ones whose result fills the records (`first`, `article`, `profile`) are stamped with when their load started, so a
+// page that reads a prefetch late is still ordered against the writes made meanwhile.
 
 /**
  * Who is signed in, or `null`: the root layout declares it, so the server resolves it from the session cookie and sends
@@ -54,7 +56,7 @@ export interface ArticleSource {
 }
 
 export const articleSource = (key: string, query: Query): ArticleSource => ({
-  first: loader(key, ArticleList, query({ limit: PAGE_SIZE, offset: 0 })),
+  first: loader(key, ArticleList, stampLoad(query({ limit: PAGE_SIZE, offset: 0 }))),
   query,
 })
 
@@ -65,8 +67,10 @@ const slug = Effect.map(Route, (m) => m.params['slug']!)
 export const article = loader(
   'article',
   Article,
-  Effect.flatMap(Effect.zip(ArticlesApi, slug), ([api, s]) => api.get({ slug: s })).pipe(
-    Effect.catchTag('NotFound', notFound),
+  stampLoad(
+    Effect.flatMap(Effect.zip(ArticlesApi, slug), ([api, s]) => api.get({ slug: s })).pipe(
+      Effect.catchTag('NotFound', notFound),
+    ),
   ),
 )
 
@@ -86,8 +90,10 @@ const username = Effect.map(Route, (m) => m.params['username']!)
 export const profile = loader(
   'profile',
   Profile,
-  Effect.flatMap(Effect.zip(IdentityApi, username), ([api, name]) => api.profile({ username: name })).pipe(
-    Effect.catchTag('NotFound', notFound),
+  stampLoad(
+    Effect.flatMap(Effect.zip(IdentityApi, username), ([api, name]) => api.profile({ username: name })).pipe(
+      Effect.catchTag('NotFound', notFound),
+    ),
   ),
 )
 

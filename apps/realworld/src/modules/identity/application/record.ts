@@ -4,16 +4,34 @@ import { Effect, Option } from 'effect'
 import type { Account, Profile } from '../domain/model'
 import { AccountRecord, accountWire, ProfileRecord, profileWire } from '../domain/record'
 
-// As for the Article record: `push` carries no fetch time, so each page entry and each acknowledged follow takes a tick,
-// and an entry keeps a profile followed or unfollowed since the entry before it.
+// `push` carries no fetch time, so the app orders its pushes itself: each load and each acknowledged write takes a tick
+// (the articles module takes its ticks from here, so one clock orders both), and a loader result keeps a profile
+// followed or unfollowed after its load started.
 let clock = 0
 
+/** The next tick. */
+export const tick = () => ++clock
+
+const started = new WeakMap<object, number>()
+
 /**
- * Per Store: the tick of the last page entry, of each profile's last acknowledged follow, the loader results pushed, and
- * every Profile and Account id pushed (the model evicts one id at a time, so `evictIdentity` needs them).
+ * `load`, a route loader's effect, stamping its result with the tick the load started at. The router holds the object a
+ * loader returned until a page reads it, so a prefetch keeps its stamp however late the page enters.
+ */
+export const stampLoad = <A extends object, E, R>(load: Effect.Effect<A, E, R>) =>
+  Effect.suspend(() => {
+    const startedAt = tick()
+    return Effect.tap(load, (result) => Effect.sync(() => void started.set(result, startedAt)))
+  })
+
+/** The tick `loaded` started at: 0 for a result the server sent, which started before any write. */
+export const loadedAt = (loaded: object) => started.get(loaded) ?? 0
+
+/**
+ * Per Store: the tick of each profile's last acknowledged follow, the loader results pushed, and every Profile and
+ * Account id pushed (the model evicts one id at a time, so `evictIdentity` needs them).
  */
 interface Order {
-  entered: number
   readonly acked: Map<string, number>
   readonly pushed: WeakSet<object>
   readonly profiles: Set<string>
@@ -23,10 +41,7 @@ const orders = new WeakMap<AtomStore, Order>()
 const orderOf = (store: AtomStore) => {
   let order = orders.get(store)
   if (!order)
-    orders.set(
-      store,
-      (order = { entered: 0, acked: new Map(), pushed: new WeakSet(), profiles: new Set(), accounts: new Set() }),
-    )
+    orders.set(store, (order = { acked: new Map(), pushed: new WeakSet(), profiles: new Set(), accounts: new Set() }))
   return order
 }
 
@@ -38,16 +53,14 @@ const push = (order: Order, profile: Profile) => {
 
 /**
  * Pushes `profiles`, from `loaded` (a page's loader result), the first time the Store sees it: they replace what the map
- * holds, except a profile followed or unfollowed since the previous entry, as the load may be an older prefetch. One
- * call per page: a second would start at the first one's tick.
+ * holds, except a profile followed or unfollowed after the load started (see `stampLoad`).
  */
 export const enterProfiles = (loaded: object, profiles: ReadonlyArray<Profile>) =>
   Effect.flatMap(Store, (store) => {
     const order = orderOf(store)
     if (order.pushed.has(loaded)) return Effect.void
     order.pushed.add(loaded)
-    const startedAt = order.entered
-    order.entered = ++clock
+    const startedAt = loadedAt(loaded)
     return Effect.forEach(
       profiles.filter((p) => (order.acked.get(p.username) ?? -Infinity) < startedAt),
       (p) => push(order, p),
@@ -55,11 +68,11 @@ export const enterProfiles = (loaded: object, profiles: ReadonlyArray<Profile>) 
     )
   })
 
-/** Pushes `profile`, a follow's or unfollow's answer: no page entered after it replaces it with an older load. */
+/** Pushes `profile`, a follow's or unfollow's answer: no load that started before it replaces it. */
 export const pushFollowed = (profile: Profile) =>
   Effect.flatMap(Store, (store) => {
     const order = orderOf(store)
-    order.acked.set(profile.username, ++clock)
+    order.acked.set(profile.username, tick())
     return push(order, profile)
   })
 

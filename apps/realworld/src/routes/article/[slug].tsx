@@ -233,7 +233,7 @@ const ArticleView = function* () {
   if (shown._tag === 'Left') return <div class="container page">The article could not be loaded: try again.</div>
   const a = yield* useArticle(shown.right)
   const listed = yield* Effect.either(useLoader(comments))
-  // The byline's and the comments' authors in one entry: a second entry on the page would start at this one's tick.
+  // The byline's and the comments' authors in one entry: the article's load orders them against follows.
   const commenters = Either.getOrElse(listed, () => []).map((c) => c.author)
   yield* enterProfiles(shown.right, [shown.right.author, ...commenters])
   return (

@@ -21,8 +21,8 @@ const { app } = await import('../server/app')
 const { pages: realworld } = await import('../src/app')
 const { AppLive, QueriesLive } = await import('../src/layers')
 const { ArticleRecord } = await import('../src/modules/articles')
-const { loadArticles, pushWritten } = await import('../src/modules/articles/application/record')
-const { AccountRecord, ProfileRecord } = await import('../src/modules/identity')
+const { enter, loadArticles, pushWritten } = await import('../src/modules/articles/application/record')
+const { AccountRecord, ProfileRecord, enterProfiles, pushFollowed, stampLoad } = await import('../src/modules/identity')
 const { CommentRecord } = await import('../src/modules/comments')
 const { commentWire } = await import('../src/modules/comments/domain/record')
 const { IdentityApi } = await import('virtual:sleek/rpc')
@@ -194,6 +194,54 @@ describe('the Article record with the app Store', () => {
     const older = favorited()
     await run(loadArticles(Effect.succeed({ articles: [article], articlesCount: 1 })))
     expect([older, favorited()]).toEqual([Option.some(true), Option.some(false)])
+  })
+
+  it('a loader result stamped before a write, entered late, keeps the write: two prefetches read after one favorite', async () => {
+    const author = { username: 'ann', bio: null, image: null, following: false }
+    const article = {
+      slug: 'prefetched',
+      title: 't',
+      description: 'd',
+      body: 'b',
+      tagList: [],
+      createdAt: 'c',
+      updatedAt: 'u',
+      favorited: false,
+      favoritesCount: 0,
+      author,
+    }
+    const store = makeAtomStore()
+    const run = <A, E>(effect: Effect.Effect<A, E, Store>) =>
+      Effect.runPromise(Effect.provideService(effect, Store, store))
+    const favorited = () => Option.map(store.get(ArticleRecord.atom('prefetched')), (a) => a.favorited)
+    const load = () => run(stampLoad(Effect.succeed({ articles: [article], articlesCount: 1 })))
+    const first = await load()
+    const second = await load()
+    await run(pushWritten({ ...article, favorited: true, favoritesCount: 1 }))
+    await run(enter(first, first.articles))
+    await run(enter(second, second.articles))
+    const kept = favorited()
+    const reloaded = await load()
+    await run(enter(reloaded, reloaded.articles))
+    expect([kept, favorited()]).toEqual([Option.some(true), Option.some(false)])
+  })
+
+  it('a profile stamped before a follow, entered late, keeps the follow; one loaded after it replaces it', async () => {
+    const ann = { username: 'ann', bio: null, image: null, following: false }
+    const store = makeAtomStore()
+    const run = <A, E>(effect: Effect.Effect<A, E, Store>) =>
+      Effect.runPromise(Effect.provideService(effect, Store, store))
+    const following = () => Option.map(store.get(ProfileRecord.atom('ann')), (p) => p.following)
+    const load = () => run(stampLoad(Effect.succeed({ ...ann })))
+    const first = await load()
+    const second = await load()
+    await run(pushFollowed({ ...ann, following: true }))
+    await run(enterProfiles(first, [first]))
+    await run(enterProfiles(second, [second]))
+    const kept = following()
+    const reloaded = await load()
+    await run(enterProfiles(reloaded, [reloaded]))
+    expect([kept, following()]).toEqual([Option.some(true), Option.some(false)])
   })
 
   it('find goes through the adapter over ArticlesApi: id is the slug, and an unknown slug fails typed NotFound', async () => {
