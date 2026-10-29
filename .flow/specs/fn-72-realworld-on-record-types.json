@@ -1,11 +1,117 @@
 {
   "branch_name": "fn-72-realworld-on-record-types",
+  "completion_review_status": "ship",
+  "completion_reviewed_at": "2026-10-29T06:53:31.228074Z",
   "created_at": "2026-10-28T11:19:52.168135Z",
+  "default_impl": null,
+  "default_review": null,
+  "default_sync": null,
   "depends_on_epics": [],
   "id": "fn-72-realworld-on-record-types",
+  "impl_review_rounds": {},
   "next_task": 1,
+  "plan_review_rounds": 0,
   "plan_review_status": "unknown",
   "plan_reviewed_at": null,
+  "review_attempts": [
+    {
+      "artifact_sha256": "72e843bd517ab39db53ebd62de93e60e2765b7c576607555d6889f7894405fe9",
+      "backend": "codex",
+      "base_sha": "734b786edf75116133cd52702f9372c2a7ff8ed9",
+      "counter_kind": "plan",
+      "effort": "medium",
+      "failure_class": null,
+      "finalized": {
+        "digest": "complete",
+        "receipt": "complete",
+        "status": "complete"
+      },
+      "findings_digest": {
+        "backend": "codex",
+        "digest_truncated": false,
+        "items": [
+          {
+            "chainRoot": "finding-d5f638eaa6866d731dad419d36013b25",
+            "classification": "introduced",
+            "findingId": "finding-d5f638eaa6866d731dad419d36013b25",
+            "firstSeenThisRound": true,
+            "severity": "P1",
+            "status": "open"
+          }
+        ],
+        "reviewKind": "completion"
+      },
+      "forced": false,
+      "hash_epoch": 0,
+      "head_sha": "347c0537fe19a05d5b9e4846bf43511b1a76862c",
+      "head_sha_observed": true,
+      "kind": "completion",
+      "model": "gpt-6.1-sol",
+      "outcome": "verdict",
+      "output_bytes": 375271,
+      "output_sha256": "050c5feaabbbdcb5fbee4c68f59f22c1af97df0215d34cb528812e41518452a1",
+      "reservation_id": "b201c66ebf5d42559bbe1f06769bf2a9",
+      "round_consumed": true,
+      "scope": "completion",
+      "superseded_by": null,
+      "task": null,
+      "timestamp": "2026-10-29T06:47:57.498507Z",
+      "tool_calls": 17,
+      "verdict": "NEEDS_WORK"
+    },
+    {
+      "artifact_sha256": "903e8d05f3d8101776bdd1e89ea0a4b73ff900973f2e2dc87e9adb5ea5122ddd",
+      "backend": "codex",
+      "base_sha": "734b786edf75116133cd52702f9372c2a7ff8ed9",
+      "counter_kind": "plan",
+      "effort": "medium",
+      "failure_class": null,
+      "finalized": {
+        "digest": "complete",
+        "receipt": "complete",
+        "status": "complete"
+      },
+      "findings_digest": {
+        "backend": "codex",
+        "digest_truncated": false,
+        "items": [
+          {
+            "chainRoot": "finding-d5f638eaa6866d731dad419d36013b25",
+            "classification": "introduced",
+            "findingId": "finding-d5f638eaa6866d731dad419d36013b25",
+            "firstSeenThisRound": false,
+            "severity": "P1",
+            "status": "fixed"
+          }
+        ],
+        "reviewKind": "completion"
+      },
+      "forced": false,
+      "hash_epoch": 0,
+      "head_sha": "232a82e16055aeb15c8f3727b39c5ea2eda9fc2c",
+      "head_sha_observed": true,
+      "kind": "completion",
+      "model": "gpt-6.1-sol",
+      "outcome": "verdict",
+      "output_bytes": 4803,
+      "output_sha256": "e4e95d447921f15e8783a816fd379eea8fb023593e30aea43c548c1a57ac144f",
+      "reservation_id": "43d3df9c568e4e8288b7cbd557020d36",
+      "round_consumed": true,
+      "scope": "completion",
+      "superseded_by": null,
+      "task": null,
+      "timestamp": "2026-10-29T06:53:31.223583Z",
+      "verdict": "SHIP"
+    }
+  ],
+  "review_hash_epoch": {
+    "plan#completion": 1
+  },
+  "review_pending_rounds": {},
+  "review_reservations": {},
+  "review_transport_failures": {
+    "completion": 0
+  },
   "spec_path": ".flow/specs/fn-72-realworld-on-record-types.md",
   "status": "open",
   "title": "Realworld on Record Types",
@@ -20,5 +126,5 @@
     "mergeBaseTracker": null,
     "url": null
   },
-  "updated_at": "2026-10-28T11:19:54.005499Z"
+  "updated_at": "2026-10-29T06:53:31.228721Z"
 }
