@@ -8,26 +8,33 @@ import { ArticleRecord, articleWire } from '../domain/record'
 // and a load is pushed unless a write of that article was acknowledged after the load started.
 let clock = 0
 
-/** Per Store: the tick of each article's last acknowledged write, of the last page entry, and the loader results pushed. */
+/**
+ * Per Store: the tick of each article's last acknowledged write, of the last page entry, the loader results pushed, and
+ * every slug pushed (the model evicts one id at a time, so `evictArticles` needs them).
+ */
 interface Order {
   entered: number
   readonly acked: Map<string, number>
   readonly pushed: WeakSet<object>
+  readonly slugs: Set<string>
 }
 const orders = new WeakMap<AtomStore, Order>()
 const orderOf = (store: AtomStore) => {
   let order = orders.get(store)
-  if (!order) orders.set(store, (order = { entered: 0, acked: new Map(), pushed: new WeakSet() }))
+  if (!order) orders.set(store, (order = { entered: 0, acked: new Map(), pushed: new WeakSet(), slugs: new Set() }))
   return order
 }
 
 // Loaders and services decode an article with the same Schema, so a `ParseError` here is a defect.
-const push = (article: Article) => Effect.orDie(ArticleRecord.push(articleWire(article)))
+const push = (store: AtomStore, article: Article) => {
+  orderOf(store).slugs.add(article.slug)
+  return Effect.orDie(ArticleRecord.push(articleWire(article)))
+}
 
 const pushLoaded = (store: AtomStore, articles: ReadonlyArray<Article>, startedAt: number) =>
   Effect.forEach(
     articles.filter((a) => (orderOf(store).acked.get(a.slug) ?? -Infinity) < startedAt),
-    push,
+    (a) => push(store, a),
     { discard: true },
   )
 
@@ -57,8 +64,17 @@ export const loadArticles = <E, R>(fetch: Effect.Effect<ArticleList, E, R>) =>
 export const pushWritten = (article: Article) =>
   Effect.flatMap(Store, (store) => {
     orderOf(store).acked.set(article.slug, ++clock)
-    return push(article)
+    return push(store, article)
   })
+
+/** Evicts every Article record pushed into the Store and forgets their acknowledged writes, so the next entry pushes all. */
+export const evictArticles = Effect.flatMap(Store, (store) => {
+  const { acked, slugs } = orderOf(store)
+  const evicted = [...slugs]
+  acked.clear()
+  slugs.clear()
+  return Effect.forEach(evicted, (slug) => ArticleRecord.evict(slug), { discard: true })
+})
 
 /** The Article record of `article`'s slug, else `article` itself (never pushed, or evicted). */
 export const useArticleRecord = (article: Article) =>

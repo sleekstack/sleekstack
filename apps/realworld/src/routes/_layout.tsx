@@ -1,10 +1,33 @@
 /** @jsxImportSource @sleekstack/ui */
+import type { AtomStore } from '@sleekstack/core'
 import { Link, useLoader } from '@sleekstack/router'
-import type { Child } from '@sleekstack/ui'
-import { Effect } from 'effect'
+import { type Child, Store } from '@sleekstack/ui'
+import { Effect, Either } from 'effect'
 import { table } from 'virtual:sleekstack/routes'
+import { evictArticles } from '../modules/articles'
+import { evictComments } from '../modules/comments'
+import { type Account, evictIdentity } from '../modules/identity'
 import { viewer } from '../pages/loaders'
 import { Footer } from './_footer'
+
+/** Per Store, the viewer its last page showed: their username, or `null` when signed out. */
+const shownViewer = new WeakMap<AtomStore, string | null>()
+
+/**
+ * Records hold what one viewer sees (`favorited`, `following`). When a page shows another viewer than the Store's last
+ * page did (after a sign-in, sign-out, register or new username), every record is evicted, except that viewer's own
+ * Account. Run before the page renders, after the navigation: a page that is still shown would refill from its old
+ * loader data, and comments, which never fall back to the loader, would go blank.
+ */
+const evictForViewer = (user: Account | null) =>
+  Effect.flatMap(Store, (store) => {
+    const name = user?.username ?? null
+    const last = shownViewer.get(store)
+    shownViewer.set(store, name)
+    return last === undefined || last === name
+      ? Effect.void
+      : Effect.all([evictArticles, evictComments, evictIdentity(name)], { discard: true })
+  })
 
 const profileHref = (username: string) => `/profile/${encodeURIComponent(username)}`
 
@@ -65,7 +88,10 @@ const Header = function* () {
 }
 
 /** Every page inside the header (which reads `viewer`, so this layout declares it) and the footer. */
-export default function Layout({ children }: { children?: Child }) {
+export default function* Layout({ children }: { children?: Child }) {
+  // A viewer the browser could not load leaves the records as they are.
+  const user = yield* Effect.either(useLoader(viewer))
+  if (Either.isRight(user)) yield* evictForViewer(user.right)
   return (
     <>
       <Header />

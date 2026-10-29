@@ -18,6 +18,7 @@ Target: a reader of the realworld app, and a maintainer who wants a worked examp
 - Writes are unchanged service calls (favorite, follow, create, update, login, register, settings). After a write succeeds, the answer is pushed into the map, and a rename evicts the old id (a new title gives a new slug, a new username a new id), because `commit` requires the saved record to keep its id.
 - Viewer-relative fields (`favorited`, `author.following`) are part of the record. When the viewer changes (sign-in, sign-out, register), every record is evicted so one viewer's flags never show to the next.
 - Finding of task 1 (evidence test `apps/realworld/test/records.test.ts`): `startRouter` builds a new Store for every page it shows (`mount` is called without a store), so the Identity Map and the query cache last one page. Server loader data does reach the map within a page. Decision: task 8 adds an opt-in `store` option to `startRouter` (ADR 0058); realworld passes one app-lifetime Store, so records survive navigation. Default behavior of other apps is unchanged.
+- Gap found by task 6 (not built): the model can only evict one id (`evict(id)`) and has no way to evict every record of a type or of the Store. Realworld therefore remembers, for each Store, every id its own helpers pushed, and evicts those ids when the viewer changes (`_layout.tsx`, which compares the viewer of the page being shown with the viewer of the Store's last page). A clear-all in `@sleekstack/model` would remove that bookkeeping.
 
 ## Edge Cases & Constraints
 <!-- scope: technical -->

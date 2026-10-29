@@ -19,7 +19,9 @@ vi.hoisted(() => {
 const { app, SESSION } = await import('../server/app')
 const { pages } = await import('../src/app')
 const { QueriesLive } = await import('../src/layers')
-const { AccountRecord, pushAccount } = await import('../src/modules/identity')
+const { AccountRecord, ProfileRecord, pushAccount } = await import('../src/modules/identity')
+const { ArticleRecord } = await import('../src/modules/articles')
+const { CommentRecord } = await import('../src/modules/comments')
 const { default: ServerServicesLive } = await import('virtual:sleek/server')
 
 /** The browser's cookie jar: the session cookie the app set, sent back on every request. */
@@ -235,6 +237,154 @@ describe('the Account record, with the app Store', () => {
     ])
     await click('/settings')
     expect($('[placeholder="Your Name"]').value).toBe('gus2')
+  })
+})
+
+// The records hold one viewer's flags: the page after a viewer change finds every record evicted, then fills them anew.
+describe('every record is evicted when the viewer changes, with the app Store', () => {
+  /** Calls Server Service method `id` as `session`'s holder (another browser), straight on the app. */
+  const call = async (id: string, input: unknown, session = '') => {
+    const response = await app.fetch(
+      new Request(new URL(`/_sleek/fn/${id}`, location.origin), {
+        method: 'POST',
+        headers: { origin: location.origin, 'content-type': 'application/json', ...(session && { cookie: session }) },
+        body: JSON.stringify(input),
+      }),
+    )
+    const { value } = await response.json()
+    return { value, session: response.headers.getSetCookie()[0]?.split(';')[0] ?? session }
+  }
+  const register = (name: string) =>
+    call('IdentityApi.register', { username: name, email: `${name}@x.io`, password: 'secret1' })
+  let n = 0
+
+  /**
+   * A writer's article with one comment, opened in the app Store by a new signed-in reader, who favorites it and follows
+   * the writer on its page.
+   */
+  const favoritedByReader = async () => {
+    const writer = `w${++n}`
+    const { session } = await register(writer)
+    const slug: string = (
+      await call('ArticlesApi.create', { title: `Flags ${n}`, description: 'd', body: 'b', tagList: [] }, session)
+    ).value.slug
+    const comment: number = (await call('CommentsApi.add', { slug, comment: { body: 'hi' } }, session)).value.id
+    const reader = `reader${n}`
+    await signUp(reader)
+    const store = makeAtomStore()
+    await open(`/article/${slug}`, store)
+    await submit('.article-meta .favorite button')
+    await submit('.article-meta .follow button')
+    expect(flags()).toEqual([`Unfollow ${writer}`, true])
+    return { slug, writer, reader, comment, store }
+  }
+  /** The article page's follow label and whether its heart shows favorited. */
+  const flags = () => [
+    $<HTMLElement>('.article-meta .action-btn').textContent!.trim(),
+    $('.article-meta .ion-heart').parentElement!.classList.contains('btn-primary'),
+  ]
+  /** Whether the home list's preview of `slug` shows its heart favorited. */
+  const listed = (slug: string) =>
+    [...container.querySelectorAll('.article-preview')]
+      .find((p) => p.querySelector(`a[href="/article/${slug}"]`))!
+      .querySelector('.ion-heart')!
+      .parentElement!.classList.contains('btn-primary')
+  const comments = () => [...container.querySelectorAll('.card .card-text')].map((p) => p.textContent!.trim())
+  const go = async (path: string) => {
+    await act(() => nav!.navigate(path))
+    await flush()
+  }
+  // Pushed again after the evict, not skipped by the old viewer's write ticks: the evict forgot them.
+  const favorited = (store: AtomStore, slug: string) =>
+    Option.map(store.get(ArticleRecord.atom(slug)), (a) => a.favorited)
+  const following = (store: AtomStore, name: string) =>
+    Option.map(store.get(ProfileRecord.atom(name)), (p) => p.following)
+
+  it('after sign-out the same article renders favorited: false and following: false, in the list and on its page', async () => {
+    const { slug, writer, reader, comment, store } = await favoritedByReader()
+    await click('/settings')
+    await submit('.btn-outline-danger')
+    expect([location.pathname, nav_(), listed(slug), favorited(store, slug), following(store, writer)]).toEqual([
+      '/',
+      ANONYMOUS,
+      false,
+      Option.some(false),
+      Option.none(),
+    ])
+    // Neither is pushed again on `/`: the article page's comment and the settings page's Account.
+    expect([store.get(CommentRecord.atom(String(comment))), store.get(AccountRecord.atom(reader))]).toEqual([
+      Option.none(),
+      Option.none(),
+    ])
+    await go(`/article/${slug}`)
+    expect([flags(), comments(), following(store, writer)]).toEqual([
+      [`Follow ${writer}`, false],
+      ['hi'],
+      Option.some(false),
+    ])
+  })
+
+  it("after sign-in the previous viewer's flags are gone", async () => {
+    const { slug, writer, store } = await favoritedByReader()
+    const other = `other${n}`
+    await register(other) // elsewhere: this browser keeps the reader's session
+    await go('/login')
+    type('Email', `${other}@x.io`)
+    type('Password', 'secret1')
+    await submit('button[type=submit]')
+    expect([location.pathname, nav_(), listed(slug), favorited(store, slug), following(store, writer)]).toEqual([
+      '/',
+      signedInAs(other),
+      false,
+      Option.some(false),
+      Option.none(),
+    ])
+    await go(`/article/${slug}`)
+    expect([flags(), following(store, writer)]).toEqual([[`Follow ${writer}`, false], Option.some(false)])
+  })
+
+  it('a viewer change found on the article page evicts before the page renders: its comments still show', async () => {
+    const { slug, writer } = await favoritedByReader()
+    cookie = '' // the session ended elsewhere
+    await go(`/article/${slug}`)
+    expect([nav_(), flags(), comments()]).toEqual([ANONYMOUS, [`Follow ${writer}`, false], ['hi']])
+  })
+
+  it('a failed login leaves the map unchanged', async () => {
+    const { slug, writer, store } = await favoritedByReader()
+    const held = (): Array<Option.Option<unknown>> => [
+      store.get(ArticleRecord.atom(slug)),
+      store.get(ProfileRecord.atom(writer)),
+    ]
+    const before = held()
+    await go('/login')
+    type('Email', `${writer}@x.io`)
+    type('Password', 'wrong')
+    await submit('button[type=submit]')
+    expect([location.pathname, errors(), before.map(Option.isSome), held()]).toEqual([
+      '/login',
+      ['email or password is invalid'],
+      [true, true],
+      before,
+    ])
+  })
+
+  it("a new username evicts the viewer's Profile record under the old one", async () => {
+    const name = `kim${++n}`
+    await signUp(name)
+    const store = makeAtomStore()
+    await open(`/profile/${name}`, store)
+    const pushed = following(store, name)
+    await click('/settings')
+    type('Your Name', `${name}x`)
+    await submit('.settings-page form button[type=submit]')
+    const account = Option.isSome(store.get(AccountRecord.atom(`${name}x`)))
+    expect([pushed, location.pathname, following(store, name), account]).toEqual([
+      Option.some(false),
+      '/',
+      Option.none(),
+      true,
+    ])
   })
 })
 

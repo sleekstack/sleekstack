@@ -182,6 +182,30 @@ it('files import only what their layer allows, and modules reach each other only
   expect(files(src).flatMap((file) => violationsOf(file, importsOf(file)))).toEqual([])
 })
 
+it('Record Types and their adapter Tags are domain, adapter Layers infrastructure, and only layers composes them', () => {
+  const sources = files(src).map((f) => ({ mod: moduleOf(f), code: fs.readFileSync(f, 'utf8') }))
+  // A module's file is placed by its layer, any other file by its own name.
+  const placesOf = (pattern: RegExp) => [
+    ...new Set(
+      sources
+        .filter((s) => pattern.test(s.code))
+        .map((s) => /^modules\/[^/]+\/([^/]+)\//.exec(s.mod)?.[1] ?? s.mod)
+        .sort(),
+    ),
+  ]
+  expect({
+    records: placesOf(/\bdefineRecord\(/),
+    adapterTags: placesOf(/\bRecordAdapter</),
+    adapterLayers: placesOf(/\bLayer\.\w+\(\s*\w+Adapter\b/),
+    composedBy: placesOf(/\b\w+AdapterLive\b/),
+  }).toEqual({
+    records: ['domain'],
+    adapterTags: ['domain'],
+    adapterLayers: ['infrastructure'],
+    composedBy: ['infrastructure', 'layers'],
+  })
+})
+
 it('client code that imports server/ or a Node built-in is a violation', () => {
   const page = path.join(src, 'modules', 'identity', 'presentation', 'login.tsx')
   expect(violationsOf(page, ['../../../../server/db', 'node:sqlite', 'node:crypto'])).toEqual([
