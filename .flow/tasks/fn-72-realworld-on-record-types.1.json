@@ -10,7 +10,7 @@
   "priority": null,
   "spec": "fn-72-realworld-on-record-types",
   "spec_path": ".flow/tasks/fn-72-realworld-on-record-types.1.md",
-  "status": "todo",
+  "status": "done",
   "title": "realworld: Article record slice and the Identity Map lifetime finding",
   "updated_at": "2026-10-28T12:32:44.253392Z"
 }

@@ -10,7 +10,7 @@
   "priority": null,
   "spec": "fn-72-realworld-on-record-types",
   "spec_path": ".flow/tasks/fn-72-realworld-on-record-types.3.md",
-  "status": "todo",
+  "status": "done",
   "title": "realworld: article lists and favorite share one Article record",
   "updated_at": "2026-10-28T11:19:52.766301Z"
 }

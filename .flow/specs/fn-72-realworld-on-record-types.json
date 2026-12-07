@@ -113,7 +113,7 @@
     "completion": 0
   },
   "spec_path": ".flow/specs/fn-72-realworld-on-record-types.md",
-  "status": "open",
+  "status": "done",
   "title": "Realworld on Record Types",
   "tracker": {
     "baseHashFlow": null,
@@ -126,5 +126,5 @@
     "mergeBaseTracker": null,
     "url": null
   },
-  "updated_at": "2026-10-29T06:53:31.228721Z"
+  "updated_at": "2026-12-07T19:55:33.242188Z"
 }

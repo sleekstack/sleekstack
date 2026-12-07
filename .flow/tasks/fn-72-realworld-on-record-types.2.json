@@ -10,7 +10,7 @@
   "priority": null,
   "spec": "fn-72-realworld-on-record-types",
   "spec_path": ".flow/tasks/fn-72-realworld-on-record-types.2.md",
-  "status": "todo",
+  "status": "done",
   "title": "realworld: Profile, Account and Comment records and adapters",
   "updated_at": "2026-10-28T11:19:52.766231Z"
 }

@@ -10,7 +10,7 @@
   "priority": null,
   "spec": "fn-72-realworld-on-record-types",
   "spec_path": ".flow/tasks/fn-72-realworld-on-record-types.7.md",
-  "status": "todo",
+  "status": "done",
   "title": "realworld: README for the records",
   "updated_at": "2026-10-28T11:19:52.766481Z"
 }

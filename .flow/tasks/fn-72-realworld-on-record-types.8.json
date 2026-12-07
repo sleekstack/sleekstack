@@ -8,7 +8,7 @@
   "priority": null,
   "spec": "fn-72-realworld-on-record-types",
   "spec_path": ".flow/tasks/fn-72-realworld-on-record-types.8.md",
-  "status": "todo",
+  "status": "done",
   "title": "router: optional app Store for startRouter",
   "updated_at": "2026-10-28T12:32:43.719358Z"
 }
