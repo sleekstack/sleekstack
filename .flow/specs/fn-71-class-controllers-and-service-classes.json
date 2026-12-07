@@ -129,7 +129,7 @@
     "completion": 0
   },
   "spec_path": ".flow/specs/fn-71-class-controllers-and-service-classes.md",
-  "status": "open",
+  "status": "done",
   "title": "Class Controllers and Service classes",
   "tracker": {
     "baseHashFlow": null,
@@ -142,5 +142,5 @@
     "mergeBaseTracker": null,
     "url": null
   },
-  "updated_at": "2026-10-26T06:54:01.614023Z"
+  "updated_at": "2026-12-07T19:54:39.838218Z"
 }

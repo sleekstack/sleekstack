@@ -10,7 +10,7 @@
   "priority": null,
   "spec": "fn-71-class-controllers-and-service-classes",
   "spec_path": ".flow/tasks/fn-71-class-controllers-and-service-classes.3.md",
-  "status": "todo",
+  "status": "done",
   "title": "analyze and check: declared dependencies count as requirements; the Manifest finds class methods",
   "updated_at": "2026-10-25T15:11:29.978764Z"
 }

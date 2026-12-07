@@ -10,7 +10,7 @@
   "priority": null,
   "spec": "fn-71-class-controllers-and-service-classes",
   "spec_path": ".flow/tasks/fn-71-class-controllers-and-service-classes.6.md",
-  "status": "todo",
+  "status": "done",
   "title": "docs and finalization: ADR 0056 accepted, CONTEXT.md, guides, READMEs, llms.md",
   "updated_at": "2026-10-25T15:11:29.978829Z"
 }

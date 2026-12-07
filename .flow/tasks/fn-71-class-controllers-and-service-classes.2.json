@@ -10,7 +10,7 @@
   "priority": null,
   "spec": "fn-71-class-controllers-and-service-classes",
   "spec_path": ".flow/tasks/fn-71-class-controllers-and-service-classes.2.md",
-  "status": "todo",
+  "status": "done",
   "title": "analyze: read a default-exported class Controller",
   "updated_at": "2026-10-25T15:11:29.978734Z"
 }

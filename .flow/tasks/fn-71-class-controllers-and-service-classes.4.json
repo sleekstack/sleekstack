@@ -12,7 +12,7 @@
   "priority": null,
   "spec": "fn-71-class-controllers-and-service-classes",
   "spec_path": ".flow/tasks/fn-71-class-controllers-and-service-classes.4.md",
-  "status": "todo",
+  "status": "done",
   "title": "ui-vite and start: generate and serve class Controller entries",
   "updated_at": "2026-10-25T15:11:29.978789Z"
 }
