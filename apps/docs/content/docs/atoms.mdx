@@ -15,13 +15,13 @@ A component reads an atom with `useAtomValue` and gets a setter with `useSetAtom
 
 The home page keeps the picked page of a list in an atom, keyed by the path it was picked on, so another tab starts at page one:
 
-<include>../../../realworld/src/routes/_home.tsx</include>
+<include>../../../realworld/app/_home.tsx</include>
 
 ## Results
 
 An action's state is a `Result` atom: initial, waiting, success or failure. The app turns a failed one into the messages under its form:
 
-<include>../../../realworld/src/pages/form.tsx</include>
+<include>../../../realworld/src/shared/form.tsx</include>
 
 ## The Store as a service
 

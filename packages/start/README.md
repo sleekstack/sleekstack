@@ -1,6 +1,6 @@
 # @sleekstack/start
 
-The server entry. `start({ router, services })` returns `{ fetch }`, which answers RPC calls (`POST /_sleek/fn/<id>`), Controllers and pages. The RPC Files, Layer Files and Controllers come from `serverServices()` of `@sleekstack/ui-vite`. Guides: [Server](../../apps/docs/content/docs/server.mdx) and [Controllers](../../apps/docs/content/docs/controllers.mdx).
+The server entry. `start({ router, services })` returns `{ fetch }`, which answers RPC calls (`POST /_sleek/fn/<id>`), Controllers and pages. The RPC Files, Layer Files and Controllers (`route.ts` files in the app directory, as in Next.js) come from `serverServices()` of `@sleekstack/ui-vite`. Guides: [Server](../../apps/docs/content/docs/server.mdx) and [Controllers](../../apps/docs/content/docs/controllers.mdx).
 
 | Export                                                    | What it is                                                                |
 | --------------------------------------------------------- | ------------------------------------------------------------------------- |

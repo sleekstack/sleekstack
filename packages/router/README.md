@@ -1,6 +1,6 @@
 # @sleekstack/router
 
-File routes, loaders and links. Route files come from `virtual:sleekstack/routes` (see `@sleekstack/ui-vite`). Guide: [Routing](../../apps/docs/content/docs/routing.mdx).
+File routes, loaders and links. The pages come from the app directory through `virtual:sleekstack/routes` (see `@sleekstack/ui-vite`). Guide: [Routing](../../apps/docs/content/docs/routing.mdx).
 
 | Export                                     | What it does                                                                              |
 | ------------------------------------------ | ----------------------------------------------------------------------------------------- |

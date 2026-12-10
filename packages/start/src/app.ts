@@ -64,13 +64,13 @@ export interface ControllerOptions {
 
 /** One discovered Controller: where it is served, its methods and the options that apply to it. */
 export interface ControllerEntry {
-  /** The route name: the path under the Controllers directory without `.controller.ts`, such as `articles/[slug]`. */
+  /** The route name: its folder from the app directory, such as `/articles/[slug]`. */
   readonly route: string
   /** The URL pattern in route table syntax, such as `/articles/:slug`. */
   readonly pattern: string
   /** The exported Controller Methods. */
   readonly methods: { readonly [M in Method]?: ControllerMethodEntry }
-  /** The option chain, outermost first: each `_defaults.ts` from the server directory down, then the Controller's own. */
+  /** The option chain, outermost first: each `_defaults.ts` from the app directory down, then the Controller's own. */
   readonly options: ReadonlyArray<ControllerOptions>
 }
 

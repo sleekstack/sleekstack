@@ -3,7 +3,7 @@ title: Getting started
 description: The files that wire a SleekStack app together.
 ---
 
-A SleekStack app has a Vite config, a server entry and a browser entry. Everything else is found from file names: route files under `src/routes`, RPC Files and Layer Files under `server`, and Controllers under `server/routes`.
+A SleekStack app has a Vite config, a server entry and a browser entry. Everything else is found from file names: pages, layouts and Controllers in the `app` directory, laid out as in Next.js, and RPC Files and Layer Files under `server`.
 
 ## Install
 
@@ -19,7 +19,7 @@ The app depends on the packages it imports at runtime, and on the Vite plugin, t
 
 ## The router
 
-The route files become one router, shared by the server and the browser.
+The pages in `app` become one router, shared by the server and the browser.
 
 <include>../../../realworld/src/app.tsx</include>
 

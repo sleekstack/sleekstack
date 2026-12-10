@@ -32,7 +32,7 @@ const ROUTER_CONTROL: Record<string, string> = {
   Redirect: 'router/resolve#Redirect',
   NotFound: 'router/resolve#NotFound',
 }
-/** `@sleekstack/ui-vite`'s file-route module, typed by the `routes.gen.d.ts` it writes in `routesDir`. */
+/** `@sleekstack/ui-vite`'s file-route module, typed by the `routes.gen.d.ts` it writes in the app directory. */
 const ROUTES_MODULE = 'virtual:sleekstack/routes'
 const ROUTE_FILE = /\.[jt]sx?$/
 
@@ -581,35 +581,29 @@ export function analyzeComponents(opts: { readonly project: string }): Component
         )
   }
   /**
-   * The files under `dir` that ui-vite reads for pages: route files (not `.d.ts`, no `_`-prefixed segment),
-   * and each route file's chain of `_layout` files outside `_` directories, outer first.
+   * The files under the app directory `dir` that ui-vite reads for pages: each `page` file outside `_` folders, with
+   * its chain of `layout` files, outer first.
    */
   const routeFiles = (dir: string) => {
     const base = dir.split(path.sep).join('/')
     const all = fs
       .readdirSync(dir, { recursive: true, encoding: 'utf8' })
       .map((f) => f.split(path.sep).join('/'))
-      .filter((f) => ROUTE_FILE.test(f) && !f.endsWith('.d.ts'))
-    const underscored = (f: string) => f.split('/').some((s) => s.startsWith('_'))
-    const layouts = new Map(
-      all
-        .filter(
-          (f) => path.posix.basename(f).replace(ROUTE_FILE, '') === '_layout' && !underscored(path.posix.dirname(f)),
-        )
-        .map((f) => [path.posix.dirname(f), `${base}/${f}`]),
-    )
+      .filter((f) => ROUTE_FILE.test(f) && !f.endsWith('.d.ts') && !f.split('/').some((s) => s.startsWith('_')))
+    const named = (name: string) => all.filter((f) => path.posix.basename(f).replace(ROUTE_FILE, '') === name)
+    const layouts = new Map(named('layout').map((f) => [path.posix.dirname(f), `${base}/${f}`]))
     const chain = (f: string) => {
       const dirs = f.split('/').slice(0, -1)
       return ['.', ...dirs.map((_, i) => dirs.slice(0, i + 1).join('/'))].flatMap((d) => layouts.get(d) ?? [])
     }
-    return new Map(all.filter((f) => !underscored(f)).map((f) => [`${base}/${f}`, chain(f)]))
+    return new Map(named('page').map((f) => [`${base}/${f}`, chain(f)]))
   }
   /** The `typeof import('./x')` of a `Page<typeof import('./x')>` type in `routes.gen.d.ts`. */
   const pageImport = (t: ts.TypeNode | undefined) => {
     const arg = t && ts.isTypeReferenceNode(t) ? t.typeArguments?.[0] : undefined
     return arg && ts.isImportTypeNode(arg) ? arg : undefined
   }
-  /** The layout imports of a `Page<typeof import('./x'), [typeof import('./_layout'), ...]>`, outer first. */
+  /** The layout imports of a `Page<typeof import('./x'), [typeof import('./layout'), ...]>`, outer first. */
   const layoutImports = (t: ts.TypeNode | undefined): ts.TypeNode[] => {
     const arg = t && ts.isTypeReferenceNode(t) ? t.typeArguments?.[1] : undefined
     return arg && ts.isTupleTypeNode(arg) ? [...arg.elements] : []
@@ -621,7 +615,7 @@ export function analyzeComponents(opts: { readonly project: string }): Component
   }
   /**
    * The route modules `routes.gen.d.ts` types `pages` from (`Page<typeof import('./x')>`, plus its layout modules in
-   * `Page<..., [typeof import('./_layout')]>`), checked against the files beside it: a declaration that names a missing
+   * `Page<..., [typeof import('./layout')]>`), checked against the files beside it: a declaration that names a missing
    * file or misses a route or layout file fails, naming both.
    */
   const filePages = (p: ts.Node, sym: ts.Symbol) => {
@@ -633,9 +627,9 @@ export function analyzeComponents(opts: { readonly project: string }): Component
     const pages = members.flatMap((m) => {
       const type = ts.isPropertySignature(m) ? m.type : undefined
       const arg = pageImport(type)
-      if (!arg || !m.name) return fail(m, `${file} types page "${text(m)}" as no Page<typeof import('./route-file')>`)
+      if (!arg || !m.name) return fail(m, `${file} types page "${text(m)}" as no Page<typeof import('./page')>`)
       const layouts = layoutImports(type).map((l) =>
-        ts.isImportTypeNode(l) ? l : fail(l, `${file} types a layout of "${text(m)}" as no typeof import('./_layout')`),
+        ts.isImportTypeNode(l) ? l : fail(l, `${file} types a layout of "${text(m)}" as no typeof import('./layout')`),
       )
       const modules = [arg, ...layouts].map((x) => [x, routeModule(x)] as const)
       const gone = modules.filter(([, mod]) => !mod).map(([x]) => x.argument.getText())
@@ -674,7 +668,7 @@ export function analyzeComponents(opts: { readonly project: string }): Component
     if (missing.length || unlisted.length || chains.length)
       fail(
         d,
-        `${file} disagrees with the route files${missing.length ? `; it names missing ${missing.join(', ')}` : ''}${
+        `${file} disagrees with the app directory${missing.length ? `; it names missing ${missing.join(', ')}` : ''}${
           unlisted.length ? `; it misses ${unlisted.map(rel).join(', ')}` : ''
         }${chains.length ? `; ${chains.join('; ')}` : ''}; run vite to rewrite it`,
       )
@@ -754,18 +748,18 @@ export function analyzeComponents(opts: { readonly project: string }): Component
       ? element(tag, tag, name, [])
       : fail(at, `The route module of "${text(at)}" has no readable default export component`)
   }
-  /** `notFound` imported from `virtual:sleekstack/routes`: the `_notFound` module its declaration names. */
+  /** `notFound` imported from `virtual:sleekstack/routes`: the `not-found` module its declaration names. */
   const fileNotFound = (p: ts.ObjectLiteralElementLike, sym: ts.Symbol): UiNode[] => {
     const d = declared(p, sym)
     const file = path.basename(d.getSourceFile().fileName)
     const arg =
       pageImport(d.type && ts.isIndexedAccessTypeNode(d.type) ? d.type.objectType : undefined) ??
-      fail(d, `${file} types notFound as no Page<typeof import('./_notFound')>["render"]; run vite to rewrite it`)
+      fail(d, `${file} types notFound as no Page<typeof import('./not-found')>["render"]; run vite to rewrite it`)
     const module =
       routeModule(arg) ??
       fail(
         d,
-        `${file} disagrees with the route files; it names missing ${arg.argument.getText()}; run vite to rewrite it`,
+        `${file} disagrees with the app directory; it names missing ${arg.argument.getText()}; run vite to rewrite it`,
       )
     return defaultElement(module, d, 'notFound')
   }

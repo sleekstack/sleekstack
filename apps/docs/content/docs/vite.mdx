@@ -9,11 +9,11 @@ description: The Vite plugins and the modules they generate.
 
 ## Routes
 
-`sleekstack:routes` reads `src/routes` and serves `virtual:sleekstack/routes`: the route `table`, the `pages` (each its own chunk in the browser) and `notFound`. It writes `routes.gen.d.ts` beside the routes so they are typed. See [Routing](/docs/routing).
+`sleekstack:routes` reads the `app` directory (the `appDir` option) and serves `virtual:sleekstack/routes`: the route `table`, the `pages` (each its own chunk in the browser) and `notFound`. It writes `app/routes.gen.d.ts` so they are typed. See [Routing](/docs/routing).
 
 ## Server modules
 
-`serverServices()` reads `server/` and serves:
+`serverServices()` reads `server/` and the Controllers in `app`, and serves:
 
 | Module                          | What it is                                                                     |
 | ------------------------------- | ------------------------------------------------------------------------------ |

@@ -1,0 +1,41 @@
+// Written by @sleekstack/ui-vite from the pages in this directory; do not edit.
+declare module 'virtual:sleekstack/routes' {
+  type Render = () => import('@sleekstack/ui/jsx-runtime').JSX.Element
+  type LoadersOf<M> = M extends { readonly loaders: ReadonlyArray<infer L> } ? L : never
+  type WithLayouts<M, L extends readonly unknown[]> = [L[number]] extends [never]
+    ? M
+    : [LoadersOf<M | L[number]>] extends [never]
+      ? M
+      : Omit<M, "loaders"> & { readonly loaders: ReadonlyArray<LoadersOf<M | L[number]>> }
+  type Page<M, L extends readonly unknown[] = []> = { readonly render: Render; readonly load?: () => Promise<unknown> } & Pick<
+    WithLayouts<M, L>,
+    Extract<keyof WithLayouts<M, L>, "loaders" | "fallback">
+  >
+  export const table: {
+    readonly "/": "/"
+    readonly "/article/[slug]": "/article/:slug"
+    readonly "/(guarded)/editor": "/editor"
+    readonly "/(guarded)/editor/[slug]": "/editor/:slug"
+    readonly "/(guarded)/feed": "/feed"
+    readonly "/login": "/login"
+    readonly "/profile/[username]": "/profile/:username"
+    readonly "/profile/[username]/favorites": "/profile/:username/favorites"
+    readonly "/register": "/register"
+    readonly "/(guarded)/settings": "/settings"
+    readonly "/tag/[tag]": "/tag/:tag"
+  }
+  export const pages: {
+    readonly "/": Page<typeof import("./page.tsx"), [typeof import("./layout.tsx")]>
+    readonly "/article/[slug]": Page<typeof import("./article/[slug]/page.tsx"), [typeof import("./layout.tsx")]>
+    readonly "/(guarded)/editor": Page<typeof import("./(guarded)/editor/page.tsx"), [typeof import("./layout.tsx"), typeof import("./(guarded)/layout.tsx")]>
+    readonly "/(guarded)/editor/[slug]": Page<typeof import("./(guarded)/editor/[slug]/page.tsx"), [typeof import("./layout.tsx"), typeof import("./(guarded)/layout.tsx")]>
+    readonly "/(guarded)/feed": Page<typeof import("./(guarded)/feed/page.tsx"), [typeof import("./layout.tsx"), typeof import("./(guarded)/layout.tsx")]>
+    readonly "/login": Page<typeof import("./login/page.tsx"), [typeof import("./layout.tsx")]>
+    readonly "/profile/[username]": Page<typeof import("./profile/[username]/page.tsx"), [typeof import("./layout.tsx")]>
+    readonly "/profile/[username]/favorites": Page<typeof import("./profile/[username]/favorites/page.tsx"), [typeof import("./layout.tsx")]>
+    readonly "/register": Page<typeof import("./register/page.tsx"), [typeof import("./layout.tsx")]>
+    readonly "/(guarded)/settings": Page<typeof import("./(guarded)/settings/page.tsx"), [typeof import("./layout.tsx"), typeof import("./(guarded)/layout.tsx")]>
+    readonly "/tag/[tag]": Page<typeof import("./tag/[tag]/page.tsx"), [typeof import("./layout.tsx")]>
+  }
+  export const notFound: Page<typeof import("./not-found.tsx")>["render"]
+}

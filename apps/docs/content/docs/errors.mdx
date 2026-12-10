@@ -67,7 +67,7 @@ Fix: name each `params` key after a path param.
 
 ### ServerFileInClientGraph
 
-A browser file imports a server file (`*.controller.ts`, `*.rpc.ts`, `*.layer.ts` or a `_defaults.ts` under `server/`) by value, directly or through another file. Or an RPC method's Schema or error class is declared in a server file, where the browser's client cannot import it.
+A browser file imports a server file (`*.rpc.ts`, `*.layer.ts`, or a `route.ts` or `_defaults.ts` in the app directory) by value, directly or through another file. Or an RPC method's Schema or error class is declared in a server file, where the browser's client cannot import it.
 
 Fix: use `import type`, and declare Schemas and error classes in a file the browser may import, like the app's `src/errors.ts`; see [Server](/docs/server#rpc-files).
 

@@ -17,13 +17,13 @@ The JSX is plain HTML: `class`, not `className`, and `onInput` and `onClick` han
 
 The home page shows a plain component, generator components and how each part handles a loader that failed:
 
-<include>../../../realworld/src/routes/_home.tsx</include>
+<include>../../../realworld/app/_home.tsx</include>
 
 ## Local state and actions
 
 `useLocal` keeps state for one component instance; call it at the top of the generator, before any early return. `useAction` wraps an Effect for a form's `action`: it returns the result atom and the action, and `useFormStatus` reads whether it is pending.
 
-<include>../../../realworld/src/routes/article/[slug].tsx</include>
+<include>../../../realworld/app/article/[slug]/page.tsx</include>
 
 ## Optimistic updates
 

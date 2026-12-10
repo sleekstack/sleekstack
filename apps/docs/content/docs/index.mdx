@@ -24,11 +24,10 @@ These docs follow one app: `apps/realworld`, an implementation of the [RealWorld
 
 ## How the app is laid out
 
-- `src/routes`: one file per page, plus layouts ([Routing](/docs/routing)).
+- `app`: the app directory, as in Next.js: a `page.tsx` per route, `layout.tsx` files, and the REST API as `route.ts` Controllers under `app/api` ([Routing](/docs/routing), [Controllers](/docs/controllers)).
 - `src/modules`: the domain, split into `domain`, `application` and `infrastructure` per module ([Models](/docs/models)).
 - `server/*.rpc.ts`: functions the browser calls ([Server](/docs/server#rpc-files)).
 - `server/*.layer.ts`: the server's services ([Server](/docs/server#layer-files)).
-- `server/routes`: the REST API as Controllers ([Controllers](/docs/controllers)).
 - `server/app.ts` and `src/main.tsx`: the two entries ([Getting started](/docs/getting-started)).
 
 ## Where to go next

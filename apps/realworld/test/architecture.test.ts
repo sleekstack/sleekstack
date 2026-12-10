@@ -5,6 +5,11 @@ import { build } from 'vite'
 import { expect, it } from 'vitest'
 import { routes } from '../vite.config'
 
+// Layout of app/, as a Next.js app directory: a folder with a `page.tsx` is a route, `layout.tsx` wraps the pages below
+// it, `not-found.tsx` (root only) is the 404 page, a `route.ts` is a Controller and `_defaults.ts` wraps the Controllers
+// below it. Anything else is private: a `_` file or folder. Pages import modules only through their `index`, and never
+// `app/api/`; `app/api/` is server code.
+//
 // Layout of src/ (modular clean architecture; dependencies point inward):
 //   modules/<name>/   one per domain (identity, articles, comments), each with its own layers:
 //     domain/           pure model: entities, Record Types, ports (service Tags); no UI framework
@@ -13,8 +18,7 @@ import { routes } from '../vite.config'
 //     presentation/     the UI
 //     index             the module's public API: all another module (or a page) may import
 //   errors            the tagged domain error set, shared by every module and both server surfaces
-//   routes/           screens, one route file each (`virtual:sleekstack/routes`); import modules only through their `index`
-//   pages/            what the screens share (loaders, form parts); import modules only through their `index`
+//   shared/           what the pages share (loaders, form parts); import modules only through their `index`
 //   layers            composition root: the only importer of the modules' `infrastructure`
 //   app, main         composition roots for the UI
 // Modules reach each other only through `index`, and only along MODULE_DEPS (no cycles).
@@ -66,14 +70,16 @@ const ruleOf = (mod: string): Rule | undefined => {
       }
     return undefined
   }
-  if (mod.startsWith('pages/'))
+  if (mod.startsWith('shared/'))
     return {
-      local: ['pages/', 'errors'],
+      local: ['shared/', 'errors'],
       packages: ['effect', '@sleekstack/core', '@sleekstack/model', '@sleekstack/router', UI, RPC],
     }
-  if (mod.startsWith('routes/'))
+  if (mod.startsWith('app/api/'))
+    return { local: ['app/api/', 'server/', 'errors'], packages: ['effect', '@sleekstack/start'] }
+  if (mod.startsWith('app/'))
     return {
-      local: ['routes/', 'pages/', 'errors'],
+      local: ['app/', 'shared/', 'errors'],
       packages: [
         'effect',
         '@sleekstack/core',
@@ -99,7 +105,9 @@ const ruleOf = (mod: string): Rule | undefined => {
 const allows = (list: ReadonlyArray<string>, target: string) =>
   list.some((l) => (l.endsWith('/') ? target.startsWith(l) : target === l))
 
-const src = path.join(__dirname, '..', 'src')
+const root = path.join(__dirname, '..')
+const src = path.join(root, 'src')
+const appDir = path.join(root, 'app')
 const files = (dir: string): string[] =>
   fs
     .readdirSync(dir, { withFileTypes: true })
@@ -110,26 +118,22 @@ const files = (dir: string): string[] =>
           ? [path.join(dir, e.name)]
           : [],
     )
-const moduleOf = (file: string) =>
-  path
-    .relative(src, file)
-    .replace(/\.tsx?$/, '')
-    .split(path.sep)
-    .join('/')
+/** A file's module name: relative to src/, or `app/...` and `server/...` for the app and server directories. */
+const nameOf = (abs: string) => {
+  const rel = path.relative(src, abs).split(path.sep).join('/')
+  return rel.startsWith('../') ? path.relative(root, abs).split(path.sep).join('/') : rel
+}
+const moduleOf = (file: string) => nameOf(file).replace(/\.tsx?$/, '')
 const IMPORT = /(?:\bfrom\s*|\bimport\s*\(?\s*)['"]([^'"]+)['"]/g
 const importsOf = (file: string): string[] => [...fs.readFileSync(file, 'utf8').matchAll(IMPORT)].map((m) => m[1]!)
 
-/** An import's target as a src-relative module: a directory is its `index`. */
+/** An import's target as a module name (`nameOf`): a directory is its `index`. */
 const resolve = (file: string, spec: string) => {
-  const rel = path
-    .relative(src, path.resolve(path.dirname(file), spec))
-    .split(path.sep)
-    .join('/')
-  const abs = path.join(src, rel)
-  return fs.existsSync(abs) && fs.statSync(abs).isDirectory() ? `${rel}/index` : rel
+  const abs = path.resolve(path.dirname(file), spec)
+  return fs.existsSync(abs) && fs.statSync(abs).isDirectory() ? `${nameOf(abs)}/index` : nameOf(abs)
 }
 
-/** What `file` (under src/) breaks by importing `specs`. */
+/** What `file` (under src/ or app/) breaks by importing `specs`. */
 const violationsOf = (file: string, specs: ReadonlyArray<string>): string[] => {
   const mod = moduleOf(file)
   const rule = ruleOf(mod)
@@ -149,7 +153,7 @@ const violationsOf = (file: string, specs: ReadonlyArray<string>): string[] => {
       if (mod === 'layers' && (rest === 'infrastructure/index' || rest === 'index')) continue
       if (rest !== 'index')
         violations.push(`${mod} must reach modules/${name} only through its index (imports ./${target})`)
-      else if (!self && !mod.startsWith('pages/') && !mod.startsWith('routes/') && mod !== 'app')
+      else if (!self && !mod.startsWith('shared/') && !mod.startsWith('app/') && mod !== 'app')
         violations.push(`${mod} must not import modules/${name}`)
       else if (self && !MODULE_DEPS[self]!.includes(name))
         violations.push(`modules/${self} must not depend on modules/${name}`)
@@ -157,13 +161,34 @@ const violationsOf = (file: string, specs: ReadonlyArray<string>): string[] => {
     }
     // Within a module `./x/...` paths are module-relative.
     const local = self ? target.replace(`modules/${self}/`, '') : target
-    if (!allows(rule.local, local)) violations.push(`${mod} must not import ./${target}`)
+    if (!allows(rule.local, local) || (target.startsWith('app/api/') && !mod.startsWith('app/api/')))
+      violations.push(`${mod} must not import ./${target}`)
   }
   return violations
 }
 
-it('every file under src/ has a rule, and every module has only the known layers', () => {
-  const mods = files(src).map(moduleOf)
+/** A file under app/ that the app directory gives a meaning, by its path from app/. */
+const SPECIAL = /^(?:(?:[^/]+\/)*(?:page\.tsx|layout\.tsx|route\.ts|_defaults\.ts)|not-found\.tsx|routes\.gen\.d\.ts)$/
+
+it('app/ is a Next.js app directory, and routes live nowhere else', () => {
+  const all = (dir: string): string[] =>
+    fs
+      .readdirSync(dir, { withFileTypes: true })
+      .flatMap((e) => (e.isDirectory() ? all(path.join(dir, e.name)) : [path.join(dir, e.name)]))
+  const rel = (f: string) => path.relative(appDir, f).split(path.sep).join('/')
+  // Private (`_`) files and folders hold what the pages share; `_defaults.ts` is the one reserved `_` name.
+  const misplaced = all(appDir)
+    .map(rel)
+    .filter((f) => !SPECIAL.test(f) && !f.split('/').some((s) => s.startsWith('_')))
+  expect(misplaced, 'files under app/ that are neither a page, layout, not-found, route nor private').toEqual([])
+  const routeLike = [...all(src), ...all(path.join(root, 'server'))]
+    .map((f) => path.relative(root, f).split(path.sep).join('/'))
+    .filter((f) => /(^|\/)(page|layout|not-found|route)\.tsx?$|\.controller\.ts$|_defaults\.ts$/.test(f))
+  expect(routeLike, 'pages and Controllers belong in app/').toEqual([])
+})
+
+it('every file under src/ and app/ has a rule, and every module has only the known layers', () => {
+  const mods = [...files(src), ...files(appDir)].map(moduleOf)
   expect(mods.filter((m) => !ruleOf(m))).toEqual([])
   for (const name of Object.keys(MODULE_DEPS)) {
     const own = mods.filter((m) => m.startsWith(`modules/${name}/`))
@@ -179,7 +204,7 @@ it('every file under src/ has a rule, and every module has only the known layers
 })
 
 it('files import only what their layer allows, and modules reach each other only through index', () => {
-  expect(files(src).flatMap((file) => violationsOf(file, importsOf(file)))).toEqual([])
+  expect([...files(src), ...files(appDir)].flatMap((file) => violationsOf(file, importsOf(file)))).toEqual([])
 })
 
 it('Record Types and their adapter Tags are domain, adapter Layers infrastructure, and only layers composes them', () => {
@@ -209,7 +234,7 @@ it('Record Types and their adapter Tags are domain, adapter Layers infrastructur
 it('client code that imports server/ or a Node built-in is a violation', () => {
   const page = path.join(src, 'modules', 'identity', 'presentation', 'login.tsx')
   expect(violationsOf(page, ['../../../../server/db', 'node:sqlite', 'node:crypto'])).toEqual([
-    'modules/identity/presentation/login must not import ./../server/db',
+    'modules/identity/presentation/login must not import ./server/db',
     'modules/identity/presentation/login must not import "node:sqlite"',
     'modules/identity/presentation/login must not import "node:crypto"',
   ])

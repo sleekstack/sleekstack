@@ -3,10 +3,10 @@ import * as path from 'node:path'
 import ts from 'typescript'
 import { normalizePath, type Plugin } from 'vite'
 
-/** Where route files live. */
+/** Where the app directory is. */
 export interface RoutesOptions {
-  /** Directory of route files, relative to the Vite root. Default `src/routes`. */
-  readonly routesDir?: string
+  /** The app directory (pages, layouts and Controllers, as in Next.js), relative to the Vite root. Default `app`. */
+  readonly appDir?: string
 }
 
 /** The module apps import the route table and pages from. */
@@ -15,11 +15,10 @@ const RESOLVED = `\0${ROUTES_MODULE}`
 const ROUTE_FILE = /\.[jt]sx?$/
 const STATIC = /^[\w.~-]+$/
 const PARAM = /^\[(\w+)\]$/
-const OPTIONAL = /^\[\[(\w+)\]\]$/
 const SPLAT = /^\[\.\.\.(\w+)\]$/
 const GROUP = /^\([\w.~-]+\)$/
 
-/** A route file: its table name (file path without extension), path string, and layouts (outer first). */
+/** A page: its `page` file, its route name (its folder from the app directory), path string, and layouts (outer first). */
 interface Route {
   readonly file: string
   readonly name: string
@@ -27,35 +26,33 @@ interface Route {
   readonly layouts: readonly string[]
 }
 
-/** One file segment as a path segment: a name, `:param`, `:param?`, `*splat`, or nothing for a `(group)`. */
+/** One folder as a path segment: a name, `:param`, `*splat`, or nothing for a `(group)`. */
 const toSegment = (file: string, segment: string): string => {
   const [, param] = PARAM.exec(segment) ?? []
   if (param) return `:${param}`
-  const [, optional] = OPTIONAL.exec(segment) ?? []
-  if (optional) return `:${optional}?`
   const [, splat] = SPLAT.exec(segment) ?? []
   if (splat) return `*${splat}`
   if (GROUP.test(segment)) return ''
   if (STATIC.test(segment)) return segment
   throw new Error(
-    `sleekstack: invalid route file ${file}: segment "${segment}" is neither a name, a [param], a [[param]], a [...splat] nor a (group)`,
+    `sleekstack: invalid page ${file}: folder "${segment}" is neither a name, a [param], a [...splat] nor a (group)`,
   )
 }
 
 /**
- * `users/[id].tsx` is `/users/:id`, `[[id]]` is `:id?`, `[...rest]` is `*rest`, a `(group)` directory adds no
- * segment, and an `index` file is its directory's path. Throws naming the file when invalid.
+ * The page of `file`, a `page` file under `dir`: `users/[id]/page.tsx` is `/users/:id` named `/users/[id]`,
+ * `[...rest]` is `*rest` and a `(group)` folder adds no segment. Throws naming the file when invalid.
  */
 const toRoute = (dir: string, file: string, layouts: ReadonlyMap<string, string>): Route => {
-  const name = path.posix.relative(dir, file).replace(ROUTE_FILE, '')
-  const segments = name.split('/')
-  if (segments.at(-1) === 'index') segments.pop()
-  const parts = segments.map((s) => toSegment(file, s)).filter((s) => s !== '')
-  if (parts.slice(0, -1).some((s) => s.endsWith('?') || s.startsWith('*')))
-    throw new Error(`sleekstack: invalid route file ${file}: an optional or splat segment must be the last one`)
-  const dirs = name.split('/').slice(0, -1)
-  const chain = ['', ...dirs.map((_, i) => dirs.slice(0, i + 1).join('/'))].flatMap((d) => layouts.get(d) ?? [])
-  return { file, name, path: `/${parts.join('/')}`, layouts: chain }
+  const folders = path.posix
+    .dirname(path.posix.relative(dir, file))
+    .split('/')
+    .filter((s) => s !== '.')
+  const parts = folders.map((s) => toSegment(file, s)).filter((s) => s !== '')
+  if (parts.slice(0, -1).some((s) => s.startsWith('*')))
+    throw new Error(`sleekstack: invalid page ${file}: a [...splat] folder must be the last one`)
+  const chain = ['', ...folders.map((_, i) => folders.slice(0, i + 1).join('/'))].flatMap((d) => layouts.get(d) ?? [])
+  return { file, name: `/${folders.join('/')}`, path: `/${parts.join('/')}`, layouts: chain }
 }
 
 /** Ranks a path segment at one position: static, then `:param`, then `:param?`, then `*splat`. */
@@ -67,13 +64,6 @@ export const sortKey = (p: string) => p.split('/').map(rank).join('/')
 
 /** Orders two paths for matching, as the page routes and the Controllers are ordered. */
 export const matchOrder = (a: string, b: string) => (sortKey(a) < sortKey(b) ? -1 : sortKey(a) > sortKey(b) ? 1 : 0)
-
-/** A file or directory starting with `_` is not a route (helpers, components, tests beside the routes). */
-const ignored = (dir: string, file: string) =>
-  path.posix
-    .relative(dir, file)
-    .split('/')
-    .some((s) => s.startsWith('_'))
 
 /**
  * Whether `file` has a runtime default export (`export default`, or `default` in an `export { }` list); a type-only
@@ -97,53 +87,49 @@ const hasDefault = (file: string) => {
 
 /** Throws naming `file` when it has no default export, the page, layout or not-found component. */
 const needDefault = (file: string) => {
-  if (!hasDefault(file)) throw new Error(`sleekstack: route file ${file} has no default export`)
+  if (!hasDefault(file)) throw new Error(`sleekstack: ${file} has no default export`)
 }
 
-/**
- * The `_layout` files under `dir` by their directory (`''` at the root); one under a `_` directory is ignored with its
- * subtree. Throws naming both files when a directory has two.
- */
-const layoutsOf = (dir: string, files: readonly string[]): Map<string, string> => {
-  const layouts = new Map<string, string>()
-  for (const f of files) {
-    const rel = path.posix.relative(dir, f)
-    if (!ROUTE_FILE.test(f) || path.posix.basename(rel).replace(ROUTE_FILE, '') !== '_layout') continue
-    const at = path.posix.dirname(rel) === '.' ? '' : path.posix.dirname(rel)
-    if (at.split('/').some((s) => s.startsWith('_'))) continue
-    const other = layouts.get(at)
-    if (other) throw new Error(`sleekstack: layout files ${other} and ${f} are in one directory`)
-    layouts.set(at, f)
-  }
-  return layouts
-}
-
-/** What `routesDir` gives: its routes and its root `_notFound` file, if any. */
+/** What the app directory gives: its pages, in match order, and its root `not-found` file, if any. */
 interface Scanned {
   readonly found: readonly Route[]
   readonly notFound: string | undefined
 }
 
 /**
- * The route files under `dir`, in match order, and the root `_notFound`; throws naming the files when two give the
- * same path or one has no default export.
+ * The pages under the app directory `dir`, as in a Next.js app directory: a folder with a `page` file is a route, a
+ * `layout` file wraps the pages in its folder and below, and the root `not-found` file is the 404 page. Any other file
+ * is colocated, and a `_` folder is private: neither is a route. Throws naming the files when a folder has two files
+ * of one kind, two pages give one path, a `not-found` is not at the root, or one has no default export.
  */
 export const scan = (dir: string): Scanned => {
-  const files = (fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }) : []).map((f) =>
-    normalizePath(path.join(dir, f)),
-  )
-  const notFound = files.find(
-    (f) => ROUTE_FILE.test(f) && path.posix.relative(dir, f).replace(ROUTE_FILE, '') === '_notFound',
-  )
-  const layouts = layoutsOf(dir, files)
-  const found = files
-    .filter((f) => ROUTE_FILE.test(f) && !f.endsWith('.d.ts') && !ignored(dir, f))
+  const files = (fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }) : [])
+    .map((f) => normalizePath(f))
+    .filter((f) => ROUTE_FILE.test(f) && !f.endsWith('.d.ts') && !f.split('/').some((s) => s.startsWith('_')))
+  /** The files named `name` by their folder (`''` at the root), absolute. */
+  const named = (name: string) => {
+    const byFolder = new Map<string, string>()
+    for (const f of files.filter((f) => path.posix.basename(f).replace(ROUTE_FILE, '') === name)) {
+      const at = path.posix.dirname(f) === '.' ? '' : path.posix.dirname(f)
+      const other = byFolder.get(at)
+      const abs = normalizePath(path.join(dir, f))
+      if (other) throw new Error(`sleekstack: ${other} and ${abs} are both a ${name} of one folder`)
+      byFolder.set(at, abs)
+    }
+    return byFolder
+  }
+  const layouts = named('layout')
+  const notFounds = named('not-found')
+  const nested = [...notFounds].find(([at]) => at !== '')
+  if (nested) throw new Error(`sleekstack: ${nested[1]}: a not-found file belongs at the app directory's root`)
+  const notFound = notFounds.get('')
+  const found = [...named('page').values()]
     .map((f) => toRoute(dir, f, layouts))
     .sort((a, b) => matchOrder(a.path, b.path))
   const byPath = new Map<string, string>()
   for (const r of found) {
     const other = byPath.get(sortKey(r.path))
-    if (other) throw new Error(`sleekstack: route files ${other} and ${r.file} both give path ${r.path}`)
+    if (other) throw new Error(`sleekstack: pages ${other} and ${r.file} both give path ${r.path}`)
     byPath.set(sortKey(r.path), r.file)
   }
   for (const f of [...found.map((r) => r.file), ...layouts.values(), ...(notFound ? [notFound] : [])]) needDefault(f)
@@ -204,7 +190,7 @@ const declaration = (dir: string, { found, notFound }: Scanned): string => {
   const page = (r: Route) =>
     r.layouts.length ? `Page<${module(r.file)}, [${r.layouts.map(module).join(', ')}]>` : `Page<${module(r.file)}>`
   const keys = PAGE_EXPORTS.map((k) => JSON.stringify(k)).join(' | ')
-  return `// Written by @sleekstack/ui-vite from the route files in this directory; do not edit.
+  return `// Written by @sleekstack/ui-vite from the pages in this directory; do not edit.
 declare module '${ROUTES_MODULE}' {
   type Render = () => import('@sleekstack/ui/jsx-runtime').JSX.Element
   type LoadersOf<M> = M extends { readonly loaders: ReadonlyArray<infer L> } ? L : never
@@ -225,10 +211,10 @@ ${notFound ? `  export const notFound: Page<${module(notFound)}>["render"]\n` : 
 `
 }
 
-/** Where the module's types are written: inside `routesDir`, so the app's tsconfig already includes it. */
+/** Where the module's types are written: inside the app directory, so the app's tsconfig already includes it. */
 const DECLARATION = 'routes.gen.d.ts'
 
-/** Writes the declaration when it changed; an invalid route file leaves it as it was (the module load reports it). */
+/** Writes the declaration when it changed; an invalid page leaves it as it was (the module load reports it). */
 const writeDeclaration = (dir: string) => {
   if (!fs.existsSync(dir)) return
   let scanned: Scanned
@@ -243,19 +229,19 @@ const writeDeclaration = (dir: string) => {
 }
 
 /**
- * Serves `virtual:sleekstack/routes`: `table`, a `@sleekstack/router` route table built from the files under
- * `routesDir` (params stay in the path strings); `pages`, a `Page` per route name rendering its file's default
- * export, with the file's `loaders` and `fallback` exports (in the client, only a `load` giving that page,
- * so each route is its own chunk; the types describe the loaded page); and `notFound`, rendering the default export of
- * a root `_notFound` file, only when there is one. Its types are kept in `routes.gen.d.ts` inside `routesDir`. In dev,
- * adding or removing a route file rebuilds the module and its types and reloads the page.
+ * Serves `virtual:sleekstack/routes` from the app directory (`scan`): `table`, a `@sleekstack/router` route table
+ * (params stay in the path strings); `pages`, a `Page` per route name rendering its `page` file's default export inside
+ * its layouts, with the file's `loaders` and `fallback` exports (in the client, only a `load` giving that page, so each
+ * route is its own chunk; the types describe the loaded page); and `notFound`, rendering the root `not-found` file's
+ * default export, only when there is one. Its types are kept in `routes.gen.d.ts` inside the app directory. In dev,
+ * adding or removing a file rebuilds the module and its types and reloads the page.
  */
 export const routes = (options: RoutesOptions = {}): Plugin => {
   let dir = ''
   return {
     name: 'sleekstack:routes',
     configResolved(config) {
-      dir = normalizePath(path.resolve(config.root, options.routesDir ?? 'src/routes'))
+      dir = normalizePath(path.resolve(config.root, options.appDir ?? 'app'))
     },
     buildStart() {
       writeDeclaration(dir)
@@ -285,7 +271,7 @@ export const routes = (options: RoutesOptions = {}): Plugin => {
         }
         server.ws.send({ type: 'full-reload' })
       }
-      // A routesDir outside the Vite root is not watched by default.
+      // An app directory outside the Vite root is not watched by default.
       server.watcher.add(dir)
       server.watcher.on('add', changed).on('unlink', changed)
     },

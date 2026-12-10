@@ -15,14 +15,13 @@ export default defineConfig({ plugins: [sleekstack()] })
 
 | Option              | Default               | What it does                                                                                                   |
 | ------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `routesDir`         | `src/routes`          | Directory of route files, relative to the Vite root. Serves `virtual:sleekstack/routes`.                       |
-| `serverDir`         | `server`              | The server directory: RPC Files (`*.rpc.ts`) and Layer Files (`*.layer.ts`). A `_defaults.ts` under it is server-only. |
-| `controllersDir`    | `<serverDir>/routes`  | The Controllers' directory (`*.controller.ts`).                                                                |
+| `appDir`            | `app`                 | The app directory, as in Next.js: pages, layouts and Controllers (`route.ts`), relative to the Vite root.      |
+| `serverDir`         | `server`              | The server directory: RPC Files (`*.rpc.ts`).                                                                  |
 | `serverDeclaration` | `src/server.gen.d.ts` | The declaration of the server modules below.                                                                   |
 
-## File routes
+## The app directory
 
-`virtual:sleekstack/routes` exports `table`, `pages` and `notFound` from the route files: `[param]`, `[[optional]]`, `[...splat]`, `(group)` folders, `_layout` files and a root `_notFound`. A file or folder whose name starts with `_` is not a route. `routes.gen.d.ts` is written beside the routes so they are typed.
+`virtual:sleekstack/routes` exports `table`, `pages` and `notFound` from the app directory, laid out as in Next.js: a folder with a `page.tsx` is a route, `layout.tsx` wraps the pages below it and a root `not-found.tsx` is the 404 page. Folders are names, `[param]`, `[...splat]` (last only) or `(group)`; a `_` file or folder is private, and any other file is colocated. Any other folder form, two `page` files in a folder, a nested `not-found` and a page and a Controller at one path fail the build, naming the files. A route's name is its folder (`/users/[id]`). `routes.gen.d.ts` is written into the app directory so the routes are typed.
 
 ## Server modules
 
@@ -31,9 +30,9 @@ export default defineConfig({ plugins: [sleekstack()] })
 | `virtual:sleek/rpc`             | The service Tag of each RPC File, safe in the browser                          |
 | `virtual:sleek/server`          | In the browser, the Layer of RPC clients; on the server, the RPC Files' Layer  |
 | `virtual:sleek/server-registry` | The RPC Files for `start`, with the Layer Files composed under them            |
-| `virtual:sleek/server-app`      | The Controllers, and `isControllerPath` for a dev server                       |
+| `virtual:sleek/server-app`      | The Controllers (`route.ts` in the app directory, each wrapped by the `_defaults.ts` files above it), and `isControllerPath` for a dev server |
 
-A server-only file loaded in the browser build fails the build, as `sleekstack check` reports it (`ServerFileInClientGraph`). A Controller at a page route's path fails too.
+A server-only file (`*.rpc.ts`, `*.layer.ts`, or a `route.ts` or `_defaults.ts` in the app directory) loaded in the browser build fails the build, as `sleekstack check` reports it (`ServerFileInClientGraph`). A Controller at a page route's path fails too.
 
 ## Content sites: `sleekContent`
 

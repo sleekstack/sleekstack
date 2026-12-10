@@ -3,7 +3,7 @@ import { Effect, Layer, type ParseResult, Schema } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 import { DbLive } from '../server/db'
 import { TokenSecretLive } from '../server/identity'
-import { wrap } from '../server/routes/api/_defaults'
+import { wrap } from '../app/api/_defaults'
 
 // One in-memory database for this file, set before `server/app` reads it.
 vi.hoisted(() => {

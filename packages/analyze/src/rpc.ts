@@ -60,10 +60,15 @@ const derivedName = (file: string) =>
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join('')
 
-/** `serverDir` (default `server`) is relative to the tsconfig directory. */
-export function analyzeRpc(opts: { readonly project: string; readonly serverDir?: string }): RpcReport {
+/** `serverDir` (default `server`) and `appDir` (default `app`) are relative to the tsconfig directory. */
+export function analyzeRpc(opts: {
+  readonly project: string
+  readonly serverDir?: string
+  readonly appDir?: string
+}): RpcReport {
   const { root, program, checker } = programOf(opts.project)
   const serverDir = path.resolve(root, opts.serverDir ?? 'server')
+  const appDir = path.resolve(root, opts.appDir ?? 'app')
   const sources = sourcesOf(program, root)
   const errors: AnalyzeError[] = []
   const report = (code: AnalyzeCode, n: ts.Node, message: string) =>
@@ -90,7 +95,7 @@ export function analyzeRpc(opts: { readonly project: string; readonly serverDir?
         ? checker.getTypeArguments(ret as ts.TypeReference)
         : []
     if (success && isResponse(success)) return shape(sig.type!, 'returns a Response; an RPC method returns its value')
-    const read = readSignature({ program, checker, root, serverDir }, sig, {})
+    const read = readSignature({ program, checker, root, appDir }, sig, {})
     if (read instanceof ServerOnlyReference)
       return void report(
         'ServerFileInClientGraph',

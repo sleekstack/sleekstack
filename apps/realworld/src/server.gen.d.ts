@@ -32,37 +32,37 @@ declare module 'virtual:sleek/server-app' {
 declare module 'virtual:sleek/server-app' {
   /** The URL pattern of each discovered Controller by its route name, in match order. */
   export interface Controllers {
-    readonly "api/index": "/api"
-    readonly "api/articles": "/api/articles"
-    readonly "api/articles/feed": "/api/articles/feed"
-    readonly "api/articles/[slug]": "/api/articles/:slug"
-    readonly "api/articles/[slug]/comments": "/api/articles/:slug/comments"
-    readonly "api/articles/[slug]/comments/[id]": "/api/articles/:slug/comments/:id"
-    readonly "api/articles/[slug]/favorite": "/api/articles/:slug/favorite"
-    readonly "api/profiles/[username]": "/api/profiles/:username"
-    readonly "api/profiles/[username]/follow": "/api/profiles/:username/follow"
-    readonly "api/tags": "/api/tags"
-    readonly "api/user": "/api/user"
-    readonly "api/users": "/api/users"
-    readonly "api/users/login": "/api/users/login"
-    readonly "api/[...rest]": "/api/*rest"
+    readonly "/api": "/api"
+    readonly "/api/articles": "/api/articles"
+    readonly "/api/articles/feed": "/api/articles/feed"
+    readonly "/api/articles/[slug]": "/api/articles/:slug"
+    readonly "/api/articles/[slug]/comments": "/api/articles/:slug/comments"
+    readonly "/api/articles/[slug]/comments/[id]": "/api/articles/:slug/comments/:id"
+    readonly "/api/articles/[slug]/favorite": "/api/articles/:slug/favorite"
+    readonly "/api/profiles/[username]": "/api/profiles/:username"
+    readonly "/api/profiles/[username]/follow": "/api/profiles/:username/follow"
+    readonly "/api/tags": "/api/tags"
+    readonly "/api/user": "/api/user"
+    readonly "/api/users": "/api/users"
+    readonly "/api/users/login": "/api/users/login"
+    readonly "/api/[...rest]": "/api/*rest"
   }
   /** The module of each discovered Controller by its route name. */
   export interface ControllerModules {
-    readonly "api/index": typeof import("../server/routes/api/index.controller")
-    readonly "api/articles": import('@sleekstack/start').ControllerMethodsOf<typeof import("../server/routes/api/articles.controller").default>
-    readonly "api/articles/feed": import('@sleekstack/start').ControllerMethodsOf<typeof import("../server/routes/api/articles/feed.controller").default>
-    readonly "api/articles/[slug]": import('@sleekstack/start').ControllerMethodsOf<typeof import("../server/routes/api/articles/[slug].controller").default>
-    readonly "api/articles/[slug]/comments": import('@sleekstack/start').ControllerMethodsOf<typeof import("../server/routes/api/articles/[slug]/comments.controller").default>
-    readonly "api/articles/[slug]/comments/[id]": import('@sleekstack/start').ControllerMethodsOf<typeof import("../server/routes/api/articles/[slug]/comments/[id].controller").default>
-    readonly "api/articles/[slug]/favorite": import('@sleekstack/start').ControllerMethodsOf<typeof import("../server/routes/api/articles/[slug]/favorite.controller").default>
-    readonly "api/profiles/[username]": typeof import("../server/routes/api/profiles/[username].controller")
-    readonly "api/profiles/[username]/follow": typeof import("../server/routes/api/profiles/[username]/follow.controller")
-    readonly "api/tags": import('@sleekstack/start').ControllerMethodsOf<typeof import("../server/routes/api/tags.controller").default>
-    readonly "api/user": typeof import("../server/routes/api/user.controller")
-    readonly "api/users": typeof import("../server/routes/api/users.controller")
-    readonly "api/users/login": typeof import("../server/routes/api/users/login.controller")
-    readonly "api/[...rest]": typeof import("../server/routes/api/[...rest].controller")
+    readonly "/api": typeof import("../app/api/route")
+    readonly "/api/articles": import('@sleekstack/start').ControllerMethodsOf<typeof import("../app/api/articles/route").default>
+    readonly "/api/articles/feed": import('@sleekstack/start').ControllerMethodsOf<typeof import("../app/api/articles/feed/route").default>
+    readonly "/api/articles/[slug]": import('@sleekstack/start').ControllerMethodsOf<typeof import("../app/api/articles/[slug]/route").default>
+    readonly "/api/articles/[slug]/comments": import('@sleekstack/start').ControllerMethodsOf<typeof import("../app/api/articles/[slug]/comments/route").default>
+    readonly "/api/articles/[slug]/comments/[id]": import('@sleekstack/start').ControllerMethodsOf<typeof import("../app/api/articles/[slug]/comments/[id]/route").default>
+    readonly "/api/articles/[slug]/favorite": import('@sleekstack/start').ControllerMethodsOf<typeof import("../app/api/articles/[slug]/favorite/route").default>
+    readonly "/api/profiles/[username]": typeof import("../app/api/profiles/[username]/route")
+    readonly "/api/profiles/[username]/follow": typeof import("../app/api/profiles/[username]/follow/route")
+    readonly "/api/tags": import('@sleekstack/start').ControllerMethodsOf<typeof import("../app/api/tags/route").default>
+    readonly "/api/user": typeof import("../app/api/user/route")
+    readonly "/api/users": typeof import("../app/api/users/route")
+    readonly "/api/users/login": typeof import("../app/api/users/login/route")
+    readonly "/api/[...rest]": typeof import("../app/api/[...rest]/route")
   }
   /** Whether a discovered Controller's pattern matches `pathname`, so a dev server forwards it to `start`. */
   export const isControllerPath: (pathname: string) => boolean

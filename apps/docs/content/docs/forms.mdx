@@ -11,18 +11,18 @@ A form edits a Draft and submits it with an action.
 
 The source is an atom the Draft is seeded from, or `undefined` for an empty form. The settings page seeds its Draft from the signed-in user's Account record:
 
-<include>../../../realworld/src/routes/(guarded)/settings.tsx</include>
+<include>../../../realworld/app/(guarded)/settings/page.tsx</include>
 
 A field is an input bound to a field atom:
 
-<include>../../../realworld/src/pages/field.tsx</include>
+<include>../../../realworld/src/shared/field.tsx</include>
 
 ## Submitting
 
 `useAction` returns the result atom and an action for the form's `action` attribute. `useFormStatus` reads whether it is pending, to disable the form meanwhile. After a success, `toPage` navigates with `redirect`; after a failure the form stays as it was, and `errorsOf` turns the failure into messages:
 
-<include>../../../realworld/src/pages/form.tsx</include>
+<include>../../../realworld/src/shared/form.tsx</include>
 
 ## Sign in and sign up
 
-<include>../../../realworld/src/routes/_auth.tsx</include>
+<include>../../../realworld/app/_auth.tsx</include>

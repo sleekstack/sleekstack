@@ -87,7 +87,7 @@ export const ERROR_CODES: Readonly<Record<AnalyzeCode, ErrorHelp>> = {
     docs: RPC,
   },
   ServerFileInClientGraph: {
-    rule: 'No server-only file (*.controller.ts, *.rpc.ts, *.layer.ts, or a _defaults.ts under the server directory) is value-imported, directly or not, by a module importing virtual:sleek/server or virtual:sleek/rpc, nor holds a Schema or error class a generated client imports.',
+    rule: 'No server-only file (*.rpc.ts, *.layer.ts, or a route.ts or _defaults.ts under the app directory) is value-imported, directly or not, by a module importing virtual:sleek/server or virtual:sleek/rpc, nor holds a Schema or error class a generated client imports.',
     fix: ['Use `import type` for types', 'Move a Schema or error class an RPC method uses into a client-safe module'],
     docs: FILES,
   },

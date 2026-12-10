@@ -19,20 +19,21 @@ const CLIENT_MODULES: ReadonlySet<string> = new Set(['virtual:sleek/server', 'vi
 
 /**
  * The server-only files: none may be reachable from a browser entry. A file is server-only by its kind, the suffix
- * before its extension (`*.controller.ts`, `*.rpc.ts`, `*.layer.ts`), anywhere; or by the reserved name `_defaults.ts`
- * under the server directory. `sleekstack check` and the Vite plugin both read this one list, through `isServerOnly`.
+ * before its extension (`*.rpc.ts`, `*.layer.ts`), anywhere; or by a reserved name under the app directory: a
+ * Controller (`route.ts`) or a `_defaults.ts`. `sleekstack check` and the Vite plugin both read this one list, through
+ * `isServerOnly`.
  */
 export const SERVER_ONLY: { readonly kinds: readonly string[]; readonly reserved: readonly string[] } = {
-  kinds: ['controller', 'rpc', 'layer'],
-  reserved: ['_defaults'],
+  kinds: ['rpc', 'layer'],
+  reserved: ['route', '_defaults'],
 }
 
-/** Whether `file` is server-only (`SERVER_ONLY`) in an app whose server directory is `serverDir`; both absolute. */
-export const isServerOnly = (file: string, serverDir: string): boolean => {
+/** Whether `file` is server-only (`SERVER_ONLY`) in an app whose app directory is `appDir`; both absolute. */
+export const isServerOnly = (file: string, appDir: string): boolean => {
   const stem = /^(.+?)\.[cm]?[jt]sx?$/.exec(path.basename(file))?.[1]
   if (!stem) return false
   if (SERVER_ONLY.kinds.some((kind) => stem.endsWith(`.${kind}`))) return true
-  const under = path.relative(serverDir, file)
+  const under = path.relative(appDir, file)
   return SERVER_ONLY.reserved.includes(stem) && !path.isAbsolute(under) && under.split(/[\\/]/)[0] !== '..'
 }
 
@@ -46,12 +47,12 @@ export interface MethodSignature<Success extends TypeSchema | undefined = TypeSc
   readonly schema: MethodSchema<Success>
 }
 
-/** The program a signature is read in; `serverDir` (absolute) scopes the server-only modules. */
+/** The program a signature is read in; `appDir` (absolute) scopes the server-only modules. */
 export interface SignatureContext {
   readonly program: ts.Program
   readonly checker: ts.TypeChecker
   readonly root: string
-  readonly serverDir: string
+  readonly appDir: string
 }
 
 /** What a caller accepts beyond the shared rules. */
@@ -126,7 +127,7 @@ export function readSignature(
   const refused = param && input && accept.input?.(input)
   if (refused) return new Unreadable(param, refused)
   const schema = methodSchema(
-    { ...ctx, serverOnly: (file) => isServerOnly(file, ctx.serverDir) },
+    { ...ctx, serverOnly: (file) => isServerOnly(file, ctx.appDir) },
     { input, success, error: accept.errors === 'any' ? undefined : error, written: sig },
   )
   return schema instanceof NotSerializable || schema instanceof Unreadable
@@ -193,18 +194,18 @@ export const layerTypes = (
 /** A union's members; none for `never`. */
 export const membersOf = (t: ts.Type): ts.Type[] => (t.flags & ts.TypeFlags.Never ? [] : t.isUnion() ? t.types : [t])
 
-/** `serverDir`: the server directory, relative to the tsconfig directory (default `server`); it scopes `_defaults.ts`. */
-export function analyzeServerFiles(opts: { readonly project: string; readonly serverDir?: string }): {
+/** `appDir`: the app directory, relative to the tsconfig directory (default `app`); it scopes `route.ts` and `_defaults.ts`. */
+export function analyzeServerFiles(opts: { readonly project: string; readonly appDir?: string }): {
   readonly errors: readonly AnalyzeError[]
 } {
   const { root, program } = programOf(opts.project)
-  const serverDir = path.resolve(root, opts.serverDir ?? 'server')
+  const appDir = path.resolve(root, opts.appDir ?? 'app')
   const errors: AnalyzeError[] = []
   serverFilesInClientGraph(
     program,
     sourcesOf(program, root),
     (n, message) => errors.push(analyzeError('ServerFileInClientGraph', message, locationOf(root, n))),
-    { root, serverDir },
+    { root, appDir },
   )
   return { errors }
 }
@@ -245,7 +246,7 @@ const serverFilesInClientGraph = (
   program: ts.Program,
   sources: readonly ts.SourceFile[],
   report: (at: ts.Node, message: string) => void,
-  { root, serverDir }: { readonly root: string; readonly serverDir: string },
+  { root, appDir }: { readonly root: string; readonly appDir: string },
 ) => {
   const resolve = (spec: string, from: ts.SourceFile) => {
     const file = ts.resolveModuleName(spec, from.fileName, program.getCompilerOptions(), ts.sys).resolvedModule
@@ -265,7 +266,7 @@ const serverFilesInClientGraph = (
       const chain = [...chains.get(from)!, rel(to)]
       chains.set(to, chain)
       // Not walked further: what a server file imports is server code.
-      if (isServerOnly(to.fileName, serverDir))
+      if (isServerOnly(to.fileName, appDir))
         report(at, `The server-only "${rel(to)}" is reachable from the browser: ${chain.join(' -> ')}`)
       else queue.push(to)
     }

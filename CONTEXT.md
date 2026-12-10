@@ -14,12 +14,16 @@ _Avoid_: Provider, factory
 
 ## Pages
 
-**Route File**:
-A file under `src/routes`; its path is the route (`article/[slug].tsx` is `/article/:slug`). A name starting with `_` is a shared file, not a route; `_layout` and `_notFound` are special.
-_Avoid_: Page component, view
+**App Directory**:
+The `app` folder at the project root, laid out as a Next.js app directory: each folder is a URL segment (`[param]`, `[...splat]`, `(group)` adds none), and a `_` file or folder is private. Its special files are `page.tsx`, `layout.tsx`, `not-found.tsx` (root only), `route.ts` (a Controller) and `_defaults.ts`.
+_Avoid_: Routes folder, pages folder
+
+**Page**:
+A `page.tsx` in the App Directory: its default export renders the route at its folder's path, inside the `layout.tsx` files above it. Its route name is its folder, `/article/[slug]`.
+_Avoid_: Route file, view
 
 **Loader**:
-`loader(key, schema, effect)`: a named Effect a Route File declares in `loaders`. The server runs it and sends its encoded result with the page; the browser runs it on navigation. Read with `useLoader`.
+`loader(key, schema, effect)`: a named Effect a Page or layout declares in `loaders`. The server runs it and sends its encoded result with the page; the browser runs it on navigation. Read with `useLoader`.
 _Avoid_: Data fetcher, getServerSideProps
 
 **Component**:
@@ -71,11 +75,11 @@ _Avoid_: Server function, server action, endpoint
 _Avoid_: Provider file, module
 
 **Controller**:
-`server/routes/**/*.controller.ts`: HTTP handlers at the file's path, as exported `GET`/`POST`/... functions or a class extending `Controller(...)`.
+A `route.ts` in the App Directory: HTTP handlers at its folder's path, as exported `GET`/`POST`/... functions or a class extending `Controller(...)`.
 _Avoid_: Route handler, API route
 
 **Defaults**:
-A `_defaults.ts` under `server/routes`: its `wrap(next, request)` runs around every Controller below it.
+A `_defaults.ts` in the App Directory: its `wrap(next, request)` runs around every Controller in its folder and below.
 _Avoid_: Middleware
 
 ## Tooling

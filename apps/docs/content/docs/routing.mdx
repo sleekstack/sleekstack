@@ -3,55 +3,57 @@ title: Routing
 description: File routes, layouts, loaders, redirects and links.
 ---
 
-Each file under `src/routes` is a route. The `sleekstack:routes` Vite plugin reads the folder and serves it as `virtual:sleekstack/routes`, with `table` (the patterns), `pages` (each route's module, loaded on first use) and `notFound`. `router(...)` builds the router from them; see [Getting started](/docs/getting-started#the-router).
+The `app` folder at the project root is the app directory, laid out as in a Next.js app directory: a folder is a URL segment, and the files in it with special names say what it serves. The `sleekstack:routes` Vite plugin reads it and serves `virtual:sleekstack/routes`, with `table` (the patterns), `pages` (each route's module, loaded on first use) and `notFound`. `router(...)` builds the router from them; see [Getting started](/docs/getting-started#the-router).
 
 ## File names
 
-| File                              | Path                                                  |
-| --------------------------------- | ----------------------------------------------------- |
-| `index.tsx`                       | `/`                                                   |
-| `login.tsx`                       | `/login`                                              |
-| `article/[slug].tsx`              | `/article/:slug`                                      |
-| `profile/[username]/index.tsx`    | `/profile/:username`                                  |
-| `(guarded)/settings.tsx`          | `/settings`: a `(group)` adds a layout, not a segment |
-| `_layout.tsx`                     | wraps every route in its folder and below             |
-| `_notFound.tsx`                   | the page for a path no route matches                  |
-| `_home.tsx`, `_links.ts`          | not routes: a leading `_` marks a shared file         |
+| File                                | Serves                                                         |
+| ----------------------------------- | -------------------------------------------------------------- |
+| `page.tsx`                          | `/`                                                            |
+| `login/page.tsx`                    | `/login`                                                       |
+| `article/[slug]/page.tsx`           | `/article/:slug`                                               |
+| `(guarded)/settings/page.tsx`       | `/settings`: a `(group)` folder adds a layout, not a segment   |
+| `layout.tsx`                        | wraps every page in its folder and below                       |
+| `not-found.tsx`                     | the page for a path no route matches, at the root only         |
+| `api/articles/route.ts`             | the Controller at `/api/articles`; see [Controllers](/docs/controllers) |
+| `_home.tsx`, `profile/_profile.tsx` | nothing: a `_` file or folder is private                       |
 
-`[[name]]` is an optional segment and `[...name]` matches the rest of the path. A route file's default export is its page. `routes.gen.d.ts` is written next to the routes so `table` and `pages` are typed.
+`[...name]` matches the rest of the path and must be the last folder. Any other folder name, such as `[[name]]`, is an error, and so are two `page` files in one folder, a `not-found` below the root, and a page and a Controller at one path. A `page` file's default export is its page, and its route name is its folder: `/article/[slug]`. `routes.gen.d.ts` is written into `app` so `table` and `pages` are typed.
+
+The realworld app enforces the layout in `test/architecture.test.ts`: every file in `app` is a `page`, `layout`, `not-found`, `route` or `_defaults` file or is private, and no page or Controller lives outside it.
 
 ## Loaders
 
-A loader is a named Effect with a Schema for its result. A route file lists the loaders its page reads in `export const loaders`. The server runs them, renders the page, and sends the encoded results with the HTML, so the browser hydrates without calling them again. On a navigation the browser runs the next route's loaders before it shows the page.
+A loader is a named Effect with a Schema for its result. A `page` file lists the loaders its page reads in `export const loaders`. The server runs them, renders the page, and sends the encoded results with the HTML, so the browser hydrates without calling them again. On a navigation the browser runs the next route's loaders before it shows the page.
 
 A page reads a loader with `useLoader`. It fails as the loader fails, so a page can handle the failure where it reads it. `Route` holds the matched path and its params. `notFound` ends in the 404 page, and `redirect` sends the browser to another path.
 
-<include>../../../realworld/src/pages/loaders.ts</include>
+<include>../../../realworld/src/shared/loaders.ts</include>
 
 `signedIn` reads `viewer` and redirects anyone signed out to `/login`. Loaders that read other loaders run after them, once per page.
 
 ## Layouts
 
-A `_layout.tsx` wraps the pages below it and declares the loaders it reads itself. The root layout reads `viewer` for the header:
+A `layout.tsx` wraps the pages below it and declares the loaders it reads itself. The root layout reads `viewer` for the header:
 
-<include>../../../realworld/src/routes/_layout.tsx</include>
+<include>../../../realworld/app/layout.tsx</include>
 
 The `(guarded)` folder adds a layout whose only job is to declare `signedIn`, so every page inside it needs a signed-in user:
 
-<include>../../../realworld/src/routes/(guarded)/_layout.tsx</include>
+<include>../../../realworld/app/(guarded)/layout.tsx</include>
 
-A route file can be as small as its default export and its loaders:
+A `page` file can be as small as its default export and its loaders:
 
-<include>../../../realworld/src/routes/index.tsx</include>
+<include>../../../realworld/app/page.tsx</include>
 
 ## Links
 
 `Link` renders an `<a>` the router handles without a reload. Pass the route `table`, and optionally the target's `loaders` and its page `code`: on hover or focus the link prefetches both, so the navigation shows at once.
 
-<include>../../../realworld/src/routes/_links.ts</include>
+<include>../../../realworld/app/_links.ts</include>
 
 ## The 404 page
 
-`_notFound.tsx` is shown for any path no route matches, and when a loader fails with `notFound`.
+`not-found.tsx` is shown for any path no route matches, and when a loader fails with `notFound`.
 
-<include>../../../realworld/src/routes/_notFound.tsx</include>
+<include>../../../realworld/app/not-found.tsx</include>
