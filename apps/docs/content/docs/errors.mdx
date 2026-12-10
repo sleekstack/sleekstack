@@ -1,0 +1,110 @@
+---
+title: Errors
+description: What sleekstack check reports, and how to fix each code.
+---
+
+`sleekstack check` reads the app through the TypeScript checker without running it. Each error has a code, the place it was found, the fixes and a link to its section here. `sleekstack check --json` prints the same as JSON, and `sleekstack explain <code>` prints one code's rule and fixes. The command exits 1 when it finds an error.
+
+The realworld app runs it as `pnpm check`, and it passes.
+
+## Dependency errors
+
+### MissingDependency
+
+A Controller, a `wrap` or a component requires a service Tag nothing provides. A Tag is provided by a Layer File, by a `wrap` above it, or by the Layer given to `startRouter`.
+
+Fix: add a `*.layer.ts` file that provides the Tag, or provide it in the Layer given to `startRouter`. The app's Controllers need `Viewer`, which `_defaults.ts` provides; see [Controllers](/docs/controllers#defaults).
+
+## Analyzer read errors
+
+### Unresolvable
+
+A declaration the analyzer follows is not statically readable, such as a computed value or a value typed `any`. The analyzer fails closed: it reports what it cannot read rather than guess.
+
+Fix: use a literal or a direct reference, or annotate the value with its type.
+
+## Component errors
+
+### Unresolved
+
+A component or Layer in the page tree is not statically readable: it is typed `any`, or the component is picked at run time.
+
+Fix: type the component explicitly, or render it directly.
+
+### UnhandledError
+
+A component can fail with a tagged error nothing catches. The app reads every loader that can fail with `Effect.either` or `Effect.orElseSucceed` and shows a message instead; see [UI](/docs/ui#elements).
+
+Fix: handle the error in the component, or map it to `notFound` or `redirect` in the loader.
+
+### ConditionalSlot
+
+`useLocal` is called inside a condition, a loop, a nested function or after an early return. Each call is a slot, read by its position, so it must run on every render.
+
+Fix: move the call to the top of the generator body.
+
+### MissingKey
+
+An element rendered from `.map`, `.flatMap` or `Array.from` has no `key`.
+
+Fix: add a `key` unique among the siblings, such as the item's id.
+
+## Controller errors
+
+### ControllerMethodShape
+
+A Controller method is not of a shape the server can call. A function Controller exports `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` or `OPTIONS`, each a function of one object `{ params?, query?, body? }` that returns an Effect. A class Controller is a default export extending `Controller(...)`, with generator methods and a written `Gen`.
+
+Fix: name the export in capitals, take one object with only `params`, `query` and `body`, and in a class write each method as `*GET(input): Gen<A, E, R>`.
+
+### ControllerParamsMismatch
+
+A method's `params` keys differ from its path's params: `[slug]` is `params.slug`.
+
+Fix: name each `params` key after a path param.
+
+## Server file errors
+
+### ServerFileInClientGraph
+
+A browser file imports a server file (`*.controller.ts`, `*.rpc.ts`, `*.layer.ts` or a `_defaults.ts` under `server/`) by value, directly or through another file. Or an RPC method's Schema or error class is declared in a server file, where the browser's client cannot import it.
+
+Fix: use `import type`, and declare Schemas and error classes in a file the browser may import, like the app's `src/errors.ts`; see [Server](/docs/server#rpc-files).
+
+### LayerFileCycle
+
+Two or more Layer Files require each other in a cycle.
+
+Fix: move the shared part into a third Layer File both require.
+
+### LayerFileConflict
+
+Two Layer Files provide the same Tag.
+
+Fix: remove one, or have one provide another Tag.
+
+### ServerFileShape
+
+A `*.layer.ts` file's default export is not a Layer, or is typed `any`. Or an RPC File's name does not give a valid service name (`[A-Za-z][A-Za-z0-9]*` once the dashes are dropped).
+
+Fix: export the Layer as the default export with its type written out, or rename the RPC File.
+
+## RPC errors
+
+### RpcMethodShape
+
+An RPC method is not `(input?: T) => Effect.Effect<A, E, R>`: it takes more than one parameter, is generic or `async`, uses `Effect.fn`, returns a `Response`, or requires a generated Tag.
+
+Fix: write out the parameter and return types, and return the value. For another shape, use a Controller.
+
+### ServerServiceTypeNotSerializable
+
+An RPC or Controller method's input, result or error is not JSON-shaped. Allowed: primitives, literals, unions, arrays, plain objects and string-keyed records. RPC errors are `Data.TaggedError` or `Schema.TaggedError` classes.
+
+Fix: use a JSON-shaped type (a string for a date, an array for a set), or reference a Schema for the value.
+
+### RpcNameCollision
+
+Two RPC Files give the same service name, or one gives a name a Layer File's Tag already has.
+
+Fix: rename the RPC File or the other Tag.

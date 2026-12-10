@@ -1,0 +1,39 @@
+---
+title: Introduction
+description: Full-stack TypeScript on Effect, shown through one app.
+---
+
+SleekStack builds full-stack TypeScript apps on [Effect](https://effect.website). Components, loaders, server methods and HTTP handlers are all Effects, so their services and errors are typed from the page down to the database.
+
+These docs follow one app: `apps/realworld`, an implementation of the [RealWorld](https://github.com/gothinkster/realworld) spec (a Medium clone called Conduit). Every code sample on these pages is a file from that app, so each guide shows what the app actually does.
+
+## Packages
+
+| Package                | What it does                                                                                       |
+| ---------------------- | -------------------------------------------------------------------------------------------------- |
+| `@sleekstack/core`     | Atoms, `Result` and the `AtomStore` that holds atom state                                           |
+| `@sleekstack/ui`       | Components as Effects, JSX, hooks, server rendering and hydration                                  |
+| `@sleekstack/router`   | File routes, loaders, `Link`, redirects and the server page handler                                |
+| `@sleekstack/model`    | Records in an Identity Map, and Drafts for forms                                                   |
+| `@sleekstack/query`    | TanStack Query with Effect query functions                                                         |
+| `@sleekstack/start`    | The server entry: RPC Files, Layer Files and Controllers                                           |
+| `@sleekstack/runtime`  | The Effect runtime `start` runs every request on                                                   |
+| `@sleekstack/ui-vite`  | The Vite plugin: file routes and the server modules                                                |
+| `@sleekstack/testing`  | `flush`, to wait for rendering to settle in tests                                                  |
+| `sleekstack`           | The CLI: `sleekstack check` reads the app statically and reports what would fail at runtime        |
+
+## How the app is laid out
+
+- `src/routes`: one file per page, plus layouts ([Routing](/docs/routing)).
+- `src/modules`: the domain, split into `domain`, `application` and `infrastructure` per module ([Models](/docs/models)).
+- `server/*.rpc.ts`: functions the browser calls ([Server](/docs/server#rpc-files)).
+- `server/*.layer.ts`: the server's services ([Server](/docs/server#layer-files)).
+- `server/routes`: the REST API as Controllers ([Controllers](/docs/controllers)).
+- `server/app.ts` and `src/main.tsx`: the two entries ([Getting started](/docs/getting-started)).
+
+## Where to go next
+
+- [Getting started](/docs/getting-started)
+- [Routing](/docs/routing)
+- [Server](/docs/server)
+- [API reference](/docs/api), generated from the TSDoc in each package

@@ -1,0 +1,19 @@
+{
+  "title": "SleekStack",
+  "pages": [
+    "index",
+    "getting-started",
+    "routing",
+    "ui",
+    "atoms",
+    "forms",
+    "models",
+    "queries",
+    "server",
+    "controllers",
+    "testing",
+    "errors",
+    "vite",
+    "api"
+  ]
+}

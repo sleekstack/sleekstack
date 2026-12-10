@@ -1,0 +1,37 @@
+{
+  "name": "docs",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "generate:api": "node scripts/generate-api.mjs",
+    "check:links": "node scripts/check-links.mjs",
+    "predev": "pnpm generate:api",
+    "dev": "vite",
+    "prebuild": "pnpm generate:api",
+    "build": "vite build && pnpm check:links",
+    "preview": "vite preview",
+    "pretest": "pnpm generate:api",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@sleekstack/core": "workspace:*",
+    "@sleekstack/model": "workspace:*",
+    "@sleekstack/query": "workspace:*",
+    "@sleekstack/router": "workspace:*",
+    "@sleekstack/start": "workspace:*",
+    "@sleekstack/testing": "workspace:*",
+    "@sleekstack/ui": "workspace:*",
+    "@sleekstack/ui-vite": "workspace:*",
+    "@testing-library/dom": "^10.4.1",
+    "@testing-library/user-event": "^14.6.7",
+    "@types/node": "^22.20.1",
+    "effect": "^3.15.0",
+    "typedoc": "0.28.19",
+    "typedoc-plugin-markdown": "4.13.0",
+    "typescript": "^5.8.0",
+    "vite": "^8.0.16",
+    "vitest": "^4.1.9"
+  }
+}

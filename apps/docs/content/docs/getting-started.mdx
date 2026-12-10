@@ -1,0 +1,44 @@
+---
+title: Getting started
+description: The files that wire a SleekStack app together.
+---
+
+A SleekStack app has a Vite config, a server entry and a browser entry. Everything else is found from file names: route files under `src/routes`, RPC Files and Layer Files under `server`, and Controllers under `server/routes`.
+
+## Install
+
+The app depends on the packages it imports at runtime, and on the Vite plugin, the CLI and `@sleekstack/testing` for development. `effect` is a peer of every package.
+
+<include>../../../realworld/package.json</include>
+
+## Vite config
+
+`sleekstack()` returns the plugins: the file routes (`virtual:sleekstack/routes`) and `serverServices()`, which generates the server modules from `server/`. The app also mounts its server on the dev server, so pages and RPC calls are served by `server/app.ts` during development.
+
+<include>../../../realworld/vite.config.ts</include>
+
+## The router
+
+The route files become one router, shared by the server and the browser.
+
+<include>../../../realworld/src/app.tsx</include>
+
+## The server entry
+
+`start` serves the RPC calls, the Controllers and the pages from one `fetch` handler. `services` is the generated registry of RPC Files. The Layer Files are composed for it, so no Layer is listed here.
+
+<include>../../../realworld/server/app.ts</include>
+
+## The browser entry
+
+`startRouter` hydrates the page the server rendered and handles navigation from then on. `virtual:sleek/server` is the Layer of RPC clients, which call the server through `fetch`.
+
+<include>../../../realworld/src/main.tsx</include>
+
+The client's own Layers are composed in one file:
+
+<include>../../../realworld/src/layers.ts</include>
+
+## Check the app
+
+`sleekstack check` reads the app through the TypeScript checker without running it, and reports a service nobody provides, an error nothing handles, or a server file the browser imports. See [Errors](/docs/errors).

@@ -1,0 +1,30 @@
+---
+title: Testing
+description: Testing services, the REST API and pages.
+---
+
+The app's tests run in Vitest at three levels. Each one uses the real code: no mocks of SleekStack.
+
+## Services
+
+Server code is Effects, so a test provides the Layers and runs it. Each test gets an in-memory SQLite database and the test clock:
+
+<include>../../../realworld/test/comments.test.ts</include>
+
+## The REST API
+
+`app.fetch` takes a `Request` and returns a `Response`, so the API is tested without a server. `CONDUIT_DB` is set before the app is imported:
+
+<include>../../../realworld/test/rest.test.ts</include>
+
+## Pages
+
+A page test installs a jsdom window, sends the browser's `fetch` to `app.fetch`, and runs `startRouter` on a page the app rendered. `flush` from `@sleekstack/testing` waits until rendering settles.
+
+<include>../../../realworld/test/article.test.ts</include>
+
+## Architecture
+
+The import rules of [Models](/docs/models#modules) are a test too, run over the Vite build's module graph:
+
+<include>../../../realworld/test/architecture.test.ts</include>

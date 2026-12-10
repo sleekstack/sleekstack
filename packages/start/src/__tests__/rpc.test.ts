@@ -1,0 +1,146 @@
+import { loader, router, routes, useLoader } from '@sleekstack/router'
+import { el } from '@sleekstack/ui'
+import { Context, Effect, Layer, Schema } from 'effect'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  Cookies,
+  type DiscoveredApp,
+  type DiscoveredService,
+  type GeneratedServiceShape,
+  type RpcWrap,
+  serviceLayer,
+  start,
+} from '../index'
+
+// A build-time service: counts the builds of its Layer.
+class Store extends Context.Tag('Store')<Store, { readonly build: number }>() {}
+// A service only the `wrap` provides, read from the request's cookie.
+class Viewer extends Context.Tag('Viewer')<Viewer, string>() {}
+class Missing extends Schema.TaggedError<Missing>()('Missing', { id: Schema.String }) {}
+
+let builds = 0
+const StoreLive = Layer.effect(
+  Store,
+  Effect.sync(() => ({ build: ++builds })),
+)
+
+const methods = {
+  whoami: (): Effect.Effect<string, never, Store | Viewer> =>
+    Effect.gen(function* () {
+      return `${yield* Viewer} ${(yield* Store).build}`
+    }),
+  find: ({ id }: { readonly id: string }): Effect.Effect<string, Missing> => Effect.fail(new Missing({ id })),
+  boom: (): Effect.Effect<string, string> => Effect.fail('boom'),
+}
+class Comments extends Context.Tag('Comments')<Comments, GeneratedServiceShape<typeof methods>>() {}
+
+const wrap: RpcWrap = (next) =>
+  Effect.flatMap(Cookies, (cookies) => Effect.provideService(next, Viewer, cookies.get('session') ?? 'anonymous'))
+
+const comments: DiscoveredService = {
+  entry: {
+    tag: Comments,
+    methods: {
+      whoami: { input: Schema.Void, success: Schema.String },
+      find: { input: Schema.Struct({ id: Schema.String }), success: Schema.String, error: Missing },
+      boom: { input: Schema.Void, success: Schema.String },
+    },
+  },
+  layer: serviceLayer(Comments, methods, wrap),
+}
+
+const whoami = loader(
+  'whoami',
+  Schema.String,
+  Effect.flatMap(Comments, (c) => c.whoami()),
+)
+
+const discovered: { app: DiscoveredApp } = {
+  app: {
+    controllers: [],
+    router: router({
+      table: routes({ home: '/' }),
+      pages: { home: { loaders: [whoami], render: () => Effect.map(useLoader(whoami), (s) => el('p', {}, s)) } },
+      notFound: () => Effect.succeed(el('p', {}, 'missing')),
+    }),
+    layer: StoreLive,
+    services: [comments],
+  },
+}
+// Read when `start` loads the app, on its first request.
+vi.mock('../discovered', () => ({
+  get default() {
+    return discovered.app
+  },
+}))
+
+const origin = 'http://x.test'
+const call = (
+  app: { fetch: (r: Request) => Promise<Response> },
+  id: string,
+  body?: string,
+  headers: Record<string, string> = {},
+) => app.fetch(new Request(`${origin}/_sleek/fn/${id}`, { method: 'POST', body, headers: { origin, ...headers } }))
+
+let logged: ReturnType<typeof vi.spyOn>
+beforeEach(() => {
+  builds = 0
+  logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+afterEach(() => logged.mockRestore())
+
+describe('the generated implementation Layer', () => {
+  it('build services resolve once, request services and the wrap per call', async () => {
+    const app = start()
+    const answers = [
+      await (await call(app, 'Comments.whoami', undefined, { cookie: 'session=alice' })).json(),
+      await (await call(app, 'Comments.whoami', undefined, { cookie: 'session=bob' })).json(),
+    ]
+    expect([answers, builds]).toEqual([
+      [
+        { _tag: 'Success', value: 'alice 1' },
+        { _tag: 'Success', value: 'bob 1' },
+      ],
+      1,
+    ])
+  })
+
+  it("an in-process call from a page's loader runs inside the wrap", async () => {
+    const res = await start().fetch(new Request(`${origin}/`, { headers: { cookie: 'session=carol' } }))
+    expect(await res.text()).toContain('<p>carol 1</p>')
+  })
+
+  it('a typed error crosses the wire as the Exit failure', async () => {
+    const res = await call(start(), 'Comments.find', '{"id":"x"}')
+    expect([res.status, await res.json()]).toEqual([200, { _tag: 'Failure', error: { _tag: 'Missing', id: 'x' } }])
+  })
+
+  it('an undeclared failure is logged and answers an empty 500', async () => {
+    const res = await call(start(), 'Comments.boom')
+    expect([res.status, await res.text(), logged.mock.calls.length]).toEqual([500, '', 1])
+  })
+})
+
+describe('the registry passed to start', () => {
+  it('the generated entry listed in services registers once', async () => {
+    const res = await call(start({ services: [comments.entry] }), 'Comments.find', '{"id":"y"}')
+    expect(res.status).toBe(200)
+  })
+})
+
+describe('the wire', () => {
+  it.each([
+    ['https://other.test', 'Comments.find', 403],
+    // An unknown id is refused cross-origin before its lookup, so the answer names no id.
+    ['https://other.test', 'Comments.unknown', 403],
+    [origin, 'Comments.unknown', 404],
+  ])('only the same origin may call: %s calling %s answers %i', async (from, id, status) => {
+    const res = await call(start(), id, '{"id":"z"}', { origin: from })
+    expect([res.status, await res.text()]).toEqual([status, ''])
+  })
+
+  it('a body past 1 MiB answers 413', async () => {
+    const res = await call(start(), 'Comments.find', JSON.stringify({ id: 'x'.repeat(1024 * 1024) }))
+    expect(res.status).toBe(413)
+  })
+})

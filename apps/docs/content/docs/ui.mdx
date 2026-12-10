@@ -1,0 +1,32 @@
+---
+title: UI
+description: Components as Effects, with JSX.
+---
+
+A component is a function that returns JSX, or a generator (`function*`) that yields Effects and then returns JSX. Whatever a generator yields becomes part of its type: the services it reads and the errors it can fail with. `sleekstack check` reports an error nothing handles and a service nothing provides; see [Errors](/docs/errors#component-errors).
+
+Files that use JSX start with `/** @jsxImportSource @sleekstack/ui */`.
+
+## Reading services
+
+A component reads a service the way any Effect does: `yield* ArticlesApi`. The Layers given to `startRouter` (and to `start` on the server) provide them. A component can also read a loader (`useLoader`, see [Routing](/docs/routing#loaders)) and the matched `Route`.
+
+## Elements
+
+The JSX is plain HTML: `class`, not `className`, and `onInput` and `onClick` handlers that get the DOM event. A list rendered with `.map` needs a `key` on each item. A child can be an atom, which keeps the element in step with it (see [Atoms](/docs/atoms)).
+
+The home page shows a plain component, generator components and how each part handles a loader that failed:
+
+<include>../../../realworld/src/routes/_home.tsx</include>
+
+## Local state and actions
+
+`useLocal` keeps state for one component instance; call it at the top of the generator, before any early return. `useAction` wraps an Effect for a form's `action`: it returns the result atom and the action, and `useFormStatus` reads whether it is pending.
+
+<include>../../../realworld/src/routes/article/[slug].tsx</include>
+
+## Optimistic updates
+
+`useOptimistic` shows a value at once while the action that confirms it runs, and `useDerivedAtom` derives an atom from others for this component. The favorite button uses both:
+
+<include>../../../realworld/src/modules/articles/presentation/preview.tsx</include>

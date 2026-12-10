@@ -1,0 +1,36 @@
+---
+title: Server
+description: RPC Files the browser calls, and Layer Files that provide the server's services.
+---
+
+`serverServices()` reads `server/` at build time. Two kinds of file live there next to the [Controllers](/docs/controllers): RPC Files and Layer Files. Neither is listed anywhere; the file name says what it is.
+
+## RPC Files
+
+A file named `*.rpc.ts` is a service the browser calls. Each exported function is a method: it takes one input and returns an Effect. The service is named after the file, so `comments-api.rpc.ts` is `CommentsApi`.
+
+<include>../../../realworld/server/comments-api.rpc.ts</include>
+
+The browser imports the service Tag from `virtual:sleek/rpc` and calls it like any service. The call is a `fetch` to the server, where the method runs. Its input, result and errors cross as JSON, so they must be JSON-shaped, and its errors must be tagged error classes from a file the browser may import (`src/errors.ts` here):
+
+<include>../../../realworld/src/errors.ts</include>
+
+`export const wrap` runs around every method of the file. Here it reads the session cookie and provides the viewer:
+
+<include>../../../realworld/server/session.ts</include>
+
+<include>../../../realworld/server/identity-api.rpc.ts</include>
+
+## Layer Files
+
+A file named `*.layer.ts` has a Layer as its default export. The Layer Files are composed into one Layer for the server, in the order their requirements need, so `server/app.ts` lists none:
+
+<include>../../../realworld/server/db.layer.ts</include>
+
+<include>../../../realworld/server/token-secret.layer.ts</include>
+
+<include>../../../realworld/server/articles.layer.ts</include>
+
+## Keeping server code out of the browser
+
+The browser gets only the generated clients. A browser file that imports a server file by value fails `sleekstack check` (`ServerFileInClientGraph`); use `import type` for the types. See [Errors](/docs/errors#server-file-errors).

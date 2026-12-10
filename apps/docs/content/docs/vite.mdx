@@ -1,0 +1,31 @@
+---
+title: Vite
+description: The Vite plugins and the modules they generate.
+---
+
+`@sleekstack/ui-vite` has two plugins. `sleekstack()` returns both; the app takes the routes plugin from it and adds `serverServices()` itself.
+
+<include>../../../realworld/vite.config.ts</include>
+
+## Routes
+
+`sleekstack:routes` reads `src/routes` and serves `virtual:sleekstack/routes`: the route `table`, the `pages` (each its own chunk in the browser) and `notFound`. It writes `routes.gen.d.ts` beside the routes so they are typed. See [Routing](/docs/routing).
+
+## Server modules
+
+`serverServices()` reads `server/` and serves:
+
+| Module                          | What it is                                                                     |
+| ------------------------------- | ------------------------------------------------------------------------------ |
+| `virtual:sleek/rpc`             | The service Tag of each RPC File, safe to import in the browser                |
+| `virtual:sleek/server`          | In the browser, the Layer of RPC clients; on the server, the RPC Files' Layer  |
+| `virtual:sleek/server-registry` | The RPC Files for `start`, with the Layer Files composed under them            |
+| `virtual:sleek/server-app`      | The Controllers, and `isControllerPath` for the dev server                     |
+
+It writes `src/server.gen.d.ts` so these modules are typed, and it fails the build when a browser file imports a server file. See [Server](/docs/server).
+
+## The dev server
+
+The app mounts `server/app.ts` on Vite's dev server through `server/dev.ts`. Pages and RPC calls are served by the app, loaded with `ssrLoadModule`, so an edit to the server applies on the next request:
+
+<include>../../../realworld/server/dev.ts</include>
