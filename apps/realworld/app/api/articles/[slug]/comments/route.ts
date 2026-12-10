@@ -1,11 +1,11 @@
 import { Controller, type Gen, ResponseStatus } from '@sleekstack/start'
 import type { Schema } from 'effect'
-import type { NotFound, Unauthorized, ValidationError } from '../../../../../src/errors'
-import type { Comment, NewComment } from '../../../../../src/modules/comments'
-import type { Viewer } from '../../../../../src/modules/identity'
-import { Articles } from '../../../../../server/articles'
-import { addComment, listComments } from '../../../../../server/comments'
-import type { Db } from '../../../../../server/db'
+import type { NotFound, Unauthorized, ValidationError } from '../../../../../errors'
+import type { Comment, NewComment } from '../../../../../modules/comments'
+import type { Viewer } from '../../../../../modules/identity'
+import { Articles } from '../../../../../modules/articles/services/articles'
+import { addComment, listComments } from '../../../../../modules/comments/services/comments'
+import type { Db } from '../../../../../modules/shared/services/db'
 
 type Params = { readonly slug: string }
 

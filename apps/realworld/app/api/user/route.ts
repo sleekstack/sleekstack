@@ -1,8 +1,8 @@
 import { Effect, type Schema } from 'effect'
-import type { Unauthorized, ValidationError } from '../../../src/errors'
-import type { UpdateUser, User, Viewer } from '../../../src/modules/identity'
-import type { Db } from '../../../server/db'
-import { currentUser, updateUser } from '../../../server/identity'
+import type { Unauthorized, ValidationError } from '../../../errors'
+import type { UpdateUser, User, Viewer } from '../../../modules/identity'
+import type { Db } from '../../../modules/shared/services/db'
+import { currentUser, updateUser } from '../../../modules/identity/services/identity'
 
 type Answer = { readonly user: Schema.Schema.Type<typeof User> }
 

@@ -13,7 +13,7 @@ The app depends on the packages it imports at runtime, and on the Vite plugin, t
 
 ## Vite config
 
-`sleekstack()` returns the plugins: the file routes (`virtual:sleekstack/routes`) and `serverServices()`, which generates the server modules from `server/`. The app also mounts its server on the dev server, so pages and RPC calls are served by `server/app.ts` during development.
+`sleekstack()` returns the plugins: the file routes (`virtual:sleekstack/routes`) and `serverServices()`, which generates the server modules from the RPC Files in `server/`, the Layer Files and the Controllers. The app also mounts its server on the dev server, so pages and RPC calls are served by `server/app.ts` during development.
 
 <include>../../../realworld/vite.config.ts</include>
 
@@ -21,23 +21,23 @@ The app depends on the packages it imports at runtime, and on the Vite plugin, t
 
 The pages in `app` become one router, shared by the server and the browser.
 
-<include>../../../realworld/src/app.tsx</include>
+<include>../../../realworld/app.tsx</include>
 
 ## The server entry
 
 `start` serves the RPC calls, the Controllers and the pages from one `fetch` handler. `services` is the generated registry of RPC Files. The Layer Files are composed for it, so no Layer is listed here.
 
-<include>../../../realworld/server/app.ts</include>
+<include>../../../realworld/server.ts</include>
 
 ## The browser entry
 
 `startRouter` hydrates the page the server rendered and handles navigation from then on. `virtual:sleek/server` is the Layer of RPC clients, which call the server through `fetch`.
 
-<include>../../../realworld/src/main.tsx</include>
+<include>../../../realworld/main.tsx</include>
 
 The client's own Layers are composed in one file:
 
-<include>../../../realworld/src/layers.ts</include>
+<include>../../../realworld/layers.ts</include>
 
 ## Check the app
 

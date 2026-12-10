@@ -1,8 +1,8 @@
 import { Effect, type Schema } from 'effect'
-import type { NotFound } from '../../../../src/errors'
-import type { Profile, Viewer } from '../../../../src/modules/identity'
-import type { Db } from '../../../../server/db'
-import { profile } from '../../../../server/identity'
+import type { NotFound } from '../../../../errors'
+import type { Profile, Viewer } from '../../../../modules/identity'
+import type { Db } from '../../../../modules/shared/services/db'
+import { profile } from '../../../../modules/identity/services/identity'
 
 /** `username`'s profile as the viewer sees it. */
 export const GET = (input: {

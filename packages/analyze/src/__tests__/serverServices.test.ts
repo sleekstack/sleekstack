@@ -41,10 +41,10 @@ describe('analyzeServerFiles', () => {
   })
 
   it.each([
-    [undefined, ['app/users/route.ts', 'app/_defaults.ts'], []],
-    ['lib', ['lib/_defaults.ts'], []],
+    [undefined, ['app/users/route.ts', 'app/_defaults.ts', 'modules/users/services/store.ts'], []],
+    ['lib', ['lib/_defaults.ts', 'modules/users/services/store.ts'], []],
   ] as const)(
-    'reports an RPC and Layer File, and a reserved name (route.ts, _defaults.ts) only under the app directory (appDir %s); virtual:sleek/rpc marks a browser entry, a test under test/ does not',
+    "reports an RPC and Layer File, a reserved name (route.ts, _defaults.ts) only under the app directory (appDir %s) and a module's services/ file; virtual:sleek/rpc marks a browser entry, a test under test/ does not",
     (appDir, fromMain, reserved) => {
       const project = path.join(dir('server-boundary-kinds'), 'tsconfig.json')
       const chain = (entry: string) => (f: string) => [
@@ -65,7 +65,7 @@ describe('analyzeServerFiles', () => {
 
 describe('readSignature', () => {
   const { root, program, checker } = programOf(path.join(dir('rpc-schema-ref'), 'tsconfig.json'))
-  const ctx = { program, checker, root, appDir: path.join(root, 'app') }
+  const ctx = { program, checker, root, appDir: path.join(root, 'app'), modulesDir: path.join(root, 'modules') }
   const GET = program.getSourceFile(path.join(root, 'methods.ts'))!.statements.find(ts.isVariableStatement)!
     .declarationList.declarations[0]!.initializer as ts.ArrowFunction
 

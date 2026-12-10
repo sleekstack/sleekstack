@@ -1,13 +1,13 @@
 import { Readable } from 'node:stream'
 import { describe, expect, it, vi } from 'vitest'
 
-// One in-memory database for this file, set before `server/app` reads it.
+// One in-memory database for this file, set before `server.ts` reads it.
 vi.hoisted(() => {
   process.env.CONDUIT_DB = ':memory:'
 })
 
-const { app, SESSION } = await import('../server/app')
-const { devMiddleware } = await import('../server/dev')
+const { app, SESSION } = await import('../server')
+const { devMiddleware } = await import('../dev')
 const { isControllerPath } = await import('virtual:sleek/server-app')
 
 const ORIGIN = 'http://conduit.test'
@@ -192,6 +192,6 @@ describe('dev middleware', () => {
 
   it('serves /api/ through start and passes modules and assets to Vite', async () => {
     expect(await respond('GET', '/api/tags', 'application/json')).toMatchObject({ next: false, status: 200 })
-    expect(await respond('GET', '/src/main.tsx', '*/*')).toEqual({ next: true })
+    expect(await respond('GET', '/main.tsx', '*/*')).toEqual({ next: true })
   })
 })

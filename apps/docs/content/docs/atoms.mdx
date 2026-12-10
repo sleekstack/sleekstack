@@ -7,7 +7,7 @@ An atom is a piece of state. `Atom.make(initial)` from `@sleekstack/core` makes 
 
 The browser has one Store for the whole app, passed to `startRouter`. The Records of [Models](/docs/models) live in it too, so they last across pages.
 
-<include>../../../realworld/src/main.tsx</include>
+<include>../../../realworld/main.tsx</include>
 
 ## Reading and writing
 
@@ -21,10 +21,10 @@ The home page keeps the picked page of a list in an atom, keyed by the path it w
 
 An action's state is a `Result` atom: initial, waiting, success or failure. The app turns a failed one into the messages under its form:
 
-<include>../../../realworld/src/shared/form.tsx</include>
+<include>../../../realworld/modules/shared/form.tsx</include>
 
 ## The Store as a service
 
 `Store` from `@sleekstack/ui` is the Store as a service, for code that runs outside a component. The comments module keeps its own bookkeeping per Store:
 
-<include>../../../realworld/src/modules/comments/application/record.ts</include>
+<include>../../../realworld/modules/comments/application/record.ts</include>

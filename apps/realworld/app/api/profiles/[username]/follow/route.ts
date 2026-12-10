@@ -1,8 +1,8 @@
 import { Effect, type Schema } from 'effect'
-import type { NotFound, Unauthorized, ValidationError } from '../../../../../src/errors'
-import type { Profile, Viewer } from '../../../../../src/modules/identity'
-import type { Db } from '../../../../../server/db'
-import { follow, unfollow } from '../../../../../server/identity'
+import type { NotFound, Unauthorized, ValidationError } from '../../../../../errors'
+import type { Profile, Viewer } from '../../../../../modules/identity'
+import type { Db } from '../../../../../modules/shared/services/db'
+import { follow, unfollow } from '../../../../../modules/identity/services/identity'
 
 type Input = { readonly params: { readonly username: string } }
 type Answer = { readonly profile: Schema.Schema.Type<typeof Profile> }

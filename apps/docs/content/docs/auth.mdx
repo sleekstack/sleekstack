@@ -1,0 +1,33 @@
+---
+title: Authentication
+description: Passwords, signed tokens and the session cookie, with @sleekstack/auth.
+---
+
+`@sleekstack/auth` holds the parts of signing in that every app writes the same way: password hashes, signed tokens and the session cookie. The app keeps its own users table and decides who the viewer is.
+
+| Export                          | What it does                                                                                     |
+| ------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `hashPassword`, `verifyPassword` | A salted scrypt hash, and a constant-time check against it                                      |
+| `signToken`, `verifyToken`      | A JWT (HS256) naming a user id, valid for a `ttl` (30 days); a bad or expired one is `InvalidToken` |
+| `AuthSecret`, `authSecretFromEnv` | The signing secret, read from an environment variable; a production boot without it fails     |
+| `session(name)`                 | The session cookie: `token`, `start(token)` (`HttpOnly`, `SameSite=Lax`, `Secure` over https) and `end` |
+
+## The secret
+
+`authSecretFromEnv(name)` provides `AuthSecret` from the variable `name` (default `AUTH_SECRET`). Outside production a missing variable falls back to a development secret. The app exports it from a Layer File:
+
+<include>../../../realworld/modules/identity/services/auth-secret.layer.ts</include>
+
+## Users and tokens
+
+The app's identity service hashes the password on register and checks it on login. Signing in gives a token for the user's id; `ViewerLive` turns a token back into the viewer, so a token naming a deleted user is refused too:
+
+<include>../../../realworld/modules/identity/services/identity.ts</include>
+
+## The session cookie
+
+`session(name)` reads, sets and clears one cookie. The browser's RPC calls run as the viewer it names; a stale cookie is cleared and reads as anonymous. The REST API reads the same token from `Authorization: Token` instead, in its [Defaults](/docs/controllers#defaults):
+
+<include>../../../realworld/modules/identity/services/session.ts</include>
+
+<include>../../../realworld/server/identity-api.rpc.ts</include>

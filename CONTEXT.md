@@ -45,7 +45,7 @@ _Avoid_: AsyncData, status
 ## Models
 
 **Module**:
-A folder under `src/modules` (`identity`, `articles`, `comments`) with `domain`, `application`, `infrastructure` and `presentation` layers, reached only through its `index`.
+A folder under `modules` (`identity`, `articles`, `comments`) with `domain`, `application`, `infrastructure`, `presentation` and `services` (server code) layers, reached only through its `index`; server code may also import its `services`, which is server-only: the build fails when the browser reaches it. `modules/shared` holds what they share.
 _Avoid_: Feature, package
 
 **Record Type**:
@@ -57,7 +57,7 @@ The records of every Record Type in one AtomStore: every view of one entity read
 _Avoid_: Normalized cache
 
 **Record Adapter**:
-The service Tag a Record Type reads through (`find(id)`); `src/layers.ts` provides it.
+The service Tag a Record Type reads through (`find(id)`); `layers.ts` provides it.
 _Avoid_: Repository, fetcher
 
 **Draft**:
@@ -67,12 +67,24 @@ _Avoid_: Form state, form model
 ## Server
 
 **RPC File**:
-`server/*.rpc.ts`: each exported function is a method the browser calls; the service is named after the file (`comments-api.rpc.ts` is `CommentsApi`). `wrap` runs around every method. The browser imports the Tag from `virtual:sleek/rpc`.
+`server/*.rpc.ts`, the only files in `server/`: each exported function is a method the browser calls; the service is named after the file (`comments-api.rpc.ts` is `CommentsApi`). `wrap` runs around every method. The browser imports the Tag from `virtual:sleek/rpc`.
 _Avoid_: Server function, server action, endpoint
 
 **Layer File**:
-`server/*.layer.ts`: a Layer as its default export. The Layer Files are composed into the server's Layer by what they require.
+`*.layer.ts`, in a module's `services/`: a Layer as its default export. The Layer Files are composed into the server's Layer by what they require.
 _Avoid_: Provider file, module
+
+**Db**:
+The SQL database service of `@sleekstack/db` (`@effect/sql`'s `SqlClient`). `sqlite(options)` provides it over `node:sqlite` and runs the app's Migrations.
+_Avoid_: Repository, connection
+
+**Migration**:
+An Effect over `Db` under a `<id>_<name>` key (`0001_init`), run once per database, in id order.
+_Avoid_: Schema file
+
+**Session**:
+The session cookie of `@sleekstack/auth`'s `session(name)`: it holds the signed-in user's token, `HttpOnly`.
+_Avoid_: Auth cookie, login state
 
 **Controller**:
 A `route.ts` in the App Directory: HTTP handlers at its folder's path, as exported `GET`/`POST`/... functions or a class extending `Controller(...)`.

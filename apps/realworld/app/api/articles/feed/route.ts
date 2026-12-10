@@ -1,9 +1,9 @@
 import { Controller, type Gen } from '@sleekstack/start'
 import type { Schema } from 'effect'
-import type { Unauthorized, ValidationError } from '../../../../src/errors'
-import type { ArticleList } from '../../../../src/modules/articles'
-import type { Viewer } from '../../../../src/modules/identity'
-import { Articles } from '../../../../server/articles'
+import type { Unauthorized, ValidationError } from '../../../../errors'
+import type { ArticleList } from '../../../../modules/articles'
+import type { Viewer } from '../../../../modules/identity'
+import { Articles } from '../../../../modules/articles/services/articles'
 
 export default class extends Controller({ articles: Articles }) {
   /** Articles by the authors the signed-in viewer follows, newest first. A static route, so never an article's slug. */

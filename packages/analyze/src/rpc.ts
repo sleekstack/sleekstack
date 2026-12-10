@@ -9,10 +9,18 @@
 import * as path from 'node:path'
 import ts from 'typescript'
 import { analyzeError } from './errorCodes'
-import { programOf } from './extract'
+import { programOf, TEST_FILE } from './extract'
 import { readLayerFiles } from './layerFiles'
 import type { AnalyzeCode, AnalyzeError, Location } from './model'
-import { contextKey, locationOf, membersOf, programSourcesOf, readSignature, sourcesOf } from './serverServices'
+import {
+  appDirsOf,
+  contextKey,
+  locationOf,
+  membersOf,
+  programSourcesOf,
+  readSignature,
+  sourcesOf,
+} from './serverServices'
 import { genOf, type MethodSchema, NotSerializable, ServerOnlyReference, Unreadable } from './typeSchema'
 
 const RPC_FILE = /\.rpc\.ts$/
@@ -60,15 +68,19 @@ const derivedName = (file: string) =>
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
     .join('')
 
-/** `serverDir` (default `server`) and `appDir` (default `app`) are relative to the tsconfig directory. */
+/**
+ * `serverDir` (default `server`), `appDir` (default `app`) and `modulesDir` (default `modules`) are relative to the
+ * tsconfig directory. The server directory holds only RPC Files: any other file in it is a `ServerFileShape`.
+ */
 export function analyzeRpc(opts: {
   readonly project: string
   readonly serverDir?: string
   readonly appDir?: string
+  readonly modulesDir?: string
 }): RpcReport {
   const { root, program, checker } = programOf(opts.project)
   const serverDir = path.resolve(root, opts.serverDir ?? 'server')
-  const appDir = path.resolve(root, opts.appDir ?? 'app')
+  const appDirs = appDirsOf(root, opts)
   const sources = sourcesOf(program, root)
   const errors: AnalyzeError[] = []
   const report = (code: AnalyzeCode, n: ts.Node, message: string) =>
@@ -95,7 +107,7 @@ export function analyzeRpc(opts: {
         ? checker.getTypeArguments(ret as ts.TypeReference)
         : []
     if (success && isResponse(success)) return shape(sig.type!, 'returns a Response; an RPC method returns its value')
-    const read = readSignature({ program, checker, root, appDir }, sig, {})
+    const read = readSignature({ program, checker, root, ...appDirs }, sig, {})
     if (read instanceof ServerOnlyReference)
       return void report(
         'ServerFileInClientGraph',
@@ -140,9 +152,19 @@ export function analyzeRpc(opts: {
   const services: Array<RpcServiceDecl & { readonly at: ts.Node }> = []
   const byName = (a: { readonly name: string }, b: { readonly name: string }) => (a.name < b.name ? -1 : 1)
 
-  for (const sf of sources.filter((s) => RPC_FILE.test(s.fileName))) {
+  const inServerDir = (sf: ts.SourceFile) => {
     const under = path.relative(serverDir, sf.fileName)
-    if (path.isAbsolute(under) || under.split(/[\\/]/)[0] === '..') continue
+    return !path.isAbsolute(under) && under.split(/[\\/]/)[0] !== '..'
+  }
+  for (const sf of sources.filter((s) => inServerDir(s) && !RPC_FILE.test(s.fileName) && !TEST_FILE.test(rel(s))))
+    report(
+      'ServerFileShape',
+      sf,
+      `"${rel(sf)}" is in the server directory, which holds only RPC Files (*.rpc.ts); move it into a module's services/ folder`,
+    )
+
+  for (const sf of sources.filter((s) => RPC_FILE.test(s.fileName))) {
+    if (!inServerDir(sf)) continue
     const exported = exportsOf(sf).filter((e) => resolve(e).flags & ts.SymbolFlags.Value)
     const name = derivedName(sf.fileName)
     const at: ts.Node = sf

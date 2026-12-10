@@ -7,16 +7,16 @@ description: TanStack Query with Effect query functions.
 
 ## The clients
 
-The browser's client is `UiQueryClientLive` from `@sleekstack/query/ui`, composed in `src/layers.ts`:
+The browser's client is `UiQueryClientLive` from `@sleekstack/query/ui`, composed in `layers.ts`:
 
-<include>../../../realworld/src/layers.ts</include>
+<include>../../../realworld/layers.ts</include>
 
 On the server, a Layer File provides `QueryClientLive`, so pages render with a client too:
 
-<include>../../../realworld/server/queries.layer.ts</include>
+<include>../../../realworld/modules/shared/services/queries.layer.ts</include>
 
 ## Reading
 
 `useQuery` reads a query in a component. `initialData` seeds the cache with the page the loader already sent, so a hydrated list makes no call. `client.invalidateQueries` marks lists stale after a favorite changes one of them.
 
-<include>../../../realworld/src/modules/articles/application/lists.ts</include>
+<include>../../../realworld/modules/articles/application/lists.ts</include>

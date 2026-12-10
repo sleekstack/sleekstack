@@ -1,4 +1,4 @@
-import { favoritedArticles, profile } from '../../../../src/shared/loaders'
+import { favoritedArticles, profile } from '../../../../modules/shared/loaders'
 
 export { FavoritesPage as default } from '../../_profile'
 

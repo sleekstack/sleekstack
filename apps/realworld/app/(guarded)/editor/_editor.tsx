@@ -4,10 +4,10 @@ import { useLoader } from '@sleekstack/router'
 import { useAction, useAtomValue, useFormStatus, useSetAtom } from '@sleekstack/ui'
 import { Effect, Option, Schema } from 'effect'
 import { ArticlesApi } from 'virtual:sleek/rpc'
-import { Article, ArticleRecord, type NewArticle, pushWritten, useArticle } from '../../../src/modules/articles'
-import { Field } from '../../../src/shared/field'
-import { ErrorList, errorsOf, toPage } from '../../../src/shared/form'
-import { editable } from '../../../src/shared/loaders'
+import { Article, ArticleRecord, type NewArticle, pushWritten, useArticle } from '../../../modules/articles'
+import { Field } from '../../../modules/shared/field'
+import { ErrorList, errorsOf, toPage } from '../../../modules/shared/form'
+import { editable } from '../../../modules/shared/loaders'
 
 const articleHref = (slug: string) => `/article/${encodeURIComponent(slug)}`
 

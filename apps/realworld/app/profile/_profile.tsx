@@ -4,7 +4,7 @@ import { useAction, useFormStatus } from '@sleekstack/ui'
 import { Effect } from 'effect'
 import { table } from 'virtual:sleekstack/routes'
 import { IdentityApi } from 'virtual:sleek/rpc'
-import { enterProfiles, type Profile, pushFollowed, useProfileRecord } from '../../src/modules/identity'
+import { enterProfiles, type Profile, pushFollowed, useProfileRecord } from '../../modules/identity'
 import {
   type ArticleSource,
   authLoaders,
@@ -15,7 +15,7 @@ import {
   profileLoaders,
   signedIn,
   viewer,
-} from '../../src/shared/loaders'
+} from '../../modules/shared/loaders'
 import { ArticleFeed } from '../_home'
 import { code } from '../_links'
 

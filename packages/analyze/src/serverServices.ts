@@ -19,22 +19,47 @@ const CLIENT_MODULES: ReadonlySet<string> = new Set(['virtual:sleek/server', 'vi
 
 /**
  * The server-only files: none may be reachable from a browser entry. A file is server-only by its kind, the suffix
- * before its extension (`*.rpc.ts`, `*.layer.ts`), anywhere; or by a reserved name under the app directory: a
- * Controller (`route.ts`) or a `_defaults.ts`. `sleekstack check` and the Vite plugin both read this one list, through
+ * before its extension (`*.rpc.ts`, `*.layer.ts`), anywhere; by a reserved name under the app directory: a
+ * Controller (`route.ts`) or a `_defaults.ts`; or by its folder: anything in a module's `services/`
+ * (`<modulesDir>/<name>/services/`). `sleekstack check` and the Vite plugin both read this one list, through
  * `isServerOnly`.
  */
-export const SERVER_ONLY: { readonly kinds: readonly string[]; readonly reserved: readonly string[] } = {
+export const SERVER_ONLY: {
+  readonly kinds: readonly string[]
+  readonly reserved: readonly string[]
+  readonly folder: string
+} = {
   kinds: ['rpc', 'layer'],
   reserved: ['route', '_defaults'],
+  folder: 'services',
 }
 
-/** Whether `file` is server-only (`SERVER_ONLY`) in an app whose app directory is `appDir`; both absolute. */
-export const isServerOnly = (file: string, appDir: string): boolean => {
+/** An app's directories, absolute: the app directory and the modules directory. */
+export interface AppDirs {
+  readonly appDir: string
+  readonly modulesDir: string
+}
+
+/** The `AppDirs` of the app at `root` from options relative to it (defaults `app` and `modules`). */
+export const appDirsOf = (root: string, opts: { readonly appDir?: string; readonly modulesDir?: string }): AppDirs => ({
+  appDir: path.resolve(root, opts.appDir ?? 'app'),
+  modulesDir: path.resolve(root, opts.modulesDir ?? 'modules'),
+})
+
+/** `file`'s path segments under `dir`, or undefined when it is outside. */
+const segmentsUnder = (dir: string, file: string) => {
+  const under = path.relative(dir, file)
+  const parts = under.split(/[\\/]/)
+  return path.isAbsolute(under) || parts[0] === '..' ? undefined : parts
+}
+
+/** Whether `file` (absolute) is server-only (`SERVER_ONLY`) in the app with these directories. */
+export const isServerOnly = (file: string, { appDir, modulesDir }: AppDirs): boolean => {
   const stem = /^(.+?)\.[cm]?[jt]sx?$/.exec(path.basename(file))?.[1]
   if (!stem) return false
   if (SERVER_ONLY.kinds.some((kind) => stem.endsWith(`.${kind}`))) return true
-  const under = path.relative(appDir, file)
-  return SERVER_ONLY.reserved.includes(stem) && !path.isAbsolute(under) && under.split(/[\\/]/)[0] !== '..'
+  if (SERVER_ONLY.reserved.includes(stem) && segmentsUnder(appDir, file)) return true
+  return segmentsUnder(modulesDir, file)?.[1] === SERVER_ONLY.folder
 }
 
 /** A method's written signature `(input) => Effect.Effect<A, E, R>`: its types and their Schema description. */
@@ -47,12 +72,11 @@ export interface MethodSignature<Success extends TypeSchema | undefined = TypeSc
   readonly schema: MethodSchema<Success>
 }
 
-/** The program a signature is read in; `appDir` (absolute) scopes the server-only modules. */
-export interface SignatureContext {
+/** The program a signature is read in; `appDir` and `modulesDir` (absolute) scope the server-only modules. */
+export interface SignatureContext extends AppDirs {
   readonly program: ts.Program
   readonly checker: ts.TypeChecker
   readonly root: string
-  readonly appDir: string
 }
 
 /** What a caller accepts beyond the shared rules. */
@@ -127,7 +151,7 @@ export function readSignature(
   const refused = param && input && accept.input?.(input)
   if (refused) return new Unreadable(param, refused)
   const schema = methodSchema(
-    { ...ctx, serverOnly: (file) => isServerOnly(file, ctx.appDir) },
+    { ...ctx, serverOnly: (file) => isServerOnly(file, ctx) },
     { input, success, error: accept.errors === 'any' ? undefined : error, written: sig },
   )
   return schema instanceof NotSerializable || schema instanceof Unreadable
@@ -194,18 +218,25 @@ export const layerTypes = (
 /** A union's members; none for `never`. */
 export const membersOf = (t: ts.Type): ts.Type[] => (t.flags & ts.TypeFlags.Never ? [] : t.isUnion() ? t.types : [t])
 
-/** `appDir`: the app directory, relative to the tsconfig directory (default `app`); it scopes `route.ts` and `_defaults.ts`. */
-export function analyzeServerFiles(opts: { readonly project: string; readonly appDir?: string }): {
+/**
+ * `appDir` (default `app`) scopes `route.ts` and `_defaults.ts`, and `modulesDir` (default `modules`) the modules'
+ * `services/`; both relative to the tsconfig directory.
+ */
+export function analyzeServerFiles(opts: {
+  readonly project: string
+  readonly appDir?: string
+  readonly modulesDir?: string
+}): {
   readonly errors: readonly AnalyzeError[]
 } {
   const { root, program } = programOf(opts.project)
-  const appDir = path.resolve(root, opts.appDir ?? 'app')
+  const dirs = appDirsOf(root, opts)
   const errors: AnalyzeError[] = []
   serverFilesInClientGraph(
     program,
     sourcesOf(program, root),
     (n, message) => errors.push(analyzeError('ServerFileInClientGraph', message, locationOf(root, n))),
-    { root, appDir },
+    { root, dirs },
   )
   return { errors }
 }
@@ -246,7 +277,7 @@ const serverFilesInClientGraph = (
   program: ts.Program,
   sources: readonly ts.SourceFile[],
   report: (at: ts.Node, message: string) => void,
-  { root, appDir }: { readonly root: string; readonly appDir: string },
+  { root, dirs }: { readonly root: string; readonly dirs: AppDirs },
 ) => {
   const resolve = (spec: string, from: ts.SourceFile) => {
     const file = ts.resolveModuleName(spec, from.fileName, program.getCompilerOptions(), ts.sys).resolvedModule
@@ -266,7 +297,7 @@ const serverFilesInClientGraph = (
       const chain = [...chains.get(from)!, rel(to)]
       chains.set(to, chain)
       // Not walked further: what a server file imports is server code.
-      if (isServerOnly(to.fileName, appDir))
+      if (isServerOnly(to.fileName, dirs))
         report(at, `The server-only "${rel(to)}" is reachable from the browser: ${chain.join(' -> ')}`)
       else queue.push(to)
     }

@@ -1,16 +1,16 @@
+import { authSecretFromEnv } from '@sleekstack/auth'
 import { UnsupportedMediaType } from '@sleekstack/start'
 import { Effect, Layer, type ParseResult, Schema } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
-import { DbLive } from '../server/db'
-import { TokenSecretLive } from '../server/identity'
+import { DbLive } from '../modules/shared/services/db'
 import { wrap } from '../app/api/_defaults'
 
-// One in-memory database for this file, set before `server/app` reads it.
+// One in-memory database for this file, set before `server.ts` reads it.
 vi.hoisted(() => {
   process.env.CONDUIT_DB = ':memory:'
 })
 
-const { app } = await import('../server/app')
+const { app } = await import('../server')
 
 /** `method path` on the REST facade, with a JSON (or raw string) body and `token` when given. */
 const api = async (method: string, path: string, options: { body?: unknown; token?: string; auth?: string } = {}) => {
@@ -318,7 +318,7 @@ describe('auth and request errors', () => {
     const answer = async (error: UnsupportedMediaType | ParseResult.ParseError) => {
       const request = new Request('http://conduit.test/api/x', { method: 'POST' })
       const response = await Effect.runPromise(
-        wrap(Effect.fail(error), request).pipe(Effect.provide(Layer.merge(DbLive(':memory:'), TokenSecretLive))),
+        wrap(Effect.fail(error), request).pipe(Effect.provide(Layer.merge(DbLive(':memory:'), authSecretFromEnv()))),
       )
       return { status: response.status, body: await response.json() }
     }

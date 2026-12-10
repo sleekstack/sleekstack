@@ -1,9 +1,9 @@
 import { Controller, type Gen } from '@sleekstack/start'
 import type { Schema } from 'effect'
-import type { Forbidden, NotFound, Unauthorized, ValidationError } from '../../../../src/errors'
-import type { Article, UpdateArticle } from '../../../../src/modules/articles'
-import type { Viewer } from '../../../../src/modules/identity'
-import { Articles } from '../../../../server/articles'
+import type { Forbidden, NotFound, Unauthorized, ValidationError } from '../../../../errors'
+import type { Article, UpdateArticle } from '../../../../modules/articles'
+import type { Viewer } from '../../../../modules/identity'
+import { Articles } from '../../../../modules/articles/services/articles'
 
 type Params = { readonly slug: string }
 type Answer = { readonly article: Schema.Schema.Type<typeof Article> }

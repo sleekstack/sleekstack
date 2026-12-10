@@ -1,9 +1,9 @@
 import { Controller, type Gen, ResponseStatus } from '@sleekstack/start'
 import type { Schema } from 'effect'
-import type { NotFound, Unauthorized, ValidationError } from '../../../src/errors'
-import type { Article, ArticleList, NewArticle } from '../../../src/modules/articles'
-import type { Viewer } from '../../../src/modules/identity'
-import { Articles } from '../../../server/articles'
+import type { NotFound, Unauthorized, ValidationError } from '../../../errors'
+import type { Article, ArticleList, NewArticle } from '../../../modules/articles'
+import type { Viewer } from '../../../modules/identity'
+import { Articles } from '../../../modules/articles/services/articles'
 
 export default class extends Controller({ articles: Articles }) {
   /** Articles filtered by tag, author and favoriting user, newest first; a non-numeric `limit` or `offset` is 422. */

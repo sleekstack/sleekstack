@@ -87,7 +87,7 @@ export const ERROR_CODES: Readonly<Record<AnalyzeCode, ErrorHelp>> = {
     docs: RPC,
   },
   ServerFileInClientGraph: {
-    rule: 'No server-only file (*.rpc.ts, *.layer.ts, or a route.ts or _defaults.ts under the app directory) is value-imported, directly or not, by a module importing virtual:sleek/server or virtual:sleek/rpc, nor holds a Schema or error class a generated client imports.',
+    rule: 'No server-only file (*.rpc.ts, *.layer.ts, a route.ts or _defaults.ts under the app directory, or a file in the services/ folder of a module) is value-imported, directly or not, by a module importing virtual:sleek/server or virtual:sleek/rpc, nor holds a Schema or error class a generated client imports.',
     fix: ['Use `import type` for types', 'Move a Schema or error class an RPC method uses into a client-safe module'],
     docs: FILES,
   },
@@ -117,8 +117,9 @@ export const ERROR_CODES: Readonly<Record<AnalyzeCode, ErrorHelp>> = {
     docs: FILES,
   },
   ServerFileShape: {
-    rule: "A *.layer.ts file's default export is a Layer, not typed `any`; an RPC File's service name, from its file name, is [A-Za-z][A-Za-z0-9]*.",
+    rule: "A *.layer.ts file's default export is a Layer, not typed `any`; an RPC File's service name, from its file name, is [A-Za-z][A-Za-z0-9]*; the server directory holds only RPC Files.",
     fix: [
+      "Move a file that is not an RPC File out of server/, into a module's services/ folder",
       'Export the Layer as the default export (`export default Layer.effect(...)`)',
       'Write out the Layer type instead of `any`',
       'Rename the RPC File',

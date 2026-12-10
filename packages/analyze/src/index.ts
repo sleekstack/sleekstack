@@ -12,7 +12,7 @@ export { ERROR_CODES } from './errorCodes'
 export { analyzeComponents } from './components'
 
 /** The server-only files and the test-file predicate, shared by `sleekstack check` and the Vite plugin. */
-export { analyzeServerFiles, isServerOnly, SERVER_ONLY } from './serverServices'
+export { type AppDirs, analyzeServerFiles, isServerOnly, SERVER_ONLY } from './serverServices'
 export { TEST_FILE } from './extract'
 /** The Controller pass: routes, methods and their input Schemas, and the route derivation the plugin shares. */
 export { analyzeControllers, controllerRoute } from './controllers'

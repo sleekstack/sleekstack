@@ -6,3 +6,7 @@ packages:
 overrides:
   postcss: '>=8.5.23'
   nanoid: '>=3.3.18 <4'
+
+# msgpackr-extract is an optional native speed-up of msgpackr (via @effect/experimental); the JS fallback is used.
+allowBuilds:
+  msgpackr-extract: false

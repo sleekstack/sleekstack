@@ -1,17 +1,18 @@
-import { Effect, Layer, TestClock, TestContext } from 'effect'
+import { AuthSecret } from '@sleekstack/auth'
+import { Effect, Layer, Redacted, TestClock, TestContext } from 'effect'
 import { describe, expect, it } from 'vitest'
-import { Articles } from '../server/articles'
+import { Articles } from '../modules/articles/services/articles'
 import { articles } from './articles-effects'
-import { addComment } from '../server/comments'
-import { Db, DbLive } from '../server/db'
-import { follow, register, TokenSecret, ViewerLive } from '../server/identity'
+import { addComment } from '../modules/comments/services/comments'
+import { Db, DbLive } from '../modules/shared/services/db'
+import { follow, register, ViewerLive } from '../modules/identity/services/identity'
 
 // One in-memory database per test, a fixed secret and the test clock.
-const run = <A, E>(body: Effect.Effect<A, E, Db | TokenSecret | Articles>) =>
+const run = <A, E>(body: Effect.Effect<A, E, Db | AuthSecret | Articles>) =>
   Effect.runPromise(
     Effect.provide(
       body,
-      Layer.mergeAll(Articles.Default, Layer.succeed(TokenSecret, 's'), TestContext.TestContext).pipe(
+      Layer.mergeAll(Articles.Default, Layer.succeed(AuthSecret, Redacted.make('s')), TestContext.TestContext).pipe(
         Layer.provideMerge(DbLive(':memory:')),
       ),
     ),
@@ -108,7 +109,7 @@ describe('create, get and update', () => {
       Effect.gen(function* () {
         const ops = yield* people
         yield* ops.alice(articles.create(draft('T')))
-        return yield* Effect.flip(op(ops) as Effect.Effect<unknown, unknown, Db | TokenSecret>)
+        return yield* Effect.flip(op(ops) as Effect.Effect<unknown, unknown, Db | AuthSecret>)
       }),
     )
     expect(error).toMatchObject(expected)
@@ -245,13 +246,14 @@ describe('deleteArticle', () => {
         yield* bob(articles.favorite('t'))
         yield* bob(addComment('t', { body: 'hi' }))
         yield* alice(articles.delete('t'))
-        const db = yield* Db
-        const count = (table: string) => (db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n
+        const sql = yield* Db
+        const count = (table: string) =>
+          Effect.map(sql<{ n: number }>`SELECT COUNT(*) AS n FROM ${sql(table)}`.pipe(Effect.orDie), ([r]) => r!.n)
         return {
-          articles: count('articles'),
-          links: count('article_tags'),
-          favorites: count('favorites'),
-          comments: count('comments'),
+          articles: yield* count('articles'),
+          links: yield* count('article_tags'),
+          favorites: yield* count('favorites'),
+          comments: yield* count('comments'),
           tags: yield* articles.tags(),
           get: (yield* Effect.flip(anon(articles.get('t'))))._tag,
         }

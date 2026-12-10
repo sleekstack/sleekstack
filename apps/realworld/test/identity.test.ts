@@ -1,25 +1,28 @@
-import { Effect, Layer, Option, TestClock, TestContext } from 'effect'
+import { AuthSecret } from '@sleekstack/auth'
+import { Effect, Layer, Option, Redacted, TestClock, TestContext } from 'effect'
 import { describe, expect, it } from 'vitest'
-import { Viewer } from '../src/modules/identity'
-import { Db, DbLive } from '../server/db'
+import { Viewer } from '../modules/identity'
+import { Db, DbLive } from '../modules/shared/services/db'
 import {
   currentUser,
   follow,
   login,
   profile,
   register,
-  TokenSecret,
   unfollow,
   updateUser,
   ViewerLive,
-} from '../server/identity'
+} from '../modules/identity/services/identity'
 
 const DAY = 24 * 60 * 60 * 1000
 
 // One in-memory database per test, a fixed secret and the test clock.
-const run = <A, E>(body: Effect.Effect<A, E, Db | TokenSecret>) =>
+const run = <A, E>(body: Effect.Effect<A, E, Db | AuthSecret>) =>
   Effect.runPromise(
-    Effect.provide(body, Layer.mergeAll(DbLive(':memory:'), Layer.succeed(TokenSecret, 's'), TestContext.TestContext)),
+    Effect.provide(
+      body,
+      Layer.mergeAll(DbLive(':memory:'), Layer.succeed(AuthSecret, Redacted.make('s')), TestContext.TestContext),
+    ),
   )
 
 /** `effect` as the viewer presenting `token` (anonymous when undefined). */
@@ -198,7 +201,7 @@ describe('Viewer', () => {
       'deleted-user',
       (token: string) =>
         Effect.as(
-          Effect.map(Db, (db) => db.exec('DELETE FROM users')),
+          Effect.flatMap(Db, (sql) => Effect.orDie(sql`DELETE FROM users`)),
           token,
         ),
     ],

@@ -14,12 +14,12 @@ vi.hoisted(() => {
   process.env.CONDUIT_DB = ':memory:'
 })
 
-const { app } = await import('../server/app')
-const { pages } = await import('../src/app')
-const { QueriesLive } = await import('../src/layers')
-const { ProfileRecord } = await import('../src/modules/identity')
-const { CommentRecord } = await import('../src/modules/comments')
-const { ArticleRecord, pushWritten } = await import('../src/modules/articles')
+const { app } = await import('../server')
+const { pages } = await import('../app')
+const { QueriesLive } = await import('../layers')
+const { ProfileRecord } = await import('../modules/identity')
+const { CommentRecord } = await import('../modules/comments')
+const { ArticleRecord, pushWritten } = await import('../modules/articles')
 const { default: ServerServicesLive } = await import('virtual:sleek/server')
 
 const browser = await builtinEnvironments.jsdom.setup(globalThis, { jsdom: { url: 'http://conduit.test/' } })

@@ -11,17 +11,17 @@ const act = async <T>(f: () => T | Promise<T>): Promise<T> => await f()
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { builtinEnvironments } from 'vitest/environments'
 
-// One in-memory database for this file, set before `server/app` reads it.
+// One in-memory database for this file, set before `server.ts` reads it.
 vi.hoisted(() => {
   process.env.CONDUIT_DB = ':memory:'
 })
 
-const { app, SESSION } = await import('../server/app')
-const { pages } = await import('../src/app')
-const { QueriesLive } = await import('../src/layers')
-const { AccountRecord, ProfileRecord, pushAccount } = await import('../src/modules/identity')
-const { ArticleRecord } = await import('../src/modules/articles')
-const { CommentRecord } = await import('../src/modules/comments')
+const { app, SESSION } = await import('../server')
+const { pages } = await import('../app')
+const { QueriesLive } = await import('../layers')
+const { AccountRecord, ProfileRecord, pushAccount } = await import('../modules/identity')
+const { ArticleRecord } = await import('../modules/articles')
+const { CommentRecord } = await import('../modules/comments')
 const { default: ServerServicesLive } = await import('virtual:sleek/server')
 
 /** The browser's cookie jar: the session cookie the app set, sent back on every request. */

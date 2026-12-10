@@ -3,7 +3,7 @@ import { Atom } from '@sleekstack/core'
 import { Link, loader, Route, useLoader } from '@sleekstack/router'
 import { useAtomValue, useSetAtom } from '@sleekstack/ui'
 import { Effect, Schema } from 'effect'
-import { ArticlePreviews, Pagination, type Toggle, useArticleList, useStaleArticleLists } from '../src/modules/articles'
+import { ArticlePreviews, Pagination, type Toggle, useArticleList, useStaleArticleLists } from '../modules/articles'
 import { ArticlesApi } from 'virtual:sleek/rpc'
 import { table } from 'virtual:sleekstack/routes'
 import {
@@ -13,7 +13,7 @@ import {
   type RouteLoaders,
   signedIn,
   viewer,
-} from '../src/shared/loaders'
+} from '../modules/shared/loaders'
 import { code, previewTargets } from './_links'
 
 /**

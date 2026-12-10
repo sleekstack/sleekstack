@@ -20,6 +20,8 @@ pnpm --filter docs dev          # the docs site
 | [`@sleekstack/model`](packages/model/README.md)       | Records in an Identity Map, and Drafts for forms                     |
 | [`@sleekstack/query`](packages/query/README.md)       | TanStack Query with Effect query functions                           |
 | [`@sleekstack/start`](packages/start/README.md)       | The server entry: RPC Files, Layer Files and Controllers             |
+| [`@sleekstack/auth`](packages/auth/README.md)         | Password hashes, signed tokens and the session cookie                |
+| [`@sleekstack/db`](packages/db/README.md)             | The SQL database on `@effect/sql`: `Db`, SQLite, migrations          |
 | [`@sleekstack/runtime`](packages/runtime/README.md)   | The Effect runtime `start` runs on                                   |
 | [`@sleekstack/ui-vite`](packages/ui-vite/README.md)   | The Vite plugins: file routes and the server modules                 |
 | [`@sleekstack/testing`](packages/testing/README.md)   | `flush` for page tests                                               |

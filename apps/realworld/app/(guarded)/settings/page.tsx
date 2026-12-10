@@ -4,10 +4,10 @@ import { useLoader } from '@sleekstack/router'
 import { useAction, useAtomValue, useFormStatus, useSetAtom } from '@sleekstack/ui'
 import { Effect, Option, Schema } from 'effect'
 import { IdentityApi } from 'virtual:sleek/rpc'
-import { type Account, AccountRecord, enterAccount, pushAccount, type UpdateUser } from '../../../src/modules/identity'
-import { Field } from '../../../src/shared/field'
-import { ErrorList, errorsOf, toHome } from '../../../src/shared/form'
-import { signedIn } from '../../../src/shared/loaders'
+import { type Account, AccountRecord, enterAccount, pushAccount, type UpdateUser } from '../../../modules/identity'
+import { Field } from '../../../modules/shared/field'
+import { ErrorList, errorsOf, toHome } from '../../../modules/shared/form'
+import { signedIn } from '../../../modules/shared/loaders'
 
 const SettingsForm = Schema.Struct({
   image: Schema.String,

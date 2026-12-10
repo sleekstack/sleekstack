@@ -13,7 +13,7 @@ description: The Vite plugins and the modules they generate.
 
 ## Server modules
 
-`serverServices()` reads `server/` and the Controllers in `app`, and serves:
+`serverServices()` reads the RPC Files in `server/`, the Layer Files and the Controllers in `app`, and serves:
 
 | Module                          | What it is                                                                     |
 | ------------------------------- | ------------------------------------------------------------------------------ |
@@ -22,10 +22,10 @@ description: The Vite plugins and the modules they generate.
 | `virtual:sleek/server-registry` | The RPC Files for `start`, with the Layer Files composed under them            |
 | `virtual:sleek/server-app`      | The Controllers, and `isControllerPath` for the dev server                     |
 
-It writes `src/server.gen.d.ts` so these modules are typed, and it fails the build when a browser file imports a server file. See [Server](/docs/server).
+It writes their types to `server.gen.d.ts` at the root (the `serverDeclaration` option). It fails the build when a browser file imports a server file, including anything in a module's `services/` folder (the `modulesDir` option, default `modules`), and when `server/` holds a file that is not an RPC File. See [Folder structure](/docs/folder-structure).
 
 ## The dev server
 
-The app mounts `server/app.ts` on Vite's dev server through `server/dev.ts`. Pages and RPC calls are served by the app, loaded with `ssrLoadModule`, so an edit to the server applies on the next request:
+The app mounts `server.ts` on Vite's dev server through `dev.ts`. Pages and RPC calls are served by the app, loaded with `ssrLoadModule`, so an edit to the server applies on the next request:
 
-<include>../../../realworld/server/dev.ts</include>
+<include>../../../realworld/dev.ts</include>

@@ -1,5 +1,5 @@
 import { pages } from 'virtual:sleekstack/routes'
-import { articleLoaders, authLoaders, profileLoaders } from '../src/shared/loaders'
+import { articleLoaders, authLoaders, profileLoaders } from '../modules/shared/loaders'
 
 /**
  * Loads route `name`'s page code, for a `Link`'s `code` prefetch beside its loaders: a client page is its own chunk,

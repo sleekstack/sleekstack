@@ -10,7 +10,7 @@ import type { Start } from '@sleekstack/start'
  * @example
  * ```ts
  * devMiddleware(
- *   async () => (await server.ssrLoadModule('/server/app.ts')).app,
+ *   async () => (await server.ssrLoadModule('/src/server.ts')).app,
  *   async (pathname) =>
  *     pathname.startsWith('/_sleek/') ||
  *     (await server.ssrLoadModule('virtual:sleek/server-app')).isControllerPath(pathname),

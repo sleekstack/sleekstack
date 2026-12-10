@@ -1,6 +1,13 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import type { AnalyzeError, ControllerDecl, PropertySchema, TaggedErrorSchema, TypeSchema } from '@sleekstack/analyze'
+import type {
+  AnalyzeError,
+  AppDirs,
+  ControllerDecl,
+  PropertySchema,
+  TaggedErrorSchema,
+  TypeSchema,
+} from '@sleekstack/analyze'
 import { type Environment, normalizePath, type Plugin } from 'vite'
 import { matchOrder, type RoutesOptions, scan, sortKey } from './routes.js'
 
@@ -9,10 +16,12 @@ import { matchOrder, type RoutesOptions, scan, sortKey } from './routes.js'
  * (`route.ts`) beside the pages, whose paths a Controller must not repeat.
  */
 export interface ServerServicesOptions extends RoutesOptions {
-  /** The declaration of `virtual:sleek/server`, `virtual:sleek/server-registry`, `virtual:sleek/server-app` and `virtual:sleek/rpc`, relative to the Vite root. Default `src/server.gen.d.ts`. */
+  /** The declaration of `virtual:sleek/server`, `virtual:sleek/server-registry`, `virtual:sleek/server-app` and `virtual:sleek/rpc`, relative to the Vite root. Default `server.gen.d.ts`. */
   readonly serverDeclaration?: string
-  /** The server directory of the RPC Files (`*.rpc.ts`), relative to the Vite root. Default `server`. */
+  /** The server directory, relative to the Vite root: the RPC Files (`*.rpc.ts`) and nothing else. Default `server`. */
   readonly serverDir?: string
+  /** The modules directory, relative to the Vite root. A module's `services/` folder is server-only. Default `modules`. */
+  readonly modulesDir?: string
 }
 
 const CLIENT = 'virtual:sleek/server'
@@ -262,14 +271,15 @@ const defaultsChain = (appDir: string, files: readonly string[]) => {
 }
 
 /**
- * The analyzer's RPC pass over the tsconfig at `project` (`root` is its directory), run only when a `*.rpc.ts` is under
- * `serverDir`. Throws naming an RPC File the analyzer did not read.
+ * The analyzer's RPC pass over the tsconfig at `project` (`root` is its directory), run only when a file is under
+ * `serverDir`, which holds nothing else. Throws naming an RPC File the analyzer did not read.
  */
-const readRpc = async (project: string, root: string, serverDir: string, appDir: string): Promise<Rpcs> => {
-  const sources = filesUnder(serverDir).filter((f) => RPC_FILE.test(f))
-  if (sources.length === 0) return { services: [], code: '' }
+const readRpc = async (project: string, root: string, serverDir: string, dirs: AppDirs): Promise<Rpcs> => {
+  const files = filesUnder(serverDir)
+  if (files.length === 0) return { services: [], code: '' }
+  const sources = files.filter((f) => RPC_FILE.test(f))
   const { analyzeRpc } = await analyzer()
-  const report = analyzeRpc({ project, serverDir: path.relative(root, serverDir), appDir: path.relative(root, appDir) })
+  const report = analyzeRpc({ project, serverDir: path.relative(root, serverDir), ...relativeDirs(root, dirs) })
   // Every code fails: a Schema or error class in a server-only file omits its method, leaving the client without it.
   if (report.errors.length) return { error: failed('RPC Files', report.errors, root) }
   const services = report.services.map(({ name, file: relative, methods }) => ({
@@ -363,10 +373,16 @@ interface ControllerRead {
   }>
 }
 
+/** `dirs` relative to `root`, as the analyzer's options take them. */
+const relativeDirs = (root: string, { appDir, modulesDir }: AppDirs) => ({
+  appDir: path.relative(root, appDir),
+  modulesDir: path.relative(root, modulesDir),
+})
+
 /** The analyzer's Controller pass over the tsconfig at `project`: each Controller by route name. */
-const readControllers = async (project: string, root: string, appDir: string) => {
+const readControllers = async (project: string, root: string, dirs: AppDirs) => {
   const { analyzeControllers } = await analyzer()
-  const { controllers, errors } = analyzeControllers({ project, appDir: path.relative(root, appDir) })
+  const { controllers, errors } = analyzeControllers({ project, ...relativeDirs(root, dirs) })
   const methods = new Map<string, ControllerRead>(
     controllers.map((c) => [
       c.route,
@@ -520,6 +536,7 @@ export const serverServices = (options: ServerServicesOptions = {}): Plugin => {
   let root = ''
   let serverDir = ''
   let appDir = ''
+  let modulesDir = ''
   let declarationFile = ''
   /** Whether `virtual:sleekstack/routes` is served: the file-routes plugin is in the config. */
   let routed = false
@@ -527,14 +544,14 @@ export const serverServices = (options: ServerServicesOptions = {}): Plugin => {
   let discovered: Promise<Discovered> | undefined
   let rpcs: Promise<Rpcs> | undefined
   const rpcRead = () =>
-    (rpcs ??= readRpc(project, root, serverDir, appDir).catch((cause: unknown) => ({
+    (rpcs ??= readRpc(project, root, serverDir, { appDir, modulesDir }).catch((cause: unknown) => ({
       error: cause instanceof Error ? cause.message : String(cause),
     })))
   const discover = async (): Promise<Discovered> => {
     try {
       const controllers = await discoverControllers({ appDir })
       const { methods, errors } = controllers.length
-        ? await readControllers(project, root, appDir)
+        ? await readControllers(project, root, { appDir, modulesDir })
         : { methods: new Map<string, ControllerRead>(), errors: [] }
       if (errors.length) return { error: failed('Controllers', errors, root) }
       const r = await rpcRead()
@@ -624,7 +641,8 @@ ${g.declaration}${controllersDeclaration(d.controllers, d.classes, dir)}`
       project = path.join(root, 'tsconfig.json')
       serverDir = normalizePath(path.resolve(root, options.serverDir ?? 'server'))
       appDir = normalizePath(path.resolve(root, options.appDir ?? 'app'))
-      declarationFile = path.resolve(root, options.serverDeclaration ?? 'src/server.gen.d.ts')
+      modulesDir = normalizePath(path.resolve(root, options.modulesDir ?? 'modules'))
+      declarationFile = path.resolve(root, options.serverDeclaration ?? 'server.gen.d.ts')
       routed = config.plugins.some((p) => p.name === 'sleekstack:routes')
       generated = discovered = rpcs = undefined
     },
@@ -661,7 +679,7 @@ ${g.declaration}${controllersDeclaration(d.controllers, d.classes, dir)}`
         if (SOURCE.test(id)) {
           if (this.environment.config.consumer !== 'client') return null
           const { isServerOnly, TEST_FILE } = await analyzer()
-          if (!isServerOnly(id, appDir)) return null
+          if (!isServerOnly(id, { appDir, modulesDir })) return null
           const chain = chainOf(this.environment, id).map(rel)
           if (!TEST_FILE.test(chain[0]!))
             this.error(

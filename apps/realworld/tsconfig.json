@@ -1,5 +1,5 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "noEmit": true, "types": ["node", "vite/client"] },
-  "include": ["app", "src", "server", "test"]
+  "include": ["*.ts", "*.tsx", "app", "modules", "server", "test"]
 }

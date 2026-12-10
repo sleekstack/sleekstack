@@ -1,0 +1,91 @@
+---
+title: Folder structure
+description: Where each kind of file lives, and what may import what.
+---
+
+A SleekStack app has three source folders: `app` for what a URL reaches, `modules` for the domain and its services, and `server` for the functions the browser calls. The entries sit at the project root. The Vite plugin and `sleekstack check` assume this layout and enforce its boundaries; the realworld app is laid out this way.
+
+## The project root
+
+| Path             | Holds                                                                         |
+| ---------------- | ----------------------------------------------------------------------------- |
+| `app/`           | The app directory, as in Next.js: pages, layouts, the 404 page and the Controllers |
+| `modules/`       | One folder per domain, with its client layers and its server `services`, and `shared/` |
+| `server/`        | The RPC Files (`*.rpc.ts`) and nothing else                                     |
+| `*.ts`, `*.tsx`  | The entries and composition roots, and the shared errors; see below             |
+| `test/`          | Vitest tests, including the architecture test                                   |
+| `vite.config.ts` | The `routes` and `serverServices` plugins; see [Vite](/docs/vite)              |
+| `index.html`     | The page shell Vite builds from                                                 |
+
+## app
+
+A folder is a URL segment, and a file's name says what it serves:
+
+| File            | Is                                                                                   |
+| --------------- | ------------------------------------------------------------------------------------ |
+| `page.tsx`      | The page at its folder's path                                                        |
+| `layout.tsx`    | A wrapper around every page in its folder and below                                  |
+| `not-found.tsx` | The page for an unknown path, at the root only                                      |
+| `route.ts`      | A [Controller](/docs/controllers): HTTP handlers at its folder's path                 |
+| `_defaults.ts`  | The `wrap` around every Controller in its folder and below                           |
+| `_name.tsx`     | Private: a `_` file or folder is never a route, and holds what nearby pages share    |
+
+Folders are names, `[param]`, `[...rest]` (last only) or `(group)`, which adds a layout and no segment. The realworld app keeps its pages at the top (`article/[slug]/page.tsx`, `(guarded)/settings/page.tsx`) and its REST API under `app/api`, one `route.ts` per path. `routes.gen.d.ts` is generated into `app`. [Routing](/docs/routing) covers the rules.
+
+## modules
+
+`modules` has one folder per part of the domain: `identity`, `articles` and `comments`. Each module has up to five layers, and its dependencies point inward:
+
+| Folder                  | Holds                                                                         |
+| ----------------------- | ----------------------------------------------------------------------------- |
+| `<name>/domain`         | The model: entities, Record Types and the ports (service Tags); no UI         |
+| `<name>/application`    | Use cases and UI state over the domain                                         |
+| `<name>/infrastructure` | Adapters for the module's ports; its `index` exports their Layers              |
+| `<name>/presentation`   | The module's components                                                        |
+| `<name>/services`       | Server code: the module's server services and its Layer Files (`*.layer.ts`)  |
+| `<name>/index.ts`       | The module's public API: all a page or another module may import               |
+
+A module imports another only through its `index`, and only `comments → articles → identity`, so there are no cycles. Server code may also import another module's `services`, along the same order.
+
+`modules/shared` is not a module: it holds what the pages share (the loaders and the form parts), and in `shared/services` what every module's server code uses (the database and the server's `QueryClient`).
+
+## server
+
+`server` holds only the RPC Files: each `*.rpc.ts` is a service the browser calls, and its functions call the modules' services. See [Server](/docs/server).
+
+## Root files
+
+| File              | Holds                                                                           |
+| ----------------- | ------------------------------------------------------------------------------- |
+| `errors.ts`       | The tagged errors, shared by every module, the RPC Files and the Controllers     |
+| `layers.ts`       | The client composition root: the only importer of the modules' `infrastructure`  |
+| `app.tsx`         | The router                                                                       |
+| `main.tsx`        | The browser entry                                                                |
+| `server.ts`       | The server entry                                                                 |
+| `dev.ts`          | The dev server's middleware                                                      |
+| `server.gen.d.ts` | Generated: the types of the Server Services                                      |
+
+`app.tsx` and `server.ts` share a name with the `app` and `server` folders; an import of `./app` or `./server` reaches the file, which comes before a folder.
+
+`layers.ts` is where the adapters meet:
+
+<include>../../../realworld/layers.ts</include>
+
+## What the framework enforces
+
+The Vite plugin fails the build, and `sleekstack check` reports, when:
+
+- `app` breaks the app directory's rules: see [Routing](/docs/routing#file-names).
+- `server` holds a file that is not an RPC File ([`ServerFileShape`](/docs/errors#serverfileshape)).
+- The browser build reaches a server-only file ([`ServerFileInClientGraph`](/docs/errors#serverfileinclientgraph)): a `*.rpc.ts` or `*.layer.ts` file anywhere, a `route.ts` or `_defaults.ts` in `app`, or any file in a module's `services` folder. Use `import type` for their types.
+
+The folders are options of `serverServices()` and `sleekstack()`: `appDir` (default `app`), `serverDir` (default `server`) and `modulesDir` (default `modules`); see [Vite](/docs/vite).
+
+## What the app enforces
+
+The layers inside a module are a convention the framework does not check. The realworld app checks them in `test/architecture.test.ts`, and an app can copy it:
+
+- A module imports another only through its `index`, along a fixed order, so there are no cycles.
+- `domain`, `application`, `infrastructure` and `presentation` import only the layers below them, and only `layers.ts` imports `infrastructure`.
+- Client code never imports a Node built-in, even by type.
+- A page never imports `app/api`.

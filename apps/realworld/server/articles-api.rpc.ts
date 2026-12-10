@@ -1,10 +1,10 @@
 import type { RpcWrap } from '@sleekstack/start'
 import { Effect, type Schema } from 'effect'
-import type { Forbidden, NotFound, Unauthorized, ValidationError } from '../src/errors'
-import type { Article, ArticleList, ArticleQuery, NewArticle, Page, UpdateArticle } from '../src/modules/articles'
-import type { Viewer } from '../src/modules/identity'
-import { Articles } from './articles'
-import { asViewer } from './session'
+import type { Forbidden, NotFound, Unauthorized, ValidationError } from '../errors'
+import type { Article, ArticleList, ArticleQuery, NewArticle, Page, UpdateArticle } from '../modules/articles'
+import type { Viewer } from '../modules/identity'
+import { Articles } from '../modules/articles/services/articles'
+import { asViewer } from '../modules/identity/services/session'
 
 /**
  * Every method runs as the session cookie's viewer. A stale session cookie reads as anonymous; `Unauthorized` is for

@@ -1,0 +1,34 @@
+---
+title: Database
+description: SQL on Effect with @sleekstack/db, its migrations and transactions.
+---
+
+`@sleekstack/db` is the app's SQL database, built on [`@effect/sql`](https://github.com/Effect-TS/effect/tree/main/packages/sql). `Db` is its service Tag (`@effect/sql`'s `SqlClient`): a server service declares it and writes SQL as tagged templates, whose values are always bound as parameters. `sqlite(options)` is the Layer of `Db` over Node's built-in `node:sqlite`, so there is no native module to install.
+
+## The database Layer
+
+The app declares its schema as migrations and exports the database from a Layer File. `sqlite` opens the file (creating its directory), turns foreign keys on and runs each migration not yet run, in id order, before the Layer is built:
+
+<include>../../../realworld/modules/shared/services/db.ts</include>
+
+<include>../../../realworld/modules/shared/services/db.layer.ts</include>
+
+A migration's key is `<id>_<name>` (`0001_init`). The ids run are kept in the database's `effect_sql_migrations` table, so a new migration is a new key; an old one is never edited. Tests pass `:memory:` for a database that lasts as long as the Layer.
+
+## Queries
+
+A service lists `Db` among its dependencies, or reads it with `yield* Db`. A query is an Effect of its rows; `sql<Row>` types them. `sql.insert(record)` and `sql.update(record)` write a record's columns, `sql(name)` is an identifier, and a template inside another is a fragment, as in the comment's shared `select`:
+
+<include>../../../realworld/modules/comments/services/comments.ts</include>
+
+A query fails with `SqlError`. The app treats it as a defect (`Effect.orDie`), so the errors an RPC method or a Controller declares stay its own; it catches the one failure it expects, a `UNIQUE` constraint, and answers with a `ValidationError` instead.
+
+## Transactions
+
+`sql.withTransaction(effect)` runs `effect` in one transaction, committed when it succeeds and rolled back when it fails. No other query runs while it is open. The app publishes an article with its tags in one, retrying the insert with the next free slug when the title's is taken:
+
+<include>../../../realworld/modules/articles/services/articles.ts</include>
+
+## Where it lives
+
+`Db` is a server service: the database file belongs in a module's `services/` folder (here `modules/shared/services`), which the browser build may not reach. See [Folder structure](/docs/folder-structure).

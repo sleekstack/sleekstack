@@ -10,21 +10,21 @@ import { el, Store } from '@sleekstack/ui'
 import { Cause, Effect, Either, Exit, Layer, Option, Schema } from 'effect'
 const act = async <T>(f: () => T | Promise<T>): Promise<T> => await f()
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import type { ArticleList } from '../src/modules/articles'
+import type { ArticleList } from '../modules/articles'
 import { builtinEnvironments } from 'vitest/environments'
 
 vi.hoisted(() => {
   process.env.CONDUIT_DB = ':memory:'
 })
 
-const { app } = await import('../server/app')
-const { pages: realworld } = await import('../src/app')
-const { AppLive, QueriesLive } = await import('../src/layers')
-const { ArticleRecord } = await import('../src/modules/articles')
-const { enter, loadArticles, pushWritten } = await import('../src/modules/articles/application/record')
-const { AccountRecord, ProfileRecord, enterProfiles, pushFollowed, stampLoad } = await import('../src/modules/identity')
-const { CommentRecord } = await import('../src/modules/comments')
-const { commentWire } = await import('../src/modules/comments/domain/record')
+const { app } = await import('../server')
+const { pages: realworld } = await import('../app')
+const { AppLive, QueriesLive } = await import('../layers')
+const { ArticleRecord } = await import('../modules/articles')
+const { enter, loadArticles, pushWritten } = await import('../modules/articles/application/record')
+const { AccountRecord, ProfileRecord, enterProfiles, pushFollowed, stampLoad } = await import('../modules/identity')
+const { CommentRecord } = await import('../modules/comments')
+const { commentWire } = await import('../modules/comments/domain/record')
 const { IdentityApi } = await import('virtual:sleek/rpc')
 const { default: ServerServicesLive } = await import('virtual:sleek/server')
 /** The browser's layer, as `main.tsx` composes it. */

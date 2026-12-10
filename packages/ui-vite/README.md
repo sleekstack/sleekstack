@@ -16,8 +16,9 @@ export default defineConfig({ plugins: [sleekstack()] })
 | Option              | Default               | What it does                                                                                                   |
 | ------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `appDir`            | `app`                 | The app directory, as in Next.js: pages, layouts and Controllers (`route.ts`), relative to the Vite root.      |
-| `serverDir`         | `server`              | The server directory: RPC Files (`*.rpc.ts`).                                                                  |
-| `serverDeclaration` | `src/server.gen.d.ts` | The declaration of the server modules below.                                                                   |
+| `serverDir`         | `server`              | The server directory: the RPC Files (`*.rpc.ts`) and nothing else; any other file fails the build.             |
+| `modulesDir`        | `modules`             | The modules directory: a module's `services/` folder (`modules/<name>/services/`) is server-only.             |
+| `serverDeclaration` | `server.gen.d.ts`     | The declaration of the server modules below.                                                                   |
 
 ## The app directory
 
@@ -32,7 +33,7 @@ export default defineConfig({ plugins: [sleekstack()] })
 | `virtual:sleek/server-registry` | The RPC Files for `start`, with the Layer Files composed under them            |
 | `virtual:sleek/server-app`      | The Controllers (`route.ts` in the app directory, each wrapped by the `_defaults.ts` files above it), and `isControllerPath` for a dev server |
 
-A server-only file (`*.rpc.ts`, `*.layer.ts`, or a `route.ts` or `_defaults.ts` in the app directory) loaded in the browser build fails the build, as `sleekstack check` reports it (`ServerFileInClientGraph`). A Controller at a page route's path fails too.
+A server-only file (`*.rpc.ts`, `*.layer.ts`, a `route.ts` or `_defaults.ts` in the app directory, or a file in a module's `services/` folder) loaded in the browser build fails the build, as `sleekstack check` reports it (`ServerFileInClientGraph`). A Controller at a page route's path fails too.
 
 ## Content sites: `sleekContent`
 

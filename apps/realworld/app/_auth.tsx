@@ -5,10 +5,10 @@ import { type Child, useAction, useAtomValue, useFormStatus } from '@sleekstack/
 import { Effect } from 'effect'
 import { table } from 'virtual:sleekstack/routes'
 import { IdentityApi } from 'virtual:sleek/rpc'
-import { LoginUser, NewUser, pushAccount } from '../src/modules/identity'
-import { Field } from '../src/shared/field'
-import { ErrorList, errorsOf, toHome } from '../src/shared/form'
-import { authLoaders } from '../src/shared/loaders'
+import { LoginUser, NewUser, pushAccount } from '../modules/identity'
+import { Field } from '../modules/shared/field'
+import { ErrorList, errorsOf, toHome } from '../modules/shared/form'
+import { authLoaders } from '../modules/shared/loaders'
 import { code } from './_links'
 
 const AuthPage = ({ title, other, children }: { title: string; other: Child; children?: Child }) => (

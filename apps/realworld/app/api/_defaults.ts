@@ -1,9 +1,10 @@
+import type { AuthSecret } from '@sleekstack/auth'
 import type { BodyTooLarge, InvalidPathEncoding, MethodNotAllowed, UnsupportedMediaType } from '@sleekstack/start'
 import { Effect, ParseResult } from 'effect'
-import type { Forbidden, NotFound, Unauthorized, ValidationError } from '../../src/errors'
-import type { Viewer } from '../../src/modules/identity'
-import type { Db } from '../../server/db'
-import { type TokenSecret, ViewerLive } from '../../server/identity'
+import type { Forbidden, NotFound, Unauthorized, ValidationError } from '../../errors'
+import type { Viewer } from '../../modules/identity'
+import type { Db } from '../../modules/shared/services/db'
+import { ViewerLive } from '../../modules/identity/services/identity'
 
 /** What a Controller under `/api/` fails with, its HTTP face's routing and decode failures included. */
 type Failure =
@@ -71,7 +72,7 @@ const tokenOf = (request: Request) => {
 export const wrap = (
   next: Effect.Effect<Response, Failure, Viewer>,
   request: Request,
-): Effect.Effect<Response, never, Db | TokenSecret> => {
+): Effect.Effect<Response, never, Db | AuthSecret> => {
   const token = tokenOf(request)
   return next.pipe(
     Effect.provide(ViewerLive(token)),

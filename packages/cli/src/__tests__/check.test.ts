@@ -63,7 +63,7 @@ describe('sleekstack check', () => {
     const text = run(fixture('layer-files/bad'))
     expect(text.code).toBe(1)
     expect(text.err).toMatch(
-      /server\/db\.layer\.ts:4 MissingDependency: Layer File "server\/db\.layer\.ts" requires "Config", [^\n]*\n {4}fix: /,
+      /modules\/app\/services\/db\.layer\.ts:4 MissingDependency: Layer File "modules\/app\/services\/db\.layer\.ts" requires "Config", [^\n]*\n {4}fix: /,
     )
     const json = JSON.parse(run(fixture('layer-files/bad'), '--json').out)
     expect(json.layerFileErrors.map((e: { code: string; line: number }) => [e.code, e.line])).toEqual([

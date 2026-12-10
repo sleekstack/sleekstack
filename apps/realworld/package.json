@@ -11,7 +11,9 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@sleekstack/auth": "workspace:*",
     "@sleekstack/core": "workspace:*",
+    "@sleekstack/db": "workspace:*",
     "@sleekstack/model": "workspace:*",
     "@sleekstack/query": "workspace:*",
     "@sleekstack/router": "workspace:*",

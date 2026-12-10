@@ -1,17 +1,18 @@
-import { Effect, Layer, TestClock, TestContext } from 'effect'
+import { AuthSecret } from '@sleekstack/auth'
+import { Effect, Layer, Redacted, TestClock, TestContext } from 'effect'
 import { describe, expect, it } from 'vitest'
-import { Articles } from '../server/articles'
+import { Articles } from '../modules/articles/services/articles'
 import { articles } from './articles-effects'
-import { addComment, deleteComment, listComments } from '../server/comments'
-import { type Db, DbLive } from '../server/db'
-import { follow, register, TokenSecret, ViewerLive } from '../server/identity'
+import { addComment, deleteComment, listComments } from '../modules/comments/services/comments'
+import { type Db, DbLive } from '../modules/shared/services/db'
+import { follow, register, ViewerLive } from '../modules/identity/services/identity'
 
 // One in-memory database per test, a fixed secret and the test clock.
-const run = <A, E>(body: Effect.Effect<A, E, Db | TokenSecret | Articles>) =>
+const run = <A, E>(body: Effect.Effect<A, E, Db | AuthSecret | Articles>) =>
   Effect.runPromise(
     Effect.provide(
       body,
-      Layer.mergeAll(Articles.Default, Layer.succeed(TokenSecret, 's'), TestContext.TestContext).pipe(
+      Layer.mergeAll(Articles.Default, Layer.succeed(AuthSecret, Redacted.make('s')), TestContext.TestContext).pipe(
         Layer.provideMerge(DbLive(':memory:')),
       ),
     ),
@@ -91,7 +92,7 @@ describe('comments', () => {
     ],
   ])('rejects %s', async (_, op, expected) => {
     const error = await run(
-      Effect.flatMap(seeded, (s) => Effect.flip(op(s) as Effect.Effect<unknown, unknown, Db | TokenSecret>)),
+      Effect.flatMap(seeded, (s) => Effect.flip(op(s) as Effect.Effect<unknown, unknown, Db | AuthSecret>)),
     )
     expect(error).toMatchObject(expected)
   })

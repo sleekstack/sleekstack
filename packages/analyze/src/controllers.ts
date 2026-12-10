@@ -13,7 +13,7 @@ import { analyzeError } from './errorCodes'
 import { libId, programOf, unwrap } from './extract'
 import { readLayerFiles } from './layerFiles'
 import type { AnalyzeCode, AnalyzeError, Location } from './model'
-import { locationOf, membersOf, programSourcesOf, readSignature, sourcesOf } from './serverServices'
+import { appDirsOf, locationOf, membersOf, programSourcesOf, readSignature, sourcesOf } from './serverServices'
 import { NotSerializable, type TypeSchema, Unreadable } from './typeSchema'
 
 export const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const
@@ -140,10 +140,15 @@ export interface ControllerReport {
   readonly checker: ts.TypeChecker
 }
 
-/** `appDir` (default `app`) is relative to the tsconfig directory. */
-export function analyzeControllers(opts: { readonly project: string; readonly appDir?: string }): ControllerReport {
+/** `appDir` (default `app`) and `modulesDir` (default `modules`) are relative to the tsconfig directory. */
+export function analyzeControllers(opts: {
+  readonly project: string
+  readonly appDir?: string
+  readonly modulesDir?: string
+}): ControllerReport {
   const { root, program, checker } = programOf(opts.project)
-  const appDir = path.resolve(root, opts.appDir ?? 'app')
+  const appDirs = appDirsOf(root, opts)
+  const { appDir } = appDirs
   const errors: AnalyzeError[] = []
   const report = (code: AnalyzeCode, n: ts.Node, message: string) =>
     errors.push(analyzeError(code, message, locationOf(root, n)))
@@ -313,7 +318,7 @@ export function analyzeControllers(opts: { readonly project: string; readonly ap
     const label = `Controller "${route.route}" ${name}`
     const shape = (n: ts.Node, why: string) => void report('ControllerMethodShape', n, `${label} ${why}`)
     if (!sig) return shape(at, `is not written as a function; write \`export const ${name} = (input: { ... }) => ...\``)
-    const read = readSignature({ program, checker, root, appDir }, sig, {
+    const read = readSignature({ program, checker, root, ...appDirs }, sig, {
       returns: 'optional',
       errors: 'any',
       input: inputRule(name),

@@ -1,4 +1,4 @@
-import { article, editable } from '../../../../src/shared/loaders'
+import { article, editable } from '../../../../modules/shared/loaders'
 
 export { EditArticlePage as default } from '../_editor'
 

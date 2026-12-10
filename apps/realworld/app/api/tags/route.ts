@@ -1,5 +1,5 @@
 import { Controller, type Gen } from '@sleekstack/start'
-import { Articles } from '../../../server/articles'
+import { Articles } from '../../../modules/articles/services/articles'
 
 export default class extends Controller({ articles: Articles }) {
   /** Every tag in use, by name. */

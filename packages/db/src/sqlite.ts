@@ -1,0 +1,154 @@
+import { mkdirSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { DatabaseSync, type SQLInputValue, type StatementSync } from 'node:sqlite'
+import * as Reactivity from '@effect/experimental/Reactivity'
+import { Migrator, SqlClient, Statement } from '@effect/sql'
+import type { Connection } from '@effect/sql/SqlConnection'
+import { SqlError as SqlErrorClass } from '@effect/sql/SqlError'
+import { Effect, Layer, Scope, Stream } from 'effect'
+
+/** The Tag of the app's database: `@effect/sql`'s `SqlClient`. A service declares it as a dependency and writes SQL. */
+export const Db = SqlClient.SqlClient
+export type Db = SqlClient.SqlClient
+
+/** A failed query; its `cause` is what the driver threw (`UNIQUE constraint failed: ...`). */
+export type SqlError = SqlErrorClass
+
+/** A piece of SQL to put inside another query: a `sql` template, or one of its helpers such as `sql.and([...])`. */
+export type Fragment = Statement.Fragment
+
+/** A migration: an Effect over the database, run once. */
+export type Migration = Effect.Effect<void, unknown, Db>
+
+/** The options of `sqlite`. */
+export interface SqliteOptions {
+  /** The database file, its directory created if missing; `:memory:` for one that lasts as long as the Layer. */
+  readonly filename: string
+  /**
+   * The migrations by `<id>_<name>` (`0001_init`): each runs once, in id order, when the Layer is built. The ids run
+   * are kept in the database's `effect_sql_migrations` table.
+   */
+  readonly migrations?: Readonly<Record<string, Migration>>
+}
+
+// shortcut: a full cache is cleared rather than evicted one by one; fine for an app's fixed set of statements.
+const CACHE_SIZE = 500
+
+/** node:sqlite binds no boolean or undefined: SQLite stores booleans as 0 and 1, and a missing value is NULL. */
+const bind = (params: ReadonlyArray<unknown>) =>
+  params.map((p) => (typeof p === 'boolean' ? Number(p) : p === undefined ? null : p)) as SQLInputValue[]
+
+const failed = (message: string) => (cause: unknown) => new SqlErrorClass({ cause, message })
+
+/**
+ * A `SqlClient` over one `node:sqlite` connection to `filename`, with foreign keys on, closed with the scope. One query
+ * runs at a time, and a transaction holds the connection until it ends.
+ */
+export const makeSqlite = (
+  filename: string,
+): Effect.Effect<SqlClient.SqlClient, SqlError, Scope.Scope | Reactivity.Reactivity> =>
+  Effect.gen(function* () {
+    const db = yield* Effect.acquireRelease(
+      Effect.try({
+        try: () => {
+          if (filename !== ':memory:') mkdirSync(dirname(filename), { recursive: true })
+          const db = new DatabaseSync(filename)
+          db.exec('PRAGMA foreign_keys = ON')
+          return db
+        },
+        catch: failed(`Failed to open the database ${filename}`),
+      }),
+      (db) => Effect.sync(() => db.close()),
+    )
+    const cache = new Map<string, StatementSync>()
+    const prepared = (sql: string) => {
+      let statement = cache.get(sql)
+      if (!statement) {
+        if (cache.size >= CACHE_SIZE) cache.clear()
+        statement = db.prepare(sql)
+        cache.set(sql, statement)
+      }
+      return statement
+    }
+    /** A reading statement's rows, or a write's `{ changes, lastInsertRowid }` when `raw`. */
+    const run = (statement: () => StatementSync, params: ReadonlyArray<unknown>, raw = false) =>
+      Effect.try({
+        try: (): ReadonlyArray<any> => {
+          const s = statement()
+          if (s.columns().length) return s.all(...bind(params))
+          const result = s.run(...bind(params))
+          return raw ? (result as unknown as ReadonlyArray<any>) : []
+        },
+        catch: failed('Failed to execute statement'),
+      })
+    const connection: Connection = {
+      execute: (sql, params, transformRows) =>
+        Effect.map(
+          run(() => prepared(sql), params),
+          (rows) => (transformRows ? transformRows(rows) : rows),
+        ),
+      executeRaw: (sql, params) => run(() => prepared(sql), params, true),
+      executeValues: (sql, params) =>
+        Effect.try({
+          try: () => {
+            const s = prepared(sql)
+            if (!s.columns().length) {
+              s.run(...bind(params))
+              return []
+            }
+            s.setReturnArrays(true)
+            try {
+              return s.all(...bind(params)) as unknown as ReadonlyArray<ReadonlyArray<unknown>>
+            } finally {
+              s.setReturnArrays(false)
+            }
+          },
+          catch: failed('Failed to execute statement'),
+        }),
+      executeUnprepared: (sql, params, transformRows) =>
+        Effect.map(
+          run(() => db.prepare(sql), params),
+          (rows) => (transformRows ? transformRows(rows) : rows),
+        ),
+      executeStream: (sql, params, transformRows) =>
+        Stream.fromIterableEffect(
+          Effect.map(
+            run(() => prepared(sql), params),
+            (rows) => (transformRows ? transformRows(rows) : rows),
+          ),
+        ),
+    }
+    const semaphore = yield* Effect.makeSemaphore(1)
+    return yield* SqlClient.make({
+      acquirer: semaphore.withPermits(1)(Effect.succeed(connection)),
+      // A transaction takes the one permit until its scope closes, so no other query runs inside it.
+      transactionAcquirer: Effect.uninterruptibleMask((restore) =>
+        Effect.as(
+          Effect.zipRight(
+            restore(semaphore.take(1)),
+            Effect.tap(Effect.scope, (scope) => Scope.addFinalizer(scope, semaphore.release(1))),
+          ),
+          connection,
+        ),
+      ),
+      compiler: Statement.makeCompilerSqlite(),
+      spanAttributes: [['db.system.name', 'sqlite']],
+    })
+  })
+
+/**
+ * The app's SQLite database as a Layer of `Db`: the file opened with Node's built-in `node:sqlite`, and its
+ * `migrations` run before the Layer is built. A Layer File exports it as its default.
+ */
+export const sqlite = (options: SqliteOptions): Layer.Layer<Db, SqlError | Migrator.MigrationError> =>
+  Layer.scoped(
+    Db,
+    Effect.gen(function* () {
+      const client = yield* makeSqlite(options.filename)
+      if (options.migrations)
+        yield* Migrator.make({})({ loader: Migrator.fromRecord({ ...options.migrations }) }).pipe(
+          Effect.provideService(Db, client),
+        )
+      return client
+    }),
+  ).pipe(Layer.provide(Reactivity.layer))

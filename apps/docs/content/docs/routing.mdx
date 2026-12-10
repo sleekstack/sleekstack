@@ -28,7 +28,7 @@ A loader is a named Effect with a Schema for its result. A `page` file lists the
 
 A page reads a loader with `useLoader`. It fails as the loader fails, so a page can handle the failure where it reads it. `Route` holds the matched path and its params. `notFound` ends in the 404 page, and `redirect` sends the browser to another path.
 
-<include>../../../realworld/src/shared/loaders.ts</include>
+<include>../../../realworld/modules/shared/loaders.ts</include>
 
 `signedIn` reads `viewer` and redirects anyone signed out to `/login`. Loaders that read other loaders run after them, once per page.
 

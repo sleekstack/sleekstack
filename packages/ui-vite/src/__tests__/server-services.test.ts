@@ -239,7 +239,7 @@ const scaffold = (extra: Record<string, string> = {}) => {
         paths: { '@sleekstack/start/client': [START_CLIENT], '@sleekstack/model': [MODEL] },
       },
       // The analyzer reads the Controllers under `app` and `lib` (the `appDir` tests).
-      include: ['src', 'server', 'app', 'lib'],
+      include: ['*.ts', 'src', 'server', 'app', 'lib', 'modules'],
     }),
   )
   return { root, src }
@@ -275,7 +275,7 @@ const serve = async (extra: Record<string, string> = {}, plugins: Plugin[] = [se
     const code = (await server!.pluginContainer.load(`\0${id}`)) as string
     return code.replaceAll(root, '<root>')
   }
-  return { server, root, src, load, declaration: path.join(src, 'server.gen.d.ts') }
+  return { server, root, src, load, declaration: path.join(root, 'server.gen.d.ts') }
 }
 
 describe('serverServices()', () => {
@@ -547,7 +547,7 @@ export const n: number = app
   it('writes the committed declaration of the fixture, which types a consumer', async () => {
     const { root, src, declaration } = await serve({ ...serverApp, ...controllerApp })
     expect(fs.readFileSync(declaration, 'utf8')).toBe(
-      fs.readFileSync(path.join(CONTROLLER_APP, 'src/server.gen.d.ts'), 'utf8'),
+      fs.readFileSync(path.join(CONTROLLER_APP, 'server.gen.d.ts'), 'utf8'),
     )
     fs.writeFileSync(
       path.join(src, 'consumer.ts'),
@@ -799,7 +799,7 @@ export const other: Controllers['/users/[id]'] = '/users/1'
     const { root, src } = scaffold({ 'main.ts': 'console.log(1)\n', '../lib/users/route.ts': '' })
     fs.writeFileSync(path.join(root, 'index.html'), '<script type="module" src="/src/main.ts"></script>')
     await build({ ...config(root), plugins: plugins({ appDir: 'lib' }), build: { write: false } })
-    expect(fs.readFileSync(path.join(src, 'server.gen.d.ts'), 'utf8')).toContain('readonly "/users": "/users"')
+    expect(fs.readFileSync(path.join(root, 'server.gen.d.ts'), 'utf8')).toContain('readonly "/users": "/users"')
   })
 })
 
@@ -860,9 +860,7 @@ describe('RPC Files', () => {
 
   it('write the committed declaration of the fixture, which types `yield* Comments` for a consumer', async () => {
     const { root, src, declaration } = await serve({ ...serverApp, ...rpcApp })
-    expect(fs.readFileSync(declaration, 'utf8')).toBe(
-      fs.readFileSync(path.join(RPC_APP, 'src/server.gen.d.ts'), 'utf8'),
-    )
+    expect(fs.readFileSync(declaration, 'utf8')).toBe(fs.readFileSync(path.join(RPC_APP, 'server.gen.d.ts'), 'utf8'))
     fs.writeFileSync(
       path.join(src, 'consumer.ts'),
       `import type { DecodeError } from '@sleekstack/start'
@@ -952,8 +950,8 @@ describe('Layer Files', () => {
     const [, greeter, db, config] = code.match(
       /provideMerge\((default_\d+), Layer\.provideMerge\((default_\d+), (default_\d+)\)/,
     )!
-    expect(code).toContain(`import { default as ${config} } from "<root>/server/config.layer.ts"`)
-    expect(code).toContain(`import { default as ${db} } from "<root>/server/db.layer.ts"`)
+    expect(code).toContain(`import { default as ${config} } from "<root>/modules/app/services/config.layer.ts"`)
+    expect(code).toContain(`import { default as ${db} } from "<root>/modules/app/services/db.layer.ts"`)
     expect(code).toContain(`import { default as ${greeter} } from "<root>/src/greeter.layer.ts"`)
     expect(code).not.toContain('src/test/')
     const { app } = await server.ssrLoadModule(path.join(src, 'server.ts'))
@@ -962,9 +960,7 @@ describe('Layer Files', () => {
 
   it('write the committed declaration of the fixture', async () => {
     const { declaration } = await serve(layerApp)
-    expect(fs.readFileSync(declaration, 'utf8')).toBe(
-      fs.readFileSync(path.join(LAYER_APP, 'src/server.gen.d.ts'), 'utf8'),
-    )
+    expect(fs.readFileSync(declaration, 'utf8')).toBe(fs.readFileSync(path.join(LAYER_APP, 'server.gen.d.ts'), 'utf8'))
   })
 
   it('regenerate in dev on a Layer File added, edited or removed, and not on one under test/', async () => {
@@ -993,8 +989,8 @@ describe('Layer Files', () => {
     expect(
       await event(
         'change',
-        'server/db.layer.ts',
-        `${fs.readFileSync(path.join(root, 'server/db.layer.ts'), 'utf8')}\n`,
+        'modules/app/services/db.layer.ts',
+        `${fs.readFileSync(path.join(root, 'modules/app/services/db.layer.ts'), 'utf8')}\n`,
       ),
     ).toEqual(app)
     expect(

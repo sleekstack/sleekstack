@@ -14,6 +14,7 @@ const includesOf = (f: string) =>
 const scope = [
   'index',
   'getting-started',
+  'folder-structure',
   'routing',
   'ui',
   'atoms',
@@ -21,6 +22,8 @@ const scope = [
   'models',
   'queries',
   'server',
+  'database',
+  'auth',
   'controllers',
   'testing',
   'errors',
