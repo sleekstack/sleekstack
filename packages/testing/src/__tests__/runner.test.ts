@@ -1,0 +1,21 @@
+import { Clock, Context, Effect, Layer, TestClock } from 'effect'
+import { expect, it } from 'vitest'
+import { testRunner } from '../index'
+
+class Counter extends Context.Tag('Counter')<Counter, { n: number }>() {}
+
+it('builds the layer afresh for every run, with the test clock standing still', async () => {
+  const run = testRunner(Layer.sync(Counter, () => ({ n: 0 })))
+  const bump = Effect.map(Counter, (c) => ++c.n)
+  expect([await run(Effect.zipRight(bump, bump)), await run(bump)]).toEqual([2, 1])
+  expect(
+    await run(
+      Effect.gen(function* () {
+        const before = yield* Clock.currentTimeMillis
+        yield* TestClock.adjust('1 minute')
+        return [before, yield* Clock.currentTimeMillis]
+      }),
+    ),
+  ).toEqual([0, 60_000])
+  await expect(run(Effect.fail('boom'))).rejects.toThrow('boom')
+})

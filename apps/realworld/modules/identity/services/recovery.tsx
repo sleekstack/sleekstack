@@ -1,0 +1,122 @@
+/** @jsxImportSource @sleekstack/ui */
+import { hashPassword, signOneTime, verifyOneTime } from '@sleekstack/auth'
+import { dispatch } from '@sleekstack/jobs'
+import { send } from '@sleekstack/mail'
+import { Clock, Effect, Option, Schema } from 'effect'
+import { requireFields, ValidationError } from '../../../errors'
+import { conduitConfig } from '../../shared/services/config'
+import { Db } from '../../shared/services/db'
+import { byField, throttle } from './identity'
+
+const RESET = 'reset-password'
+const VERIFY = 'verify-email'
+
+/** Mails user `userId` a link to reset their password. */
+export class SendPasswordReset extends Schema.TaggedClass<SendPasswordReset>()('SendPasswordReset', {
+  userId: Schema.Number,
+}) {}
+
+/** Mails user `userId` a link that confirms their email. */
+export class SendVerification extends Schema.TaggedClass<SendVerification>()('SendVerification', {
+  userId: Schema.Number,
+}) {}
+
+interface Row {
+  readonly email: string
+  readonly username: string
+  readonly password_hash: string
+  readonly email_verified_at: string | null
+}
+
+const userRow = (id: number | string) =>
+  Effect.flatMap(Db, (sql) => sql<Row>`SELECT * FROM users WHERE id = ${id}`).pipe(
+    Effect.map((rows) => Option.fromNullable(rows[0])),
+    Effect.orDie,
+  )
+
+// What spends each link: a reset link the new password hash, a confirm link the email and its confirmation.
+const resetState = (row: Row) => row.password_hash
+const verifyState = (row: Row) => `${row.email}|${row.email_verified_at ?? ''}`
+
+const invalidLink = () => new ValidationError({ errors: { link: ['is invalid or has expired'] } })
+
+const LinkMail = (props: { readonly text: string; readonly url: string }) => (
+  <div>
+    <p>{props.text}</p>
+    <p>
+      <a href={props.url}>{props.url}</a>
+    </p>
+    <p>If you did not ask for this, ignore this mail.</p>
+  </div>
+)
+
+/**
+ * Queues a reset link for the account that uses `email`. It answers the same whether one does or not, so it tells
+ * no one which emails have accounts; it is rate limited like login.
+ */
+export const requestPasswordReset = (email: string) =>
+  Effect.gen(function* () {
+    yield* throttle('reset', email)
+    const row = yield* byField('email', email.trim())
+    if (row) yield* dispatch(new SendPasswordReset({ userId: row.id }), { unique: true })
+  })
+
+/** Mails the reset link, valid for an hour and spent by the reset. */
+export const sendPasswordReset = (job: SendPasswordReset) =>
+  Effect.gen(function* () {
+    const row = yield* userRow(job.userId)
+    if (Option.isNone(row)) return
+    const token = yield* signOneTime(job.userId, { purpose: RESET, state: resetState(row.value), ttl: '1 hour' })
+    const url = `${yield* conduitConfig.url}/reset-password/${token}`
+    yield* send({
+      to: row.value.email,
+      subject: 'Reset your Conduit password',
+      body: (
+        <LinkMail
+          text={`Hi ${row.value.username}, follow this link within an hour to choose a new password:`}
+          url={url}
+        />
+      ),
+    })
+  })
+
+/** Sets the password of the user a reset link names; the link is spent. */
+export const resetPassword = (input: { readonly token: string; readonly password: string }) =>
+  Effect.gen(function* () {
+    yield* requireFields({ password: input.password })
+    const id = yield* verifyOneTime(input.token, {
+      purpose: RESET,
+      state: (sub) => Effect.map(userRow(sub), Option.map(resetState)),
+    }).pipe(Effect.catchTag('InvalidToken', () => Effect.fail(invalidLink())))
+    const hash = yield* hashPassword(input.password)
+    yield* Effect.flatMap(Db, (sql) => sql`UPDATE users SET password_hash = ${hash} WHERE id = ${id}`).pipe(
+      Effect.orDie,
+    )
+  })
+
+/** Mails the confirm link, valid for three days and spent by the confirmation or an email change. */
+export const sendVerification = (job: SendVerification) =>
+  Effect.gen(function* () {
+    const row = yield* userRow(job.userId)
+    if (Option.isNone(row) || row.value.email_verified_at) return
+    const token = yield* signOneTime(job.userId, { purpose: VERIFY, state: verifyState(row.value), ttl: '3 days' })
+    const url = `${yield* conduitConfig.url}/verify-email/${token}`
+    yield* send({
+      to: row.value.email,
+      subject: 'Confirm your Conduit email',
+      body: <LinkMail text={`Hi ${row.value.username}, follow this link to confirm this is your email:`} url={url} />,
+    })
+  })
+
+/** Marks the email of the user a confirm link names as confirmed; the link is spent. */
+export const verifyEmail = (input: { readonly token: string }) =>
+  Effect.gen(function* () {
+    const id = yield* verifyOneTime(input.token, {
+      purpose: VERIFY,
+      state: (sub) => Effect.map(userRow(sub), Option.map(verifyState)),
+    }).pipe(Effect.catchTag('InvalidToken', () => Effect.fail(invalidLink())))
+    const at = new Date(yield* Clock.currentTimeMillis).toISOString()
+    yield* Effect.flatMap(Db, (sql) => sql`UPDATE users SET email_verified_at = ${at} WHERE id = ${id}`).pipe(
+      Effect.orDie,
+    )
+  })

@@ -27,6 +27,20 @@ A `_defaults.ts` in the app directory runs its `wrap(next, request)` around ever
 
 <include>../../../realworld/app/api/_defaults.ts</include>
 
+## OpenAPI
+
+The build already turns each Controller Method's types into Schemas, to decode its input and encode its answer. `openApi(options)` from `@sleekstack/start` turns the same Schemas into an OpenAPI 3.1 document. Each Method is one operation, with its path parameters, query, JSON body and 200 answer, and a Schema named with an `identifier` annotation becomes a shared component. `prefix` keeps the Controllers under one path. `openApiJson` answers the document as JSON, and `openApiViewer` as a page rendered on the server, with no script.
+
+The REST API serves both, beside the Controllers they describe:
+
+<include>../../../realworld/app/api/_openapi.ts</include>
+
+<include>../../../realworld/app/api/openapi.json/route.ts</include>
+
+<include>../../../realworld/app/api/docs/route.ts</include>
+
+Error answers are the Controllers' own mapping (here `_defaults.ts`), so the document lists them only as `default`.
+
 ## Mounting
 
 `start` serves the Controllers with the pages and RPC calls; see [Getting started](/docs/getting-started#the-server-entry). In development, `virtual:sleek/server-app` tells the dev server which paths belong to a Controller; see [Vite](/docs/vite).

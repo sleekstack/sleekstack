@@ -1,13 +1,14 @@
 /** @jsxImportSource @sleekstack/ui */
-import type { AtomStore } from '@sleekstack/core'
+import { type AtomStore, Result } from '@sleekstack/core'
 import { Link, useLoader } from '@sleekstack/router'
-import { type Child, Store } from '@sleekstack/ui'
-import { Effect, Either } from 'effect'
+import { type Child, Store, useAtomValue } from '@sleekstack/ui'
+import { Effect, Either, Option } from 'effect'
 import { table } from 'virtual:sleekstack/routes'
 import { evictArticles } from '../modules/articles'
 import { evictComments } from '../modules/comments'
 import { type Account, evictIdentity } from '../modules/identity'
-import { viewer } from '../modules/shared/loaders'
+import { liveUnread } from '../modules/shared/live'
+import { unread, viewer } from '../modules/shared/loaders'
 import { Footer } from './_footer'
 
 /** Per Store, the viewer its last page showed: their username, or `null` when signed out. */
@@ -36,6 +37,11 @@ const Header = function* () {
   const user = yield* Effect.orElseSucceed(useLoader(viewer), () => null)
   // Home is the viewer's default tab: Your Feed when signed in, else the Global Feed.
   const home = user ? '/feed' : '/'
+  const loadedUnread = user ? yield* Effect.orElseSucceed(useLoader(unread), () => 0) : 0
+  // The server publishes the count on every change (a new notification, the inbox read), so once one has arrived it is
+  // the newest.
+  const live = user ? Result.value(yield* useAtomValue(liveUnread(user.username))) : Option.none<number>()
+  const unreadCount = Option.getOrElse(live, () => loadedUnread)
   return (
     <nav class="navbar navbar-light">
       <div class="container">
@@ -53,6 +59,11 @@ const Header = function* () {
               <li class="nav-item">
                 <Link table={table} class="nav-link" href="/editor">
                   <i class="ion-compose"></i> New Article
+                </Link>
+              </li>
+              <li class="nav-item">
+                <Link table={table} class="nav-link" href="/notifications">
+                  <i class="ion-ios-bell"></i> {unreadCount > 0 ? `Notifications (${unreadCount})` : 'Notifications'}
                 </Link>
               </li>
               <li class="nav-item">
@@ -87,7 +98,7 @@ const Header = function* () {
   )
 }
 
-/** Every page inside the header (which reads `viewer`, so this layout declares it) and the footer. */
+/** Every page inside the header (which reads `viewer` and `unread`, so this layout declares them) and the footer. */
 export default function* Layout({ children }: { children?: Child }) {
   // A viewer the browser could not load leaves the records as they are.
   const user = yield* Effect.either(useLoader(viewer))
@@ -101,4 +112,4 @@ export default function* Layout({ children }: { children?: Child }) {
   )
 }
 
-export const loaders = [viewer]
+export const loaders = [viewer, unread]

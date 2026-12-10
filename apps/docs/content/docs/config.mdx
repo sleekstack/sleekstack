@@ -1,0 +1,32 @@
+---
+title: Config
+description: Settings and secrets read with Effect Config, and the .env files that fill them in dev.
+---
+
+Settings are read with Effect's `Config`, the one way the server reads them. A `Config` value says which variable to read, its type and its default; reading it is an Effect that runs when a Layer is built, so a missing or malformed setting fails the boot with the variable's name, and a test sets the variable before it runs the app.
+
+## The config module
+
+The app keeps its settings in one module in `modules/shared/services`, the server's shared folder. Secrets are `Config.redacted`, so they print as `<redacted>` in logs and errors:
+
+<include>../../../realworld/modules/shared/services/config.ts</include>
+
+A Layer File reads the setting it needs when it is built. The database reads its file:
+
+<include>../../../realworld/modules/shared/services/db.layer.ts</include>
+
+and the token secret its `Redacted` value, through [`authSecret`](/docs/auth#the-secret):
+
+<include>../../../realworld/modules/identity/services/auth-secret.layer.ts</include>
+
+## .env files
+
+In dev, `serverServices()` loads the `.env` files of the Vite mode (`.env`, `.env.local`, `.env.<mode>`, `.env.<mode>.local`) into `process.env`, every variable and not only `VITE_` ones. A variable the environment already sets wins over a file. The files are git-ignored; `.env.example` lists the settings and is committed:
+
+<include>../../../realworld/.env.example</include>
+
+In production nothing loads a file: the settings come from the real environment, or from `node --env-file=.env`.
+
+## Where it lives
+
+The config module reads server settings, so it belongs in a module's `services/` folder, which the browser build may not reach. The browser gets only `VITE_` variables, through `import.meta.env`. See [Folder structure](/docs/folder-structure).

@@ -23,7 +23,7 @@ export class MethodNotAllowed extends Data.TaggedError('MethodNotAllowed')<{
   readonly allowed: ReadonlyArray<Method>
 }> {}
 
-/** A request body over 1 MiB. It reaches `wrap`; unhandled, it answers 413. */
+/** A request body over the body limit (`start`'s `bodyLimit`, default 1 MiB). It reaches `wrap`; unhandled, it answers 413. */
 export class BodyTooLarge extends Data.TaggedError('BodyTooLarge')<{}> {}
 
 /**
@@ -107,24 +107,29 @@ const notJson = (text: string) =>
     issue: new ParseResult.Pointer('body', text, new ParseResult.Type(Schema.Unknown.ast, text, 'is not valid JSON')),
   })
 
-/** The JSON body, checked in order: content type, size within 1 MiB, JSON. An empty body is `undefined`. */
-const readJson = (request: Request) =>
+/** The JSON body, checked in order: content type, size within `limit`, JSON. An empty body is `undefined`. */
+const readJson = (request: Request, limit: number) =>
   Effect.gen(function* () {
     if (!isJson(request.headers.get('content-type'))) return yield* new UnsupportedMediaType()
-    const text = yield* Effect.promise(() => readBody(request, BODY_LIMIT))
+    const text = yield* Effect.promise(() => readBody(request, limit))
     if (text === undefined) return yield* new BodyTooLarge()
     if (text === '') return undefined
     return yield* Effect.try({ try: (): unknown => JSON.parse(text), catch: () => notJson(text) })
   })
 
 /** The method's declared input parts decoded together, every issue reported with its path from the input object. */
-const decodeInput = (method: ControllerMethodEntry, request: Request, params: Readonly<Record<string, string>>) =>
+const decodeInput = (
+  method: ControllerMethodEntry,
+  request: Request,
+  params: Readonly<Record<string, string>>,
+  limit: number,
+) =>
   Effect.gen(function* () {
     const raw: Record<string, unknown> = {}
     if (method.params) raw.params = params
     if (method.query) raw.query = queryOf(new URL(request.url), method.query)
     if (method.body) {
-      const body = yield* readJson(request)
+      const body = yield* readJson(request, limit)
       if (body !== undefined) raw.body = body
     }
     const fields = Object.fromEntries(parts.flatMap((part) => (method[part] ? [[part, method[part]]] : [])))
@@ -177,6 +182,7 @@ export const serveController = (
   { entry, params }: ControllerMatch,
   request: Request,
   status: () => number | undefined,
+  bodyLimit = BODY_LIMIT,
 ): Effect.Effect<Response, unknown, unknown> => {
   const method = request.method.toUpperCase()
   const allowed = methods.filter((m) => entry.methods[m] || m === 'OPTIONS' || (m === 'HEAD' && entry.methods.GET))
@@ -188,7 +194,7 @@ export const serveController = (
       return yield* new MethodNotAllowed({ allowed })
     }
     if (Object.values(params).some((v) => v.includes(MALFORMED))) return yield* new InvalidPathEncoding()
-    const value = yield* run.run(yield* decodeInput(run, request, params))
+    const value = yield* run.run(yield* decodeInput(run, request, params, bodyLimit))
     return yield* encode(run, value, status())
   })
   const wrapped = entry.options.reduceRight<Effect.Effect<Response, unknown, unknown>>(

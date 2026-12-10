@@ -1,37 +1,27 @@
+import { queued, runPending } from '@sleekstack/jobs'
+import { PruneTags } from '../modules/articles/services/prune-tags'
 import { AuthSecret } from '@sleekstack/auth'
-import { Effect, Layer, Redacted, TestClock, TestContext } from 'effect'
+import { Effect, TestClock } from 'effect'
 import { describe, expect, it } from 'vitest'
-import { Articles } from '../modules/articles/services/articles'
+import { actingAs, run } from './support'
 import { articles } from './articles-effects'
 import { addComment } from '../modules/comments/services/comments'
-import { Db, DbLive } from '../modules/shared/services/db'
-import { follow, register, ViewerLive } from '../modules/identity/services/identity'
+import { Db } from '../modules/shared/services/db'
+import { follow } from '../modules/identity/services/identity'
+import { userFactory } from '../modules/identity/services/factories'
+import { articleFactory } from '../modules/articles/services/factories'
+import { demoSeeders } from '../modules/articles/services/demo-seed'
+import { seed } from '@sleekstack/db'
 
-// One in-memory database per test, a fixed secret and the test clock.
-const run = <A, E>(body: Effect.Effect<A, E, Db | AuthSecret | Articles>) =>
-  Effect.runPromise(
-    Effect.provide(
-      body,
-      Layer.mergeAll(Articles.Default, Layer.succeed(AuthSecret, Redacted.make('s')), TestContext.TestContext).pipe(
-        Layer.provideMerge(DbLive(':memory:')),
-      ),
-    ),
-  )
+const anon = actingAs(undefined)
 
-/** `effect` as the viewer presenting `token` (anonymous when undefined). */
-const as =
-  (token: string | undefined) =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.provide(effect, ViewerLive(token))
-const anon = as(undefined)
-
-const user = (name: string) => register({ username: name, email: `${name}@x.io`, password: 'secret' })
+const user = (username: string) => userFactory.create({ username })
 const draft = (title: string, tagList?: ReadonlyArray<string>) => ({ title, description: 'd', body: 'b', tagList })
 
 /** Alice and Bob, signed in. */
 const people = Effect.all({
-  alice: Effect.map(user('alice'), (u) => as(u.token)),
-  bob: Effect.map(user('bob'), (u) => as(u.token)),
+  alice: Effect.map(user('alice'), (u) => actingAs(u.token)),
+  bob: Effect.map(user('bob'), (u) => actingAs(u.token)),
 })
 
 describe('create, get and update', () => {
@@ -187,6 +177,43 @@ describe('list and feed', () => {
     expect(await run(Effect.zipRight(seeded, articles.tags()))).toEqual(['x', 'y'])
   })
 
+  it('a queued prune removes the tags no article uses and keeps the rest', async () => {
+    const left = await run(
+      Effect.gen(function* () {
+        const { alice } = yield* people
+        yield* alice(articles.create(draft('A', ['x', 'y'])))
+        yield* alice(articles.create(draft('B', ['y'])))
+        yield* alice(articles.delete('a'))
+        const sql = yield* Db
+        const tags = sql<{ name: string }>`SELECT name FROM tags ORDER BY name`.pipe(
+          Effect.map((rows) => rows.map((r) => r.name)),
+          Effect.orDie,
+        )
+        const before = yield* tags
+        const prunes = (yield* queued(PruneTags)).length
+        yield* runPending
+        return [before, prunes, yield* tags]
+      }),
+    )
+    expect(left).toEqual([['x', 'y'], 1, ['y']])
+  })
+
+  it('the cached tags list is dropped when an article is written', async () => {
+    const seen = await run(
+      Effect.gen(function* () {
+        const { alice } = yield* people
+        const seen = [yield* articles.tags()]
+        yield* alice(articles.create(draft('T', ['x'])))
+        seen.push(yield* articles.tags())
+        yield* alice(articles.update('t', { tagList: ['y'] }))
+        seen.push(yield* articles.tags())
+        yield* alice(articles.delete('t'))
+        return [...seen, yield* articles.tags()]
+      }),
+    )
+    expect(seen).toEqual([[], ['x'], ['y'], []])
+  })
+
   it('round-trips any tag text through the article, the tags list and the tag filter', async () => {
     const odd = 'a\u001fb,"c"'
     const [article, all, filtered] = await run(
@@ -260,5 +287,35 @@ describe('deleteArticle', () => {
       }),
     )
     expect(left).toEqual({ articles: 0, links: 0, favorites: 0, comments: 0, tags: [], get: 'NotFound' })
+  })
+})
+
+describe('factories and the demo seed', () => {
+  it('a factory publishes numbered articles as the viewer', async () => {
+    const list = await run(
+      Effect.gen(function* () {
+        const { alice } = yield* people
+        yield* alice(articleFactory.createMany(2, { tagList: ['x'] }))
+        return yield* anon(articles.list({}))
+      }),
+    )
+    expect(list.articles.map((a) => [a.title, a.tagList, a.author.username])).toEqual([
+      [expect.stringMatching(/^Article \d+$/), ['x'], 'alice'],
+      [expect.stringMatching(/^Article \d+$/), ['x'], 'alice'],
+    ])
+  })
+
+  it('the demo seed writes three writers who follow each other, with two articles each, once', async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const first = yield* seed(demoSeeders)
+        const again = yield* seed(demoSeeders)
+        const list = yield* anon(articles.list({ limit: 20 }))
+        const sql = yield* Db
+        const [follows] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM follows`
+        return [first, again, list.articlesCount, new Set(list.articles.map((a) => a.author.username)), follows!.n]
+      }),
+    )
+    expect(result).toEqual([['0001_demo'], [], 6, new Set(['ada', 'grace', 'linus']), 6])
   })
 })

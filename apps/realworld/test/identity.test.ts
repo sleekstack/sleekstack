@@ -1,8 +1,9 @@
-import { AuthSecret } from '@sleekstack/auth'
-import { Effect, Layer, Option, Redacted, TestClock, TestContext } from 'effect'
+import { eventsLayer, listen } from '@sleekstack/events'
+import { Effect, Layer, Option, TestClock } from 'effect'
 import { describe, expect, it } from 'vitest'
-import { Viewer } from '../modules/identity'
-import { Db, DbLive } from '../modules/shared/services/db'
+import { actingAs, run } from './support'
+import { UserFollowed, UserRegistered, Viewer } from '../modules/identity'
+import { Db } from '../modules/shared/services/db'
 import {
   currentUser,
   follow,
@@ -11,25 +12,9 @@ import {
   register,
   unfollow,
   updateUser,
-  ViewerLive,
 } from '../modules/identity/services/identity'
 
 const DAY = 24 * 60 * 60 * 1000
-
-// One in-memory database per test, a fixed secret and the test clock.
-const run = <A, E>(body: Effect.Effect<A, E, Db | AuthSecret>) =>
-  Effect.runPromise(
-    Effect.provide(
-      body,
-      Layer.mergeAll(DbLive(':memory:'), Layer.succeed(AuthSecret, Redacted.make('s')), TestContext.TestContext),
-    ),
-  )
-
-/** `effect` as the viewer presenting `token` (anonymous when undefined). */
-const as =
-  (token: string | undefined) =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.provide(effect, ViewerLive(token))
 
 const failure = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.flip(effect)
 
@@ -42,7 +27,7 @@ describe('register and login', () => {
       Effect.gen(function* () {
         const user = yield* register(alice)
         const again = yield* login({ email: 'ALICE@x.io', password: alice.password })
-        return [user, again, yield* as(again.token)(currentUser)] as const
+        return [user, again, yield* actingAs(again.token)(currentUser)] as const
       }),
     )
     expect(registered).toMatchObject({ username: 'alice', email: 'alice@x.io', bio: null, image: null })
@@ -89,7 +74,7 @@ describe('updateUser', () => {
     const [updated, oldPassword] = await run(
       Effect.gen(function* () {
         const { token } = yield* register(alice)
-        const updated = yield* as(token)(updateUser({ bio: 'hi', password: '' }))
+        const updated = yield* actingAs(token)(updateUser({ bio: 'hi', password: '' }))
         return [updated, yield* login({ email: alice.email, password: alice.password })] as const
       }),
     )
@@ -101,7 +86,7 @@ describe('updateUser', () => {
     const user = await run(
       Effect.gen(function* () {
         const { token } = yield* register(alice)
-        yield* as(token)(updateUser({ username: 'Alice', password: 'fresh' }))
+        yield* actingAs(token)(updateUser({ username: 'Alice', password: 'fresh' }))
         return yield* login({ email: alice.email, password: 'fresh' })
       }),
     )
@@ -125,7 +110,7 @@ describe('updateUser', () => {
       Effect.gen(function* () {
         yield* register(bob)
         const { token } = yield* register(alice)
-        return yield* failure(as(token)(updateUser(input)))
+        return yield* failure(actingAs(token)(updateUser(input)))
       }),
     )
     expect(error).toMatchObject(expected)
@@ -135,7 +120,7 @@ describe('updateUser', () => {
     const user = await run(
       Effect.gen(function* () {
         const { token } = yield* register(alice)
-        const me = as(token)
+        const me = actingAs(token)
         yield* Effect.all([me(updateUser({ password: 'fresh' })), me(updateUser({ bio: 'hi' }))], {
           concurrency: 'unbounded',
         })
@@ -146,7 +131,7 @@ describe('updateUser', () => {
   })
 
   it('needs a signed-in viewer', async () => {
-    expect(await run(failure(as(undefined)(updateUser({ bio: 'x' }))))).toMatchObject({ _tag: 'Unauthorized' })
+    expect(await run(failure(actingAs(undefined)(updateUser({ bio: 'x' }))))).toMatchObject({ _tag: 'Unauthorized' })
   })
 })
 
@@ -156,9 +141,9 @@ describe('profiles and follows', () => {
       Effect.gen(function* () {
         yield* register(bob)
         const { token } = yield* register(alice)
-        const me = as(token)
+        const me = actingAs(token)
         return [
-          (yield* as(undefined)(profile('BOB'))).following,
+          (yield* actingAs(undefined)(profile('BOB'))).following,
           (yield* me(follow('bob'))).following,
           (yield* me(follow('bob'))).following,
           (yield* me(profile('bob'))).following,
@@ -171,9 +156,9 @@ describe('profiles and follows', () => {
   })
 
   it.each([
-    ['following yourself', (token: string) => as(token)(follow('alice')), 'ValidationError'],
-    ['an unknown username', (token: string) => as(token)(profile('nobody')), 'NotFound'],
-    ['following anonymously', () => as(undefined)(follow('alice')), 'Unauthorized'],
+    ['following yourself', (token: string) => actingAs(token)(follow('alice')), 'ValidationError'],
+    ['an unknown username', (token: string) => actingAs(token)(profile('nobody')), 'NotFound'],
+    ['following anonymously', () => actingAs(undefined)(follow('alice')), 'Unauthorized'],
   ])('rejects %s', async (_, op, tag) => {
     const error = await run(Effect.flatMap(register(alice), ({ token }) => failure(op(token))))
     expect(error._tag).toBe(tag)
@@ -181,7 +166,7 @@ describe('profiles and follows', () => {
 })
 
 describe('Viewer', () => {
-  const resolve = (token: string | undefined) => Effect.either(as(token)(Viewer))
+  const resolve = (token: string | undefined) => Effect.either(actingAs(token)(Viewer))
 
   it('resolves a valid token to its user and no token to anonymous', async () => {
     const [signedIn, anonymous] = await run(
@@ -213,5 +198,25 @@ describe('Viewer', () => {
       }),
     )
     expect(result).toMatchObject({ _tag: 'Left', left: { _tag: 'Unauthorized' } })
+  })
+})
+
+describe('events', () => {
+  it('register publishes UserRegistered, and a new follow UserFollowed once', async () => {
+    const seen: string[] = []
+    const record = (line: string) => Effect.sync(() => void seen.push(line))
+    const listeners = Layer.mergeAll(
+      listen(UserRegistered, (e) => record(`registered ${e.username}`)),
+      listen(UserFollowed, (e) => record(`followed ${e.followerId}->${e.followedId}`)),
+    ).pipe(Layer.provideMerge(eventsLayer))
+    await run(
+      Effect.gen(function* () {
+        const a = yield* register(alice)
+        yield* register(bob)
+        yield* actingAs(a.token)(follow('bob'))
+        yield* actingAs(a.token)(follow('bob'))
+      }).pipe(Effect.provide(listeners)),
+    )
+    expect(seen).toEqual(['registered alice', 'registered bob', 'followed 1->2'])
   })
 })

@@ -10,6 +10,7 @@ const messagesOf = (error: unknown): ReadonlyArray<string> => {
   if ((e?._tag === 'ValidationError' || e?._tag === 'Forbidden') && e.errors)
     return Object.entries(e.errors).flatMap(([field, messages]) => messages.map((m) => `${field} ${m}`))
   if (e?._tag === 'Unauthorized') return ['Your session has ended: sign in again']
+  if (e?._tag === 'TooManyRequests') return ['Too many attempts: wait a minute and try again']
   return ['Something went wrong: try again']
 }
 

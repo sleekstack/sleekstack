@@ -1,6 +1,18 @@
-import { ConfigProvider, Effect, Layer, Redacted, TestClock, TestContext } from 'effect'
+import { Config, ConfigProvider, Effect, Either, Layer, Option, Redacted, TestClock, TestContext } from 'effect'
 import { describe, expect, it } from 'vitest'
-import { AuthSecret, authSecretFromEnv, hashPassword, signToken, verifyPassword, verifyToken } from '../index'
+import {
+  AuthSecret,
+  authSecret,
+  authorize,
+  Forbidden,
+  hashPassword,
+  policy,
+  signOneTime,
+  signToken,
+  verifyOneTime,
+  verifyPassword,
+  verifyToken,
+} from '../index'
 
 const secret = (value: string) => Layer.succeed(AuthSecret, Redacted.make(value))
 const run = <A, E>(effect: Effect.Effect<A, E, AuthSecret>, key = 's') =>
@@ -53,11 +65,11 @@ describe('tokens', () => {
   })
 })
 
-describe('authSecretFromEnv', () => {
+describe('authSecret', () => {
   const read = (env: Record<string, string>, name?: string) =>
     Effect.runPromiseExit(
       Effect.map(AuthSecret, Redacted.value).pipe(
-        Effect.provide(authSecretFromEnv(name)),
+        Effect.provide(authSecret(name ? Config.redacted(name) : undefined)),
         Effect.withConfigProvider(ConfigProvider.fromMap(new Map(Object.entries(env)))),
       ),
     )
@@ -71,9 +83,65 @@ describe('authSecretFromEnv', () => {
     const env = process.env.NODE_ENV
     process.env.NODE_ENV = 'production'
     try {
-      expect(String(await read({}))).toMatch(/AUTH_SECRET must be set in production/)
+      expect(String(await read({}))).toMatch(/AUTH_SECRET/)
     } finally {
       process.env.NODE_ENV = env
     }
+  })
+})
+
+describe('policy', () => {
+  const posts = policy<{ id: number; admin?: boolean }, { authorId: number }>()({
+    update: (user, post) => post.authorId === user.id,
+    delete: (user, post) => post.authorId === user.id || user.admin === true,
+  })
+
+  it('can answers each action by its rule', () => {
+    expect([posts.can({ id: 1 }, 'update', { authorId: 1 }), posts.can({ id: 2 }, 'update', { authorId: 1 })]).toEqual([
+      true,
+      false,
+    ])
+    expect(posts.can({ id: 2, admin: true }, 'delete', { authorId: 1 })).toBe(true)
+  })
+
+  it('authorize fails with Forbidden naming the action', async () => {
+    expect(await Effect.runPromise(Effect.flip(authorize(posts, { id: 2 }, 'update', { authorId: 1 })))).toEqual(
+      new Forbidden({ action: 'update' }),
+    )
+    expect(await Effect.runPromise(authorize(posts, { id: 1 }, 'update', { authorId: 1 }))).toBeUndefined()
+  })
+})
+
+describe('one-time tokens', () => {
+  const state = new Map<number, string>([[1, 'hash-a']])
+  const verify = (token: string, purpose = 'reset') =>
+    verifyOneTime(token, { purpose, state: (sub) => Effect.succeed(Option.fromNullable(state.get(sub as number))) })
+  const run = <A, E>(effect: Effect.Effect<A, E, AuthSecret>) =>
+    Effect.runPromise(Effect.either(effect).pipe(Effect.provide(Layer.merge(secret('s'), TestContext.TestContext))))
+  const outcome = <A>(e: Either.Either<A, { reason: string }>) => (Either.isRight(e) ? e.right : e.left.reason)
+
+  it('names its subject while the state holds, for its purpose only', async () => {
+    const results = await run(
+      Effect.gen(function* () {
+        const token = yield* signOneTime(1, { purpose: 'reset', state: 'hash-a' })
+        return [yield* Effect.either(verify(token)), yield* Effect.either(verify(token, 'verify'))]
+      }),
+    )
+    expect(Either.isRight(results) && results.right.map(outcome)).toEqual([1, 'malformed'])
+  })
+
+  it('is spent once the state changes, and expires after its ttl', async () => {
+    const results = await run(
+      Effect.gen(function* () {
+        const token = yield* signOneTime(1, { purpose: 'reset', state: 'hash-a', ttl: '1 hour' })
+        const expiring = yield* signOneTime(1, { purpose: 'reset', state: 'hash-a', ttl: '1 hour' })
+        state.set(1, 'hash-b')
+        const spent = yield* Effect.either(verify(token))
+        state.set(1, 'hash-a')
+        yield* TestClock.adjust('1 hour')
+        return [spent, yield* Effect.either(verify(expiring))]
+      }),
+    )
+    expect(Either.isRight(results) && results.right.map(outcome)).toEqual(['malformed', 'expired'])
   })
 })

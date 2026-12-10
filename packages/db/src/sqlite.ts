@@ -152,3 +152,37 @@ export const sqlite = (options: SqliteOptions): Layer.Layer<Db, SqlError | Migra
       return client
     }),
   ).pipe(Layer.provide(Reactivity.layer))
+
+/**
+ * The migrations in `modules`, keyed by file name without its extension (`0003_add_tags`): pass it Vite's
+ * `import.meta.glob('./migrations/*.ts', { eager: true, import: 'default' })`, where each file default-exports one.
+ */
+export const migrationsFrom = (modules: Readonly<Record<string, Migration>>): Record<string, Migration> =>
+  Object.fromEntries(
+    Object.entries(modules).map(([file, migration]) => [file.replace(/^.*\//, '').replace(/\.[^.]+$/, ''), migration]),
+  )
+
+/**
+ * Drops every table of the database (SQLite or Postgres), the migrations table included, so the next build of the Layer
+ * migrates from nothing: `sleekstack db:fresh`.
+ */
+export const dropAllTables: Effect.Effect<void, SqlError, Db> = Effect.gen(function* () {
+  const sql = yield* Db
+  yield* sql.onDialectOrElse({
+    pg: () =>
+      Effect.flatMap(
+        sql<{ name: string }>`SELECT tablename AS name FROM pg_tables WHERE schemaname = current_schema()`,
+        (tables) =>
+          Effect.forEach(tables, ({ name }) => sql`DROP TABLE IF EXISTS ${sql(name)} CASCADE`, { discard: true }),
+      ),
+    orElse: () =>
+      Effect.gen(function* () {
+        const tables = yield* sql<{
+          name: string
+        }>`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`
+        yield* sql`PRAGMA foreign_keys = OFF`
+        for (const { name } of tables) yield* sql`DROP TABLE IF EXISTS ${sql(name)}`
+        yield* sql`PRAGMA foreign_keys = ON`
+      }),
+  })
+})

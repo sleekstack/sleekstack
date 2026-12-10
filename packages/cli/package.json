@@ -1,7 +1,7 @@
 {
   "name": "sleekstack",
   "version": "0.0.1",
-  "description": "SleekStack CLI: `sleekstack check` validates components, Controllers, Layer Files and RPC Files",
+  "description": "SleekStack CLI: `sleekstack check` validates the app; `make:*` writes files; `db:*`, `jobs:work`, `schedule:list` and `routes:list` run against it",
   "main": "bin/cli.js",
   "bin": {
     "sleekstack": "bin/cli.js"

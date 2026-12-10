@@ -8,7 +8,7 @@ import type {
   TaggedErrorSchema,
   TypeSchema,
 } from '@sleekstack/analyze'
-import { type Environment, normalizePath, type Plugin } from 'vite'
+import { type Environment, loadEnv, normalizePath, type Plugin } from 'vite'
 import { matchOrder, type RoutesOptions, scan, sortKey } from './routes.js'
 
 /**
@@ -530,6 +530,9 @@ const controllersDeclaration = (
  * A server-only file (`SERVER_ONLY` of `@sleekstack/analyze`) loaded in a client environment fails the build or the dev
  * load, naming the import chain, unless the chain starts at a test. In dev, a change that changes the generated code, or
  * an edit to a Controller, RPC File, `_defaults.ts` or Layer File, invalidates the modules and reloads the page.
+ *
+ * The `.env` files of the mode (`.env`, `.env.local`, `.env.<mode>`, `.env.<mode>.local`) fill `process.env` for the
+ * server code, all variables and not only `VITE_` ones, never over one the environment already sets.
  */
 export const serverServices = (options: ServerServicesOptions = {}): Plugin => {
   let project = ''
@@ -638,6 +641,10 @@ ${g.declaration}${controllersDeclaration(d.controllers, d.classes, dir)}`
     sharedDuringBuild: true,
     configResolved(config) {
       root = config.root
+      // Server code reads its settings from `process.env` (Effect's `Config`): fill it from the `.env` files of this mode,
+      // never over a variable the environment already sets.
+      if (config.envDir !== false)
+        for (const [name, value] of Object.entries(loadEnv(config.mode, config.envDir, ''))) process.env[name] ??= value
       project = path.join(root, 'tsconfig.json')
       serverDir = normalizePath(path.resolve(root, options.serverDir ?? 'server'))
       appDir = normalizePath(path.resolve(root, options.appDir ?? 'app'))

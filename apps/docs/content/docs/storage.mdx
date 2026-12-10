@@ -1,0 +1,36 @@
+---
+title: Storage and uploads
+description: Files on disk, multipart uploads with size and type checks, signed URLs and served files, with @sleekstack/storage.
+---
+
+`@sleekstack/storage` keeps the app's files. A `Storage` service stores, reads and deletes a file by key (`avatars/1-3f2a.png`) and answers a request for one. `diskStorage({ root, publicPath })` keeps them on the local disk under `root`; a key with an empty, `.` or `..` segment fails with `InvalidKey`, so it never reaches outside `root`.
+
+The app keeps its uploads at `CONDUIT_UPLOADS`:
+
+<include>../../../realworld/modules/shared/services/storage.layer.ts</include>
+
+## Uploads
+
+`readUpload(request, { field, maxSize, types })` reads the file in a `multipart/form-data` body. It reads the body once, and never more than `maxSize` plus room for the form's framing. It reads the file's type from its first bytes, not from the name or the type the client sent, so a script named `me.png` is refused. A refusal is an `UploadError` with a `reason`: `not-multipart`, `missing`, `too-large` or `wrong-type`. The Controller that calls it declares no `body`, so `start` leaves the body to it.
+
+The app stores a profile picture under a fresh key for the signed-in viewer:
+
+<include>../../../realworld/modules/identity/services/avatar.ts</include>
+
+Its Controller sits outside `/api/`, so it runs as the session cookie's viewer and refuses [cross-site writes](/docs/security), and maps each failure to a status:
+
+<include>../../../realworld/app/uploads/route.ts</include>
+
+The settings page posts its file input's form to it, and puts the answer's URL into the form, saved with the rest:
+
+<include>../../../realworld/modules/shared/upload.ts</include>
+
+## Serving files
+
+`storage.serve(request, key)` answers a `GET`: the file with its content type, else 404. A served file is sandboxed by its own Content Security Policy, so an HTML or SVG file never runs a script on the app's origin, and it is cached for good, since a key is never reused. The app serves its files from a catch-all Controller at `publicPath`:
+
+<include>../../../realworld/app/uploads/[...key]/route.ts</include>
+
+## Signed URLs
+
+With `private: true` and a `secret`, `serve` answers 404 unless the request carries a signature from `storage.signedUrl(key, ttl)`, and only until `ttl` passes. A private file is never cached.

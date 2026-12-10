@@ -17,8 +17,16 @@ These docs follow one app: `apps/realworld`, an implementation of the [RealWorld
 | `@sleekstack/model`    | Records in an Identity Map, and Drafts for forms                                                   |
 | `@sleekstack/query`    | TanStack Query with Effect query functions                                                         |
 | `@sleekstack/start`    | The server entry: RPC Files, Layer Files and Controllers                                           |
-| `@sleekstack/auth`     | Password hashes, signed tokens and the session cookie                                              |
-| `@sleekstack/db`       | The SQL database on `@effect/sql`: `Db`, SQLite over `node:sqlite`, migrations                     |
+| `@sleekstack/auth`     | Password hashes, signed tokens, the session cookie, policies, one-time links                                           |
+| `@sleekstack/db`       | The SQL database on `@effect/sql`: `Db`, SQLite over `node:sqlite` or Postgres, migrations, factories, seeders |
+| `@sleekstack/observability` | Health checks and OpenTelemetry tracing; request logs are in `start` |
+| `@sleekstack/cache` | `Cache` in memory or the database, TTL and tags; rate limits |
+| `@sleekstack/events` | Events as Schema classes, an in-process bus, listeners as Layer Files |
+| `@sleekstack/jobs` | A durable job queue in the database, a worker, retries, delays, unique jobs |
+| `@sleekstack/mail` | `Mailer` with JSX bodies; SMTP, log (with previews) and memory transports |
+| `@sleekstack/notifications` | Notifications to an inbox in the database and by mail, read and unread |
+| `@sleekstack/storage` | Files on disk, multipart uploads with size and type checks, signed URLs and served files |
+| `@sleekstack/realtime` | Channels, Server-Sent Events streams that follow them, and atoms that follow a stream in the browser |
 | `@sleekstack/runtime`  | The Effect runtime `start` runs every request on                                                   |
 | `@sleekstack/ui-vite`  | The Vite plugin: file routes and the server modules                                                |
 | `@sleekstack/testing`  | `flush`, to wait for rendering to settle in tests                                                  |

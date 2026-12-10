@@ -88,7 +88,7 @@ const run = <R>(fn: Fn<R>, input: unknown) =>
  * issues), all before the method runs.
  */
 export const endpoint =
-  <R>(functions: ReadonlyMap<string, Fn<R>>) =>
+  <R>(functions: ReadonlyMap<string, Fn<R>>, bodyLimit = BODY_LIMIT) =>
   (request: Request): Effect.Effect<Response | undefined, unknown, R> =>
     Effect.gen(function* () {
       const pathname = new URL(request.url).pathname
@@ -98,7 +98,7 @@ export const endpoint =
       const id = pathname.slice(prefix.length)
       const fn = functions.get(id)
       if (!fn) return empty(404)
-      const text = yield* Effect.promise(() => readBody(request, BODY_LIMIT))
+      const text = yield* Effect.promise(() => readBody(request, bodyLimit))
       if (text === undefined) return empty(413)
       let body: unknown
       try {

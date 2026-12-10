@@ -32,7 +32,11 @@ export const devMiddleware =
       response.headers.forEach((value: string, name: string) => name !== 'set-cookie' && res.setHeader(name, value))
       const cookies = response.headers.getSetCookie()
       if (cookies.length) res.setHeader('set-cookie', cookies)
-      res.end(Buffer.from(await response.arrayBuffer()))
+      if (!response.body) return void res.end()
+      // Chunks go out as the app writes them (a Server-Sent Events stream stays open); a client that leaves cancels it.
+      const chunks = Readable.fromWeb(response.body as never)
+      res.on('close', () => chunks.destroy())
+      chunks.pipe(res)
     }
     Promise.resolve()
       .then(() => accepts(url.pathname))

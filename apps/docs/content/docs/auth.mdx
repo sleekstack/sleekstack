@@ -9,12 +9,14 @@ description: Passwords, signed tokens and the session cookie, with @sleekstack/a
 | ------------------------------- | ------------------------------------------------------------------------------------------------ |
 | `hashPassword`, `verifyPassword` | A salted scrypt hash, and a constant-time check against it                                      |
 | `signToken`, `verifyToken`      | A JWT (HS256) naming a user id, valid for a `ttl` (30 days); a bad or expired one is `InvalidToken` |
-| `AuthSecret`, `authSecretFromEnv` | The signing secret, read from an environment variable; a production boot without it fails     |
+| `AuthSecret`, `authSecret`      | The signing secret, read from a [Config](/docs/config); a production boot without it fails       |
 | `session(name)`                 | The session cookie: `token`, `start(token)` (`HttpOnly`, `SameSite=Lax`, `Secure` over https) and `end` |
+| `policy`, `authorize`, `Forbidden` | Who may take which action on a resource; `authorize` fails with `Forbidden` |
+| `signOneTime`, `verifyOneTime` | A link token for one purpose, expiring, spent once the subject's state changes |
 
 ## The secret
 
-`authSecretFromEnv(name)` provides `AuthSecret` from the variable `name` (default `AUTH_SECRET`). Outside production a missing variable falls back to a development secret. The app exports it from a Layer File:
+`authSecret(config)` provides `AuthSecret` from a `Config` of a `Redacted` string (default `Config.redacted('AUTH_SECRET')`). Outside production a missing value falls back to a development secret. The app exports it from a Layer File, with the setting from its [config module](/docs/config):
 
 <include>../../../realworld/modules/identity/services/auth-secret.layer.ts</include>
 
@@ -31,3 +33,25 @@ The app's identity service hashes the password on register and checks it on logi
 <include>../../../realworld/modules/identity/services/session.ts</include>
 
 <include>../../../realworld/server/identity-api.rpc.ts</include>
+
+## Policies
+
+Who may change what is written once, as a policy per kind of resource: `policy<Viewer, Resource>()(rules)` takes one rule per action, and `policy.can(viewer, action, resource)` answers it. `authorize(policy, viewer, action, resource)` fails with `Forbidden` (naming the action) when the rule says no. The app keeps a policy beside each service:
+
+<include>../../../realworld/modules/articles/services/policy.ts</include>
+
+and maps `Forbidden` to its own answer where the service checks it, so the REST API and the RPC Files refuse alike:
+
+<include>../../../realworld/modules/comments/services/comments.ts</include>
+
+## One-time links
+
+A password reset or an email confirmation is a link in a mail that works once. `signOneTime(subject, { purpose, state, ttl })` signs one: the token names the subject, is valid for `ttl` (an hour by default) and for one `purpose`, and is bound to `state`, a string the app derives from the subject now. `verifyOneTime(token, { purpose, state })` reads the state again and refuses the token once it changed, so taking the action spends the link, with no table of used tokens. A failure is `InvalidToken`.
+
+The app binds a reset link to the password hash, which the reset replaces, and a confirm link to the email and when it was confirmed. Both are mailed by [jobs](/docs/jobs), and the reset request answers the same whether the email has an account or not:
+
+<include>../../../realworld/modules/identity/services/recovery.tsx</include>
+
+The pages take the token from the path. Confirming is a button, not a page load, so a mail scanner that opens the link does not spend it:
+
+<include>../../../realworld/app/_recovery.tsx</include>

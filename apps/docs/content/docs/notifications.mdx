@@ -1,0 +1,30 @@
+---
+title: Notifications
+description: One notification to the user's inbox and by mail, read and unread, with @sleekstack/notifications.
+---
+
+A notification tells one user that something happened to them. `notify(recipient, notice, { mail })` puts it in their inbox, a table in the app's database, and sends the mail as well when one is given; a mail that fails is logged and the inbox keeps the notification. Whenever a recipient's unread count changes, the new count is published on their [realtime](/docs/realtime) channel, `notificationsChannel(recipient)`, so an open page updates its bell.
+
+## The inbox
+
+`notificationsLayer` is the service, over the app's database, its [Mailer](/docs/mail) and its [Realtime](/docs/realtime):
+
+<include>../../../realworld/modules/shared/services/notifications.layer.ts</include>
+
+`inbox(recipient)` lists the newest first, each `read` or not; `unread(recipient)` counts the unread ones; `markAllRead(recipient)` marks them read. The app serves them to the browser from an RPC File, for the viewer's own inbox:
+
+<include>../../../realworld/server/notifications-api.rpc.ts</include>
+
+## Sending one
+
+A notification usually follows an [event](/docs/events). The app queues a [job](/docs/jobs) from the listener, so a slow mail never slows the request, and the job notifies:
+
+<include>../../../realworld/modules/comments/services/notify-comment.tsx</include>
+
+<include>../../../realworld/modules/comments/services/notify-comment.layer.ts</include>
+
+## The bell
+
+The header shows the unread count from a loader of the root layout, and the inbox page lists the notifications with a button that marks them read:
+
+<include>../../../realworld/app/(guarded)/notifications/page.tsx</include>

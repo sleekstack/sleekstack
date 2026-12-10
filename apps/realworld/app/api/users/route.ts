@@ -1,3 +1,5 @@
+import type { Events } from '@sleekstack/events'
+import type { Cache, TooManyRequests } from '@sleekstack/cache'
 import type { AuthSecret } from '@sleekstack/auth'
 import { ResponseStatus } from '@sleekstack/start'
 import { Effect, type Schema } from 'effect'
@@ -11,8 +13,8 @@ export const POST = (input: {
   readonly body: { readonly user: Schema.Schema.Type<typeof NewUser> }
 }): Effect.Effect<
   { readonly user: Schema.Schema.Type<typeof User> },
-  ValidationError,
-  Db | AuthSecret | ResponseStatus
+  ValidationError | TooManyRequests,
+  Db | AuthSecret | Cache | Events | ResponseStatus
 > =>
   register(input.body.user).pipe(
     Effect.map((user) => ({ user })),

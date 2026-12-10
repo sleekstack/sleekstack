@@ -22,10 +22,10 @@ description: The Vite plugins and the modules they generate.
 | `virtual:sleek/server-registry` | The RPC Files for `start`, with the Layer Files composed under them            |
 | `virtual:sleek/server-app`      | The Controllers, and `isControllerPath` for the dev server                     |
 
-It writes their types to `server.gen.d.ts` at the root (the `serverDeclaration` option). It fails the build when a browser file imports a server file, including anything in a module's `services/` folder (the `modulesDir` option, default `modules`), and when `server/` holds a file that is not an RPC File. See [Folder structure](/docs/folder-structure).
+It loads the `.env` files of the mode into `process.env` for the server code (see [Config](/docs/config)). It writes their types to `server.gen.d.ts` at the root (the `serverDeclaration` option). It fails the build when a browser file imports a server file, including anything in a module's `services/` folder (the `modulesDir` option, default `modules`), and when `server/` holds a file that is not an RPC File. See [Folder structure](/docs/folder-structure).
 
 ## The dev server
 
-The app mounts `server.ts` on Vite's dev server through `dev.ts`. Pages and RPC calls are served by the app, loaded with `ssrLoadModule`, so an edit to the server applies on the next request:
+The app mounts `server.ts` on Vite's dev server through `dev.ts`. Pages and RPC calls are served by the app, loaded with `ssrLoadModule`, so an edit to the server applies on the next request. A page is sent inside Vite's `index.html`; any other answer is forwarded chunk by chunk as the app writes it, so a [Server-Sent Events](/docs/realtime) stream stays open:
 
 <include>../../../realworld/dev.ts</include>

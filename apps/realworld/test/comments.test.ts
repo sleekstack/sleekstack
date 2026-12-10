@@ -1,32 +1,16 @@
 import { AuthSecret } from '@sleekstack/auth'
-import { Effect, Layer, Redacted, TestClock, TestContext } from 'effect'
+import { Effect, TestClock } from 'effect'
 import { describe, expect, it } from 'vitest'
-import { Articles } from '../modules/articles/services/articles'
+import { actingAs, run } from './support'
 import { articles } from './articles-effects'
 import { addComment, deleteComment, listComments } from '../modules/comments/services/comments'
-import { type Db, DbLive } from '../modules/shared/services/db'
-import { follow, register, ViewerLive } from '../modules/identity/services/identity'
+import { type Db } from '../modules/shared/services/db'
+import { follow, register } from '../modules/identity/services/identity'
 
-// One in-memory database per test, a fixed secret and the test clock.
-const run = <A, E>(body: Effect.Effect<A, E, Db | AuthSecret | Articles>) =>
-  Effect.runPromise(
-    Effect.provide(
-      body,
-      Layer.mergeAll(Articles.Default, Layer.succeed(AuthSecret, Redacted.make('s')), TestContext.TestContext).pipe(
-        Layer.provideMerge(DbLive(':memory:')),
-      ),
-    ),
-  )
-
-/** `effect` as the viewer presenting `token` (anonymous when undefined). */
-const as =
-  (token: string | undefined) =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.provide(effect, ViewerLive(token))
-const anon = as(undefined)
+const anon = actingAs(undefined)
 
 const user = (name: string) =>
-  Effect.map(register({ username: name, email: `${name}@x.io`, password: 'secret' }), (u) => as(u.token))
+  Effect.map(register({ username: name, email: `${name}@x.io`, password: 'secret' }), (u) => actingAs(u.token))
 
 /** Alice's article `t` and a first comment on it by Bob. */
 const seeded = Effect.gen(function* () {

@@ -1,0 +1,42 @@
+---
+title: Mail
+description: Mail with JSX bodies rendered on the server, sent over SMTP, logged with previews in dev, or kept in memory for tests, with @sleekstack/mail.
+---
+
+`@sleekstack/mail` sends mail whose body is JSX, rendered on the server by `@sleekstack/ui`, with a plain-text copy made from it. One `Mailer` service sends it, over one of three transports:
+
+| Mailer                         | What it does with a message                                                                     |
+| ------------------------------ | ----------------------------------------------------------------------------------------------- |
+| `smtpMailer({ url, from })`    | Sends it over SMTP; `url` is a `Redacted` `smtp://user:password@host:587`                       |
+| `logMailer({ from, previews })` | Logs it, and with `previews` writes it to that folder as an HTML file to open in a browser      |
+| `memoryMailer({ from })`       | Keeps it, read back from `SentMail`: for tests                                                  |
+
+## The mailer
+
+The app picks the transport from its [config](/docs/config): SMTP when `CONDUIT_SMTP_URL` is set, else the log, with each mail previewed in `./data/mail`:
+
+<include>../../../realworld/modules/shared/services/mailer.layer.ts</include>
+
+## Writing a mail
+
+`send({ to, subject, body })` renders the body and sends it; a body is any JSX that renders without the browser (no atoms or events). A transport that fails fails with `MailError`. The app's welcome mail is a [job](/docs/jobs), so a slow or failing mail server never fails a registration:
+
+<include>../../../realworld/modules/identity/services/welcome.tsx</include>
+
+A [listener](/docs/events) queues it on each registration, and the job's handler sends it:
+
+<include>../../../realworld/modules/identity/services/welcome.layer.ts</include>
+
+## A scheduled mail
+
+The weekly digest is a [schedule](/docs/jobs#schedules) that queues one job per reader, so one failing mail retries alone:
+
+<include>../../../realworld/modules/articles/services/digest.tsx</include>
+
+<include>../../../realworld/modules/articles/services/digest.layer.ts</include>
+
+## Testing
+
+Tests provide `memoryMailer` and read `SentMail` after `runPending`:
+
+<include>../../../realworld/test/mail.test.ts</include>

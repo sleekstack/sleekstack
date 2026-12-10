@@ -8,7 +8,7 @@ pnpm --filter realworld test
 pnpm --filter realworld check   # sleekstack check: no diagnostics
 ```
 
-The database is `./data/conduit.db` by default; set `CONDUIT_DB` to use another file (`:memory:` in tests). Tokens are signed with `CONDUIT_SECRET`, which a production boot requires.
+Settings are read with Effect `Config` in `modules/shared/services/config.ts`; dev loads them from `.env` (copy `.env.example`). The database is `./data/conduit.db` by default; set `CONDUIT_DB` to use another file (`:memory:` in tests). Tokens are signed with `CONDUIT_SECRET`, which a production boot requires.
 
 ## Pages
 

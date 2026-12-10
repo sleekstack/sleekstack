@@ -8,18 +8,23 @@ export class AuthSecret extends Context.Tag('@sleekstack/auth/AuthSecret')<AuthS
 const DEV_SECRET = 'sleekstack-dev-secret'
 
 /**
- * `AuthSecret` from the environment variable `name` (default `AUTH_SECRET`). Outside production a missing variable
- * falls back to a development secret; a production boot without it fails.
+ * `AuthSecret` from `config` (default the environment variable `AUTH_SECRET`). Outside production a missing value
+ * falls back to a development secret; a production boot without it fails, naming the variable.
  */
-export const authSecretFromEnv = (name = 'AUTH_SECRET'): Layer.Layer<AuthSecret> =>
+export const authSecret = (
+  config: Config.Config<Redacted.Redacted<string>> = Config.redacted('AUTH_SECRET'),
+): Layer.Layer<AuthSecret> =>
   Layer.effect(
     AuthSecret,
-    Effect.gen(function* () {
-      const value = yield* Effect.orDie(Config.option(Config.redacted(name)))
-      if (Option.isSome(value)) return value.value
-      if (process.env.NODE_ENV === 'production') return yield* Effect.dieMessage(`${name} must be set in production`)
-      return Redacted.make(DEV_SECRET)
-    }),
+    // Suspended so `NODE_ENV` is read when the Layer is built, not when it is declared.
+    Effect.suspend(() =>
+      process.env.NODE_ENV === 'production'
+        ? Effect.orDie(config)
+        : Effect.map(
+            Effect.orDie(Config.option(config)),
+            Option.getOrElse(() => Redacted.make(DEV_SECRET)),
+          ),
+    ),
   )
 
 /** A token that is malformed, signed with another secret, or expired. */

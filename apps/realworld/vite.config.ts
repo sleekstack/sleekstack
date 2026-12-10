@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { serverServices, sleekstack } from '@sleekstack/ui-vite'
 import { defineConfig } from 'vitest/config'
@@ -33,5 +34,7 @@ export default defineConfig({
     // The page tests drive real SSR, hydration, scrypt and SQLite end to end (~0.5 s for the auth flow here); a CI
     // runner shared with the other turbo test tasks runs them ~10x slower, past the 5 s default.
     testTimeout: 30_000,
+    // Request logs off: a test run makes thousands of requests. Uploads go to a scratch folder.
+    env: { LOG_LEVEL: 'warn', CONDUIT_UPLOADS: join(tmpdir(), 'conduit-test-uploads') },
   },
 })

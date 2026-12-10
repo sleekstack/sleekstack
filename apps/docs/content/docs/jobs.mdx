@@ -1,0 +1,46 @@
+---
+title: Jobs
+description: A durable job queue in the app's database, with a worker, retries with backoff, delays and unique jobs, in @sleekstack/jobs.
+---
+
+A job is work that runs after the request that asked for it: it may be slow, may fail and be retried, and survives a restart. `@sleekstack/jobs` keeps the queue in the app's database, so it needs nothing else to run.
+
+## The queue
+
+`jobsLayer()` is the queue, with a worker in the same process. The app exports it from a Layer File:
+
+<include>../../../realworld/modules/shared/services/jobs.layer.ts</include>
+
+The worker starts with the app's runtime and takes one due job at a time, so two workers (two server processes) never run the same job. `jobsLayer({ worker: false })` queues without running, for a process that only dispatches; without the option, `SLEEK_JOBS_WORKER=false` turns the worker off, so web processes can leave the jobs to a separate `sleekstack jobs:work` process; `pollInterval` (1 second) and `timeout` (5 minutes, after which a job whose worker died runs again) tune it.
+
+## Declaring a job
+
+A job is a `Schema.TaggedClass`: its fields are its input, stored as JSON and decoded back when it runs. The app has one, which prunes the tags no article uses:
+
+<include>../../../realworld/modules/articles/services/prune-tags.ts</include>
+
+`handle(Job, handler, { attempts, backoff })` is a Layer, so a handler is a Layer File, built with the app's services:
+
+<include>../../../realworld/modules/articles/services/prune-tags.layer.ts</include>
+
+A handler that fails runs again after `backoff` (10 seconds), doubled after each failure, `attempts` (3) times in all. After its last attempt the job moves to the `sleek_failed_jobs` table with its error.
+
+## Dispatching
+
+`dispatch(job, { delay, unique })` queues a job; a Service takes `Jobs` among its dependencies and calls `this.jobs.dispatch`. `delay` holds it back; `unique` queues it only when the same job is not waiting already, so many writes share one run. The app queues a prune whenever an article is deleted or retagged:
+
+<include>../../../realworld/modules/articles/services/articles.ts</include>
+
+`runPending` runs every due job at once and answers how many ran: tests call it instead of waiting for the worker.
+
+## Schedules
+
+`schedule(expression, job, { tz })` queues a job at every tick of a cron expression, read in UTC unless `tz` names a zone. It is a Layer File too. Every worker runs the schedule, and the first to claim a tick (in the `sleek_schedule_ticks` table) queues it, so two server processes queue the job once. `sleekstack schedule:list` prints each schedule and its next run. The app prunes the tags every night as well:
+
+<include>../../../realworld/modules/articles/services/prune-tags-nightly.layer.ts</include>
+
+A malformed expression fails the Layer, so the app does not boot with a schedule that never runs.
+
+## Queued listeners
+
+A [listener](/docs/events) that is slow or must not be lost dispatches a job, and the job does the work: `listen(UserRegistered, (e) => dispatch(new SendWelcome({ userId: e.userId })))`.

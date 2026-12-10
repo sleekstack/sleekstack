@@ -8,6 +8,7 @@ import { type Account, AccountRecord, enterAccount, pushAccount, type UpdateUser
 import { Field } from '../../../modules/shared/field'
 import { ErrorList, errorsOf, toHome } from '../../../modules/shared/form'
 import { signedIn } from '../../../modules/shared/loaders'
+import { upload } from '../../../modules/shared/upload'
 
 const SettingsForm = Schema.Struct({
   image: Schema.String,
@@ -40,6 +41,12 @@ const Settings = function* ({ user }: { user: Account }) {
   const api = yield* IdentityApi
   const draft = yield* useDraft(SettingsDraft, AccountRecord.atom(user.username))
   const setBio = yield* useSetAtom(draft.field('bio'))
+  const setImage = yield* useSetAtom(draft.field('image'))
+  // The picture is stored at once; its URL goes into the form, saved with the rest by "Update Settings".
+  const [uploaded, uploadImage] = yield* useAction((event) =>
+    Effect.flatMap(upload('/uploads', event.formData), (url) => Effect.sync(() => setImage(url))),
+  )
+  const uploading = (yield* useFormStatus(uploaded)).pending
   // The answer is pushed; a new username is a new id, so the old one is evicted.
   const [saved, save] = yield* useAction(() =>
     Effect.flatMap(draft.toDto(), (dto) =>
@@ -54,7 +61,11 @@ const Settings = function* ({ user }: { user: Account }) {
   const saving = (yield* useFormStatus(saved)).pending
   const [loggedOut, logout] = yield* useAction(() => api.logout())
   const loggingOut = (yield* useFormStatus(loggedOut)).pending
-  const errors = [...errorsOf(yield* useAtomValue(saved)), ...errorsOf(yield* useAtomValue(loggedOut))]
+  const errors = [
+    ...errorsOf(yield* useAtomValue(uploaded)),
+    ...errorsOf(yield* useAtomValue(saved)),
+    ...errorsOf(yield* useAtomValue(loggedOut)),
+  ]
   return (
     <div class="settings-page">
       <div class="container page">
@@ -62,6 +73,19 @@ const Settings = function* ({ user }: { user: Account }) {
           <div class="col-md-6 offset-md-3 col-xs-12">
             <h1 class="text-xs-center">Your Settings</h1>
             <ErrorList errors={errors} />
+            <form action={uploadImage}>
+              <fieldset class="form-group" disabled={uploading}>
+                <input
+                  class="form-control"
+                  type="file"
+                  name="image"
+                  accept="image/png,image/jpeg,image/gif,image/webp"
+                />
+                <button class="btn btn-sm btn-outline-secondary" type="submit">
+                  Upload picture
+                </button>
+              </fieldset>
+            </form>
             <form action={toHome(saved, save)}>
               <fieldset disabled={saving}>
                 <Field value={draft.field('image')} placeholder="URL of profile picture" />

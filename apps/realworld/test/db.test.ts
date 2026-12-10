@@ -29,6 +29,7 @@ it('creates the data directory, and keeps its rows on a second boot, which runs 
   expect(await withDb(file, (sql) => count(sql, 'articles'))).toBe(1)
   expect(await withDb(file, (sql) => sql`SELECT migration_id, name FROM effect_sql_migrations`)).toEqual([
     { migration_id: 1, name: 'init' },
+    { migration_id: 2, name: 'email_verified' },
   ])
 })
 

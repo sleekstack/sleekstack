@@ -1,4 +1,6 @@
-import { Readable } from 'node:stream'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { Readable, Writable } from 'node:stream'
 import { describe, expect, it, vi } from 'vitest'
 
 // One in-memory database for this file, set before `server.ts` reads it.
@@ -174,11 +176,12 @@ describe('dev middleware', () => {
   const respond = (method: string, url: string, accept: string) =>
     new Promise<{ status?: number; body?: string; next: boolean }>((resolve, reject) => {
       const req = Object.assign(Readable.from([]), { method, url, headers: { host, origin: `http://${host}`, accept } })
-      const res = {
-        statusCode: 200,
-        setHeader: () => res,
-        end: (chunk: Buffer) => resolve({ status: res.statusCode, body: chunk.toString(), next: false }),
-      }
+      const chunks: Buffer[] = []
+      const res: Writable & { statusCode: number; setHeader: () => unknown } = Object.assign(
+        new Writable({ write: (chunk, _, done) => done(void chunks.push(Buffer.from(chunk))) }),
+        { statusCode: 200, setHeader: () => res },
+      )
+      res.on('finish', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString(), next: false }))
       devMiddleware(async () => app, documentOf, isControllerPath)(req as never, res as never, (error) =>
         error ? reject(error) : resolve({ next: true }),
       )
@@ -193,5 +196,145 @@ describe('dev middleware', () => {
   it('serves /api/ through start and passes modules and assets to Vite', async () => {
     expect(await respond('GET', '/api/tags', 'application/json')).toMatchObject({ next: false, status: 200 })
     expect(await respond('GET', '/main.tsx', '*/*')).toEqual({ next: true })
+  })
+})
+
+describe('health', () => {
+  it('/healthz answers 200 while the database answers', async () => {
+    const response = await app.fetch(new Request(`${ORIGIN}/healthz`))
+    expect([response.status, await response.json()]).toEqual([200, { status: 'ok', checks: { database: 'ok' } }])
+  })
+})
+
+describe('security', () => {
+  it('the REST API answers a preflight from any origin; a page carries the security headers', async () => {
+    const preflight = await app.fetch(
+      new Request(`${ORIGIN}/api/articles`, {
+        method: 'OPTIONS',
+        headers: { origin: 'https://client.test', 'access-control-request-method': 'POST' },
+      }),
+    )
+    expect([preflight.status, preflight.headers.get('access-control-allow-origin')]).toEqual([204, '*'])
+    const page = await app.fetch(new Request(`${ORIGIN}/`, { headers: { accept: 'text/html' } }))
+    expect(page.headers.get('x-frame-options')).toBe('DENY')
+  })
+
+  it('a cross-site RPC call is refused', async () => {
+    const response = await app.fetch(
+      new Request(`${ORIGIN}/_sleek/fn/IdentityApi.logout`, {
+        method: 'POST',
+        headers: { origin: 'https://evil.test', 'sec-fetch-site': 'cross-site' },
+      }),
+    )
+    expect(response.status).toBe(403)
+  })
+})
+
+describe('account recovery pages', () => {
+  it.each([
+    ['/forgot-password', 'Send the link'],
+    ['/reset-password/some.token', 'Set the password'],
+    ['/verify-email/some.token', 'Confirm my email'],
+  ])('%s renders its form', async (path, button) => {
+    const page = await app.fetch(new Request(`${ORIGIN}${path}`, { headers: { accept: 'text/html' } }))
+    expect([page.status, await page.text()]).toEqual([200, expect.stringContaining(button)])
+  })
+})
+
+describe('uploads', () => {
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7, 7, 7])
+  const post = (file: Blob, cookie?: string) => {
+    const body = new FormData()
+    body.set('image', file, 'me.png')
+    return app.fetch(
+      new Request(`${ORIGIN}/uploads`, {
+        method: 'POST',
+        headers: { origin: ORIGIN, ...(cookie && { cookie }) },
+        body,
+      }),
+    )
+  }
+
+  it('a signed-in viewer uploads a profile picture, served sandboxed from /uploads/', async () => {
+    const cookie = pair((await call('IdentityApi.register', user('pic'))).setCookie)
+    const uploaded = await post(new Blob([PNG]), cookie)
+    const { url } = (await uploaded.json()) as { url: string }
+    expect(url).toMatch(/^\/uploads\/avatars\/\d+-[\w-]+\.png$/)
+    const served = await app.fetch(new Request(`${ORIGIN}${url}`))
+    expect([served.status, served.headers.get('content-type')]).toEqual([200, 'image/png'])
+    expect(served.headers.get('content-security-policy')).toContain('sandbox')
+    expect(new Uint8Array(await served.arrayBuffer())).toEqual(PNG)
+    expect((await app.fetch(new Request(`${ORIGIN}/uploads/avatars/nope.png`))).status).toBe(404)
+  })
+
+  it('refuses a signed-out, non-image, oversized or cross-site upload', async () => {
+    const cookie = pair((await call('IdentityApi.register', user('pic2'))).setCookie)
+    expect((await post(new Blob([PNG]))).status).toBe(401)
+    const script = await post(new Blob(['<svg onload=alert(1)>'], { type: 'image/png' }), cookie)
+    expect([script.status, await script.json()]).toEqual([
+      422,
+      { errors: { image: ['must be a PNG, JPEG, GIF or WebP image'] } },
+    ])
+    const large = await post(new Blob([PNG, new Uint8Array(1024 * 1024)]), cookie)
+    expect([large.status, await large.json()]).toEqual([422, { errors: { image: ['must be at most 1 MB'] } }])
+    const body = new FormData()
+    body.set('image', new Blob([PNG]), 'me.png')
+    const crossSite = await app.fetch(
+      new Request(`${ORIGIN}/uploads`, { method: 'POST', headers: { origin: 'https://evil.test', cookie }, body }),
+    )
+    expect(crossSite.status).toBe(403)
+  })
+})
+
+describe('live bell', () => {
+  it('the browser receives a new unread count over HTTP while the stream is still open', async () => {
+    const middleware = devMiddleware(
+      async () => app,
+      async () => '',
+      isControllerPath,
+    )
+    const http = createServer((req, res) => middleware(req, res, () => res.writeHead(404).end()))
+    await new Promise<void>((resolve) => http.listen(0, resolve))
+    try {
+      const url = `http://localhost:${(http.address() as AddressInfo).port}/live/notifications`
+      const ann = pair((await call('IdentityApi.register', user('live1'))).setCookie)
+      const bob = pair((await call('IdentityApi.register', user('live2'))).setCookie)
+      expect((await fetch(url)).status).toBe(401)
+      const response = await fetch(url, { headers: { cookie: ann } })
+      expect(response.headers.get('content-type')).toBe('text/event-stream; charset=utf-8')
+      const reader = response.body!.getReader()
+      const next = async () => new TextDecoder().decode((await reader.read()).value)
+      expect(await next()).toBe(': open\n\n')
+      // The follow notifies through a queued job: the worker runs it within its poll interval.
+      await call('IdentityApi.follow', { username: 'live1' }, bob)
+      expect(await next()).toBe('data: 1\n\n')
+      await call('NotificationsApi.markAllRead', undefined, ann)
+      expect(await next()).toBe('data: 0\n\n')
+      await reader.cancel()
+    } finally {
+      http.closeAllConnections()
+      http.close()
+    }
+  })
+})
+
+describe('OpenAPI', () => {
+  it('the REST API documents itself from its Controllers, as JSON and as a page', async () => {
+    const response = await app.fetch(new Request(`${ORIGIN}/api/openapi.json`))
+    const doc = (await response.json()) as {
+      openapi: string
+      paths: Record<string, Record<string, any>>
+      components: { schemas: object }
+    }
+    expect([response.status, doc.openapi]).toEqual([200, '3.1.0'])
+    expect(Object.keys(doc.paths)).toEqual(expect.arrayContaining(['/api/articles/{slug}', '/api/users/login']))
+    expect(Object.keys(doc.paths).some((p) => !p.startsWith('/api/'))).toBe(false)
+    expect(Object.keys(doc.paths['/api/articles/{slug}']!)).toEqual(['get', 'put', 'delete'])
+    const login = doc.paths['/api/users/login']!.post
+    expect(login.requestBody.content['application/json'].schema.required).toEqual(['user'])
+    expect(login.responses['200'].content['application/json'].schema).toMatchObject({ required: ['user'] })
+    const page = await app.fetch(new Request(`${ORIGIN}/api/docs`))
+    expect(page.headers.get('content-type')).toBe('text/html; charset=utf-8')
+    expect(await page.text()).toContain('<code>POST /api/users/login</code>')
   })
 })

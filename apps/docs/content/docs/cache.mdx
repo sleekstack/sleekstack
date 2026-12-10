@@ -1,0 +1,37 @@
+---
+title: Cache and rate limits
+description: A Cache in memory or the database, with TTL and tags, and rate limits on its store, with @sleekstack/cache.
+---
+
+`@sleekstack/cache` keeps values for a while and counts hits. One `Cache` service does both, over one of two stores:
+
+| Store           | Where it keeps entries                                                                       |
+| --------------- | -------------------------------------------------------------------------------------------- |
+| `memoryCache`   | This process's memory: fast, lost on restart, not shared between processes                   |
+| `databaseCache` | The app's database (`sleek_cache` and `sleek_cache_tags`, created when missing): shared by every process on it |
+
+The app exports its store from a Layer File:
+
+<include>../../../realworld/modules/shared/services/cache.layer.ts</include>
+
+## Caching a value
+
+`cache.cached({ key, ttl, schema, tags })` wraps an Effect: the entry at `key` while it lives, else the Effect's value, stored for `ttl`. The `schema` turns the value into JSON and back, so a `Date` stays a `Date`; an entry that no longer decodes is a miss. `invalidate(tag)` drops every entry with that tag, which is how a write keeps a read fresh.
+
+The app caches the tag list for an hour, and drops it whenever an article is published, retagged or deleted:
+
+<include>../../../realworld/modules/articles/services/articles.ts</include>
+
+A Service takes the `Cache` among its dependencies and calls `this.cache.cached`; elsewhere `cached(options)` and `invalidate(...tags)` read the `Cache` from the context.
+
+## Rate limits
+
+`rateLimit({ key, limit, window })` counts one hit on `key` in a fixed window that its first hit opens. Past `limit` it fails with `TooManyRequests`, whose `retryAfter` is the seconds until the window ends. `clientAddress` from `@sleekstack/start` is the client's address: the last `X-Forwarded-For` entry, the one the closest proxy adds (the dev server adds the socket's).
+
+The app limits login and register per address and per email, in the identity service that both the REST API and the RPC Files call:
+
+<include>../../../realworld/modules/identity/services/identity.ts</include>
+
+`TooManyRequests` is a `Schema.TaggedError`, so an RPC method declares it and the browser receives it. The REST API answers it as 429 with `Retry-After`, in its [Defaults](/docs/controllers#defaults):
+
+<include>../../../realworld/app/api/_defaults.ts</include>

@@ -14,6 +14,7 @@ import {
   profile,
   profileLoaders,
   signedIn,
+  settingsLoaders,
   viewer,
 } from '../../modules/shared/loaders'
 import { ArticleFeed } from '../_home'
@@ -74,7 +75,7 @@ const ProfileView = function* ({ favorites }: { favorites: boolean }) {
               {me?.username === user.username ? (
                 <Link
                   table={table}
-                  loaders={[viewer, signedIn]}
+                  loaders={settingsLoaders}
                   code={code('/(guarded)/settings')}
                   class="btn btn-sm btn-outline-secondary action-btn"
                   href="/settings"

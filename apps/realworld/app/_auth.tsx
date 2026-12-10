@@ -11,7 +11,7 @@ import { ErrorList, errorsOf, toHome } from '../modules/shared/form'
 import { authLoaders } from '../modules/shared/loaders'
 import { code } from './_links'
 
-const AuthPage = ({ title, other, children }: { title: string; other: Child; children?: Child }) => (
+export const AuthPage = ({ title, other, children }: { title: string; other: Child; children?: Child }) => (
   <div class="auth-page">
     <div class="container page">
       <div class="row">
@@ -93,6 +93,11 @@ export const LoginPage = () => (
     }
   >
     <LoginForm />
+    <p class="text-xs-center">
+      <Link table={table} loaders={authLoaders} code={code('/forgot-password')} href="/forgot-password">
+        Forgot your password?
+      </Link>
+    </p>
   </AuthPage>
 )
 

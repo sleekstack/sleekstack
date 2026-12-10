@@ -1,0 +1,46 @@
+---
+title: CLI
+description: The sleekstack command line checks the app, makes files, migrates and seeds, runs the job worker, and lists schedules and routes.
+---
+
+The `sleekstack` package is the command line. An app runs it with `pnpm sleekstack <command>` from its own folder. `sleekstack help` lists every command.
+
+## Check
+
+`sleekstack check` reads the app through the TypeScript checker, without running it, and reports what would fail at run time. Every code it prints is on the [Errors](/docs/errors) page.
+
+## Make
+
+A `make:` command writes a new file from a template, where the app keeps that kind of file. It never overwrites a file, and each template passes `check` and the type checker as it is.
+
+| Command                                 | Writes                                                                      |
+| --------------------------------------- | --------------------------------------------------------------------------- |
+| `make:page <path>`                      | `app/<path>/page.tsx`, a [page](/docs/routing)                              |
+| `make:route <path>`                     | `app/<path>/route.ts`, a [Controller](/docs/controllers)                    |
+| `make:rpc <name>`                       | `server/<name>.rpc.ts`, an [RPC File](/docs/server)                         |
+| `make:module <name>`                    | `modules/<name>/index.ts` and `domain/model.ts` ([folders](/docs/folder-structure)) |
+| `make:migration <name> [--dir <dir>]`   | The next numbered [migration](/docs/database) in `modules/shared/services/migrations` |
+| `make:job <module>/<Name>`              | A [job](/docs/jobs) class and its handler's Layer File                       |
+| `make:mail <module>/<Name>`             | A [mail](/docs/mail) body and the function that sends it                    |
+| `make:listener <module>/<name> <Event>` | A [listener](/docs/events)'s Layer File for the module's `Event`             |
+
+The app's migrations were made this way:
+
+<include>../../../realworld/modules/shared/services/migrations/0001_init.ts</include>
+
+## The app
+
+These commands load the app as its dev server does, through its own Vite config, so they build the same Layer Files the server runs. They run with the job worker off, except `jobs:work`.
+
+| Command                         | What it does                                                                              |
+| ------------------------------- | ----------------------------------------------------------------------------------------- |
+| `db:migrate`                    | Runs the migrations not yet run                                                           |
+| `db:seed`                       | Runs the [seeders](/docs/database#seeders) `server.ts` exports as `seeders`, each once    |
+| `db:fresh [--seed] [--force]`   | Drops every table and migrates, then seeds with `--seed`; refused under `NODE_ENV=production` without `--force` |
+| `jobs:work`                     | Runs the job worker and the schedules until Ctrl-C                                        |
+| `schedule:list`                 | Each schedule and its next run                                                            |
+| `routes:list`                   | The pages, then the Controllers with their methods, in match order                        |
+
+The app's test runs them against a database file of its own:
+
+<include>../../../realworld/test/cli.test.ts</include>

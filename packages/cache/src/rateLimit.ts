@@ -1,0 +1,32 @@
+import { Clock, Duration, Effect, Schema } from 'effect'
+import { Cache, type CacheStore } from './cache.js'
+
+/** Too many hits on a rate limit: `retryAfter` is the seconds until its window ends (HTTP 429, `Retry-After`). */
+export class TooManyRequests extends Schema.TaggedError<TooManyRequests>()('TooManyRequests', {
+  retryAfter: Schema.Number,
+}) {}
+
+/** The options of `rateLimit`. */
+export interface RateLimitOptions {
+  /** What is limited, such as `login:email:ann@x.io`. */
+  readonly key: string
+  /** The hits allowed in one window. */
+  readonly limit: number
+  /** The window, opened by its first hit. */
+  readonly window: Duration.DurationInput
+}
+
+/** Counts one hit on `key` in `store`; past `limit` in the window it fails with `TooManyRequests`. */
+export const limitIn =
+  (store: CacheStore) =>
+  ({ key, limit, window }: RateLimitOptions): Effect.Effect<void, TooManyRequests> =>
+    Effect.gen(function* () {
+      const { count, resetAt } = yield* store.hit(`rate:${key}`, Duration.decode(window))
+      if (count <= limit) return
+      const now = yield* Clock.currentTimeMillis
+      return yield* new TooManyRequests({ retryAfter: Math.max(1, Math.ceil((resetAt - now) / 1000)) })
+    })
+
+/** Counts one hit on `key` in the app's `Cache`; past `limit` in the window it fails with `TooManyRequests`. */
+export const rateLimit = (options: RateLimitOptions): Effect.Effect<void, TooManyRequests, Cache> =>
+  Effect.flatMap(Cache, (cache) => limitIn(cache)(options))

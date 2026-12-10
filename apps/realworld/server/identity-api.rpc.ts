@@ -1,4 +1,7 @@
+import type { Events } from '@sleekstack/events'
+import type { Jobs } from '@sleekstack/jobs'
 import type { AuthSecret } from '@sleekstack/auth'
+import type { Cache, TooManyRequests } from '@sleekstack/cache'
 import { Cookies, type Request, type RpcWrap } from '@sleekstack/start'
 import { Effect, type Schema } from 'effect'
 import type { Forbidden, NotFound, Unauthorized, ValidationError } from '../errors'
@@ -13,6 +16,11 @@ import {
   unfollow as unfollowUser,
   updateUser,
 } from '../modules/identity/services/identity'
+import {
+  requestPasswordReset as requestReset,
+  resetPassword as resetUserPassword,
+  verifyEmail as verifyUserEmail,
+} from '../modules/identity/services/recovery'
 import { asViewer, conduitSession, signIn } from '../modules/identity/services/session'
 
 /**
@@ -24,16 +32,19 @@ export const wrap: RpcWrap = asViewer
 /** Registers a user and signs them in on this browser. */
 export const register = (
   input: Schema.Schema.Type<typeof NewUser>,
-): Effect.Effect<Schema.Schema.Type<typeof Account>, ValidationError, Db | AuthSecret | Cookies | Request> =>
-  Effect.flatMap(registerUser(input), signIn)
+): Effect.Effect<
+  Schema.Schema.Type<typeof Account>,
+  ValidationError | TooManyRequests,
+  Db | AuthSecret | Cache | Events | Cookies | Request
+> => Effect.flatMap(registerUser(input), signIn)
 
 /** Signs a user in on this browser; an unknown email and a wrong password fail alike. */
 export const login = (
   input: Schema.Schema.Type<typeof LoginUser>,
 ): Effect.Effect<
   Schema.Schema.Type<typeof Account>,
-  ValidationError | Forbidden,
-  Db | AuthSecret | Cookies | Request
+  ValidationError | Forbidden | TooManyRequests,
+  Db | AuthSecret | Cache | Cookies | Request
 > => Effect.flatMap(loginUser(input), signIn)
 
 /** Signs this browser out: the session cookie is cleared. */
@@ -61,7 +72,7 @@ export const follow = (input: {
 }): Effect.Effect<
   Schema.Schema.Type<typeof Profile>,
   ValidationError | Unauthorized | NotFound,
-  Db | AuthSecret | Viewer
+  Db | AuthSecret | Events | Viewer
 > => followUser(input.username)
 
 /** Unfollows `username`. */
@@ -69,3 +80,18 @@ export const unfollow = (input: {
   readonly username: string
 }): Effect.Effect<Schema.Schema.Type<typeof Profile>, Unauthorized | NotFound, Db | AuthSecret | Viewer> =>
   unfollowUser(input.username)
+
+/** Mails a link to reset the password of the account that uses `email`, if one does: the answer is the same either way. */
+export const requestPasswordReset = (input: {
+  readonly email: string
+}): Effect.Effect<void, TooManyRequests, Db | Cache | Jobs> => requestReset(input.email)
+
+/** Sets a new password with the link's token; the link is spent. */
+export const resetPassword = (input: {
+  readonly token: string
+  readonly password: string
+}): Effect.Effect<void, ValidationError, Db | AuthSecret> => resetUserPassword(input)
+
+/** Confirms the email the link was sent to; the link is spent. */
+export const verifyEmail = (input: { readonly token: string }): Effect.Effect<void, ValidationError, Db | AuthSecret> =>
+  verifyUserEmail(input)

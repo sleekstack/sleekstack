@@ -1,3 +1,4 @@
+import type { Events } from '@sleekstack/events'
 import type { RpcWrap } from '@sleekstack/start'
 import type { Effect, Schema } from 'effect'
 import type { Forbidden, NotFound, Unauthorized, ValidationError } from '../errors'
@@ -24,7 +25,7 @@ export const add = (input: {
 }): Effect.Effect<
   Schema.Schema.Type<typeof Comment>,
   ValidationError | Unauthorized | NotFound,
-  Db | Articles | Viewer
+  Db | Articles | Events | Viewer
 > => addComment(input.slug, input.comment)
 
 /** Deletes the viewer's own comment `id` on the article at `slug`. */

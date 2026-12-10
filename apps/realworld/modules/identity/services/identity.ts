@@ -1,8 +1,20 @@
 import type { SqlError } from '@sleekstack/db'
 import { type AuthSecret, hashPassword, signToken, verifyPassword, verifyToken } from '@sleekstack/auth'
+import { rateLimit } from '@sleekstack/cache'
+import { publish } from '@sleekstack/events'
+import { clientAddress } from '@sleekstack/start'
 import { Effect, Layer, Option } from 'effect'
 import { Forbidden, NotFound, requireFields, Unauthorized, ValidationError } from '../../../errors'
-import { type LoginUser, type NewUser, type Profile, type UpdateUser, type User, Viewer } from '..'
+import {
+  type LoginUser,
+  type NewUser,
+  type Profile,
+  type UpdateUser,
+  type User,
+  UserFollowed,
+  UserRegistered,
+  Viewer,
+} from '..'
 import { Db } from '../../shared/services/db'
 
 interface Row {
@@ -20,7 +32,7 @@ const one = <A>(query: Effect.Effect<ReadonlyArray<A>, SqlError>) =>
 
 const byId = (id: number) => Effect.flatMap(Db, (sql) => one(sql<Row>`SELECT * FROM users WHERE id = ${id}`))
 // Email and username columns are NOCASE, so every lookup is case-insensitive.
-const byField = (field: 'email' | 'username', value: string) =>
+export const byField = (field: 'email' | 'username', value: string) =>
   Effect.flatMap(Db, (sql) => one(sql<Row>`SELECT * FROM users WHERE ${sql(field)} = ${value}`))
 
 const toUser = (row: Row, token: string): User => ({
@@ -53,9 +65,22 @@ const write = <A>(query: Effect.Effect<A, SqlError>) =>
 
 const signed = (row: Row): Effect.Effect<string, never, AuthSecret> => signToken(row.id)
 
+/**
+ * At most 20 attempts at `action` a minute from one address, and 5 for one email, so a password cannot be guessed by
+ * brute force: `TooManyRequests` past either. With no known address (no `X-Forwarded-For`) only the email is limited, so
+ * unrelated clients never share one budget.
+ */
+export const throttle = (action: 'login' | 'register' | 'reset', email: string) =>
+  Effect.gen(function* () {
+    const address = yield* clientAddress
+    if (address) yield* rateLimit({ key: `${action}:address:${address}`, limit: 20, window: '1 minute' })
+    yield* rateLimit({ key: `${action}:email:${email.trim().toLowerCase()}`, limit: 5, window: '1 minute' })
+  })
+
 /** Registers a user and signs them in. */
 export const register = (input: NewUser) =>
   Effect.gen(function* () {
+    yield* throttle('register', input.email ?? '')
     yield* requireFields({ username: input.username, email: input.email, password: input.password })
     const email = input.email.trim()
     const username = input.username.trim()
@@ -66,6 +91,7 @@ export const register = (input: NewUser) =>
       sql<{ id: number }>`INSERT INTO users ${sql.insert({ email, username, password_hash: hash })} RETURNING id`,
     )
     const row = (yield* byId(inserted!.id))!
+    yield* publish(new UserRegistered({ userId: row.id, username: row.username, email: row.email }))
     return toUser(row, yield* signed(row))
   })
 
@@ -74,6 +100,7 @@ const WRONG_LOGIN = new Forbidden({ errors: { 'email or password': ['is invalid'
 /** Signs a user in; an unknown email and a wrong password fail alike. */
 export const login = (input: LoginUser) =>
   Effect.gen(function* () {
+    yield* throttle('login', input.email ?? '')
     yield* requireFields({ email: input.email, password: input.password })
     const row = yield* byField('email', input.email.trim())
     // An unknown email still pays for a hash, so timing does not tell which emails exist.
@@ -152,9 +179,11 @@ export const follow = (username: string) =>
     const row = yield* profileRow(username)
     if (row.id === viewer.id) return yield* new ValidationError({ errors: { username: ['cannot follow yourself'] } })
     const sql = yield* Db
-    yield* sql`INSERT OR IGNORE INTO follows (follower_id, followed_id) VALUES (${viewer.id}, ${row.id})`.pipe(
+    const inserted = yield* sql`
+      INSERT INTO follows (follower_id, followed_id) VALUES (${viewer.id}, ${row.id}) ON CONFLICT DO NOTHING RETURNING follower_id`.pipe(
       Effect.orDie,
     )
+    if (inserted.length) yield* publish(new UserFollowed({ followerId: viewer.id, followedId: row.id }))
     return yield* toProfile(row)
   })
 

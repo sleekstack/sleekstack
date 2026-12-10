@@ -1,4 +1,5 @@
 import type { AuthSecret } from '@sleekstack/auth'
+import type { TooManyRequests } from '@sleekstack/cache'
 import type { BodyTooLarge, InvalidPathEncoding, MethodNotAllowed, UnsupportedMediaType } from '@sleekstack/start'
 import { Effect, ParseResult } from 'effect'
 import type { Forbidden, NotFound, Unauthorized, ValidationError } from '../../errors'
@@ -17,6 +18,7 @@ type Failure =
   | MethodNotAllowed
   | BodyTooLarge
   | UnsupportedMediaType
+  | TooManyRequests
 
 const errors = (status: number, errors: Record<string, ReadonlyArray<string>>) => Response.json({ errors }, { status })
 
@@ -55,6 +57,11 @@ const failure = (error: Failure, hasToken: boolean) => {
       return errors(403, error.errors)
     case 'NotFound':
       return errors(404, { [error.resource]: ['not found'] })
+    case 'TooManyRequests': {
+      const response = errors(429, { body: ['too many attempts: try again later'] })
+      response.headers.set('retry-after', String(error.retryAfter))
+      return response
+    }
   }
 }
 

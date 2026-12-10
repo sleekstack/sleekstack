@@ -12,6 +12,7 @@ import {
   PAGE_SIZE,
   type RouteLoaders,
   signedIn,
+  unread,
   viewer,
 } from '../modules/shared/loaders'
 import { code, previewTargets } from './_links'
@@ -96,12 +97,12 @@ interface FeedRoute {
   readonly code: () => Promise<unknown>
 }
 
-const globalRoute: FeedRoute = { loaders: [viewer, popularTags, globalArticles.first], code: code('/') }
+const globalRoute: FeedRoute = { loaders: [viewer, unread, popularTags, globalArticles.first], code: code('/') }
 const feedRoute: FeedRoute = {
-  loaders: [viewer, signedIn, popularTags, feedArticles.first],
+  loaders: [viewer, unread, signedIn, popularTags, feedArticles.first],
   code: code('/(guarded)/feed'),
 }
-const tagRoute: FeedRoute = { loaders: [viewer, popularTags, tagArticles.first], code: code('/tag/[tag]') }
+const tagRoute: FeedRoute = { loaders: [viewer, unread, popularTags, tagArticles.first], code: code('/tag/[tag]') }
 
 const Sidebar = function* () {
   const tags = yield* Effect.either(useLoader(popularTags))

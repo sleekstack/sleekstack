@@ -1,0 +1,317 @@
+import { Db, idColumn } from '@sleekstack/db'
+import {
+  Cause,
+  Clock,
+  Config,
+  Context,
+  Cron,
+  Duration,
+  Effect,
+  Either,
+  Layer,
+  Option,
+  Schema,
+  type Scope,
+} from 'effect'
+
+/** A job: an instance of a `Schema.TaggedClass`, its fields the job's input. */
+export interface Job {
+  readonly _tag: string
+}
+
+/** A job's class: a `Schema.TaggedClass`, such as `class PruneTags extends Schema.TaggedClass<...>()(...)`. */
+export interface JobClass<A extends Job> extends Schema.Schema<A, any> {
+  readonly _tag: A['_tag']
+}
+
+/** The options of `dispatch`. */
+export interface DispatchOptions {
+  /** How long to wait before the job may run. Default none. */
+  readonly delay?: Duration.DurationInput
+  /** Queue it only when no job with the same tag and input is waiting yet. Default false. */
+  readonly unique?: boolean
+}
+
+/** The options of `handle`. */
+export interface HandleOptions {
+  /** How many times the job runs before it is failed. Default 3. */
+  readonly attempts?: number
+  /** The wait before the first retry, doubled for each one after. Default 10 seconds. */
+  readonly backoff?: Duration.DurationInput
+}
+
+interface Handler {
+  readonly decode: (payload: string) => Effect.Effect<Job, unknown>
+  readonly run: (job: Job) => Effect.Effect<void, unknown>
+  readonly attempts: number
+  readonly backoff: Duration.Duration
+}
+
+/** The queue. */
+export interface JobQueue {
+  /** Queues `job`; it runs on a worker once due. */
+  readonly dispatch: (job: Job, options?: DispatchOptions) => Effect.Effect<void>
+  /** Handles the jobs of `tag` until the scope closes. */
+  readonly register: (tag: string, handler: Handler) => Effect.Effect<void, never, Scope.Scope>
+  /** Runs every due job now, one at a time; the count run. For tests and the CLI. */
+  readonly runPending: Effect.Effect<number>
+  /**
+   * Queues `job` at every tick of `cron` until the scope closes, when this process runs a worker. Of the workers
+   * sharing the database, one queues each tick: the first to claim it under `name`.
+   */
+  readonly schedule: (name: string, cron: Cron.Cron, job: Job) => Effect.Effect<void, never, Scope.Scope>
+  /** The schedules registered, whether or not this process runs a worker: for `sleekstack schedule:list`. */
+  readonly schedules: Effect.Effect<ReadonlyArray<ScheduledJob>>
+}
+
+/** A registered schedule: its name (`<tag>@<expression>`), its cron, and the job it queues. */
+export interface ScheduledJob {
+  readonly name: string
+  readonly cron: Cron.Cron
+  readonly job: Job
+}
+
+/** The app's queue: provided by `jobsLayer`. */
+export class Jobs extends Context.Tag('@sleekstack/jobs/Jobs')<Jobs, JobQueue>() {}
+
+const tables = (id: string) => [
+  `CREATE TABLE IF NOT EXISTS sleek_jobs (
+    id ${id},
+    tag TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    unique_key TEXT UNIQUE,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    run_at BIGINT NOT NULL,
+    reserved_until BIGINT
+  )`,
+  `CREATE TABLE IF NOT EXISTS sleek_failed_jobs (
+    id ${id},
+    tag TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    error TEXT NOT NULL,
+    failed_at BIGINT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS sleek_schedule_ticks (name TEXT NOT NULL, tick BIGINT NOT NULL, PRIMARY KEY (name, tick))`,
+]
+
+interface Row {
+  readonly id: number
+  readonly tag: string
+  readonly payload: string
+  readonly attempts: number
+}
+
+/** The options of `jobsLayer`. */
+export interface JobsOptions {
+  /** Whether this process runs a worker. Default `SLEEK_JOBS_WORKER`, else true. */
+  readonly worker?: boolean
+  /** How often an idle worker looks for due jobs. Default 1 second. */
+  readonly pollInterval?: Duration.DurationInput
+  /** How long a job may run before another worker may take it again (its worker is presumed dead). Default 5 minutes. */
+  readonly timeout?: Duration.DurationInput
+}
+
+/**
+ * `Jobs` over the app's database (tables `sleek_jobs` and `sleek_failed_jobs`, created when missing). A worker runs in
+ * the Layer's scope: it takes one due job at a time, deletes it when its handler succeeds, retries it with backoff when
+ * it fails, and moves it to `sleek_failed_jobs` after its last attempt. A job with no handler waits.
+ */
+export const jobsLayer = (options: JobsOptions = {}): Layer.Layer<Jobs, never, Db> =>
+  Layer.scoped(
+    Jobs,
+    Effect.gen(function* () {
+      const sql = yield* Db
+      yield* Effect.orDie(Effect.forEach(tables(idColumn(sql)), (table) => sql.unsafe(table), { discard: true }))
+      const handlers = new Map<string, Handler>()
+      const timeout = Duration.toMillis(options.timeout ?? Duration.minutes(5))
+
+      // Claims the next due job with a handler: one UPDATE, so two workers never take the same row.
+      const claim = Effect.gen(function* () {
+        const now = yield* Clock.currentTimeMillis
+        const tags = [...handlers.keys()]
+        if (!tags.length) return Option.none<Row>()
+        const [row] = yield* sql<Row>`
+          UPDATE sleek_jobs SET attempts = attempts + 1, reserved_until = ${now + timeout}
+          WHERE id = (
+            SELECT id FROM sleek_jobs
+            WHERE run_at <= ${now} AND (reserved_until IS NULL OR reserved_until <= ${now}) AND ${sql.in('tag', tags)}
+            ORDER BY run_at, id LIMIT 1
+          )
+          RETURNING id, tag, payload, attempts`
+        return Option.fromNullable(row)
+      })
+
+      const settle = (row: Row, handler: Handler, cause: Cause.Cause<unknown> | undefined) =>
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis
+          if (!cause) return yield* sql`DELETE FROM sleek_jobs WHERE id = ${row.id}`
+          yield* Effect.logWarning(`job ${row.tag} #${row.id} failed (attempt ${row.attempts})`, cause)
+          if (row.attempts < handler.attempts) {
+            const wait = Duration.toMillis(handler.backoff) * 2 ** (row.attempts - 1)
+            return yield* sql`UPDATE sleek_jobs SET run_at = ${now + wait}, reserved_until = NULL WHERE id = ${row.id}`
+          }
+          yield* sql`INSERT INTO sleek_failed_jobs ${sql.insert({
+            tag: row.tag,
+            payload: row.payload,
+            error: Cause.pretty(cause),
+            failed_at: now,
+          })}`
+          yield* sql`DELETE FROM sleek_jobs WHERE id = ${row.id}`
+        }).pipe(sql.withTransaction)
+
+      /** Runs the next due job: whether there was one. */
+      const runNext = Effect.gen(function* () {
+        const row = yield* claim
+        if (Option.isNone(row)) return false
+        const handler = handlers.get(row.value.tag)!
+        const exit = yield* Effect.exit(Effect.flatMap(handler.decode(row.value.payload), handler.run))
+        yield* settle(row.value, handler, exit._tag === 'Failure' ? exit.cause : undefined)
+        return true
+      }).pipe(Effect.orDie)
+
+      const runPending = Effect.gen(function* () {
+        let ran = 0
+        while (yield* runNext) ran++
+        return ran
+      })
+
+      // `SLEEK_JOBS_WORKER=false` keeps the worker off: a web process beside a `sleekstack jobs:work` one, or a CLI command.
+      const worker =
+        options.worker ?? (yield* Config.boolean('SLEEK_JOBS_WORKER').pipe(Config.withDefault(true), Effect.orDie))
+      const scheduled: ScheduledJob[] = []
+      if (worker) {
+        const poll = Duration.decode(options.pollInterval ?? Duration.seconds(1))
+        yield* Effect.forkScoped(
+          Effect.forever(
+            Effect.flatMap(runPending, (ran) => (ran ? Effect.void : Effect.sleep(poll))).pipe(
+              Effect.catchAllCause((cause) =>
+                Effect.zipRight(Effect.logError('the job worker failed', cause), Effect.sleep(poll)),
+              ),
+            ),
+          ),
+        )
+      }
+
+      // Sleeps until the next tick, then queues `job` if this worker is the first to claim the tick.
+      const tick = (name: string, cron: Cron.Cron, job: Job) =>
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis
+          const next = Cron.next(cron, new Date(now)).getTime()
+          yield* Effect.sleep(Duration.millis(next - now))
+          const claimed = yield* sql`
+            INSERT INTO sleek_schedule_ticks (name, tick) VALUES (${name}, ${next})
+            ON CONFLICT DO NOTHING RETURNING tick`.pipe(Effect.orDie)
+          if (!claimed.length) return
+          yield* sql`DELETE FROM sleek_schedule_ticks WHERE name = ${name} AND tick < ${next}`.pipe(Effect.orDie)
+          yield* queue.dispatch(job)
+        })
+
+      const queue: JobQueue = {
+        dispatch: (job, { delay, unique = false } = {}) =>
+          Effect.gen(function* () {
+            const schema = Schema.parseJson(job.constructor as unknown as Schema.Schema<Job, any>)
+            const payload = yield* Schema.encode(schema)(job)
+            const runAt = (yield* Clock.currentTimeMillis) + (delay ? Duration.toMillis(delay) : 0)
+            const row = { tag: job._tag, payload, run_at: runAt, unique_key: unique ? `${job._tag}:${payload}` : null }
+            yield* sql`INSERT INTO sleek_jobs ${sql.insert(row)} ON CONFLICT (unique_key) DO NOTHING`
+          }).pipe(Effect.orDie),
+        register: (tag, handler) =>
+          Effect.acquireRelease(
+            Effect.sync(() => handlers.set(tag, handler)),
+            () => Effect.sync(() => handlers.delete(tag)),
+          ),
+        runPending,
+        schedules: Effect.sync(() => [...scheduled]),
+        schedule: (name, cron, job) =>
+          Effect.zipRight(
+            Effect.acquireRelease(
+              Effect.sync(() => scheduled.push({ name, cron, job })),
+              () =>
+                Effect.sync(() =>
+                  scheduled.splice(
+                    scheduled.findIndex((s) => s.name === name),
+                    1,
+                  ),
+                ),
+            ),
+            worker
+              ? Effect.asVoid(
+                  Effect.forkScoped(
+                    Effect.forever(
+                      Effect.catchAllCause(tick(name, cron, job), (cause) =>
+                        Effect.logError(`the schedule ${name} failed`, cause),
+                      ),
+                    ),
+                  ),
+                )
+              : Effect.void,
+          ),
+      }
+      return queue
+    }),
+  )
+
+/** Queues `job` on the app's `Jobs`. */
+export const dispatch = (job: Job, options?: DispatchOptions): Effect.Effect<void, never, Jobs> =>
+  Effect.flatMap(Jobs, (jobs) => jobs.dispatch(job, options))
+
+/**
+ * The jobs of `job`'s class waiting in the queue (due or not), oldest first: for a test that checks what was
+ * dispatched without running it.
+ */
+export const queued = <A extends Job>(job: JobClass<A>): Effect.Effect<ReadonlyArray<A>, never, Db> =>
+  Effect.flatMap(Db, (sql) =>
+    sql<{ payload: string }>`SELECT payload FROM sleek_jobs WHERE tag = ${job._tag} ORDER BY id`.pipe(
+      Effect.flatMap(Effect.forEach((row) => Schema.decodeUnknown(Schema.parseJson(job))(row.payload))),
+      Effect.orDie,
+    ),
+  )
+
+/** Runs every due job now on the app's `Jobs`: the count run. */
+export const runPending: Effect.Effect<number, never, Jobs> = Effect.flatMap(Jobs, (jobs) => jobs.runPending)
+
+/**
+ * A job handler as a Layer, for a Layer File's default export: `handler` runs each queued `job`, with the services
+ * the Layer was built with. A failure retries it, `attempts` times in all, waiting `backoff` doubled each time.
+ */
+export const handle = <A extends Job, R>(
+  job: JobClass<A>,
+  handler: (job: A) => Effect.Effect<void, unknown, R>,
+  options: HandleOptions = {},
+): Layer.Layer<never, never, Jobs | R> =>
+  Layer.scopedDiscard(
+    Effect.gen(function* () {
+      const jobs = yield* Jobs
+      const context = yield* Effect.context<R>()
+      yield* jobs.register(job._tag, {
+        decode: Schema.decodeUnknown(Schema.parseJson(job)),
+        run: (j) => Effect.provide(handler(j as A), context),
+        attempts: options.attempts ?? 3,
+        backoff: Duration.decode(options.backoff ?? Duration.seconds(10)),
+      })
+    }),
+  )
+
+/** The options of `schedule`. */
+export interface ScheduleOptions {
+  /** The time zone the expression is read in. Default `UTC`. */
+  readonly tz?: string
+}
+
+/**
+ * A schedule as a Layer, for a Layer File's default export: queues `job` at every tick of the cron `expression`
+ * (`'0 3 * * *'` is 03:00 every day). Every worker runs the schedule, and one of them queues each tick. A malformed
+ * expression fails the Layer.
+ */
+export const schedule = (
+  expression: string,
+  job: Job,
+  options: ScheduleOptions = {},
+): Layer.Layer<never, never, Jobs> =>
+  Layer.scopedDiscard(
+    Effect.gen(function* () {
+      const cron = Cron.parse(expression, options.tz ?? 'UTC')
+      if (Either.isLeft(cron)) return yield* Effect.dieMessage(`schedule: "${expression}" is not a cron expression`)
+      yield* (yield* Jobs).schedule(`${job._tag}@${expression}`, cron.right, job)
+    }),
+  )

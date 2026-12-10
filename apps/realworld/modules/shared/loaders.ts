@@ -9,7 +9,7 @@ import {
   useLoader,
 } from '@sleekstack/router'
 import { type Context, Effect, Schema } from 'effect'
-import { ArticlesApi, CommentsApi, IdentityApi } from 'virtual:sleek/rpc'
+import { ArticlesApi, CommentsApi, IdentityApi, NotificationsApi } from 'virtual:sleek/rpc'
 import { Article, ArticleList } from '../articles'
 import { Comment } from '../comments'
 import { Account, Profile, stampLoad } from '../identity'
@@ -28,6 +28,18 @@ export const viewer = loader(
   Effect.flatMap(IdentityApi, (api) => api.current()).pipe(Effect.catchTag('Unauthorized', () => Effect.succeed(null))),
 )
 
+/**
+ * How many of the viewer's notifications are unread, for the header's bell: 0 when signed out. It asks on its own
+ * rather than reading `viewer`, so a link's prefetch of both settles both.
+ */
+export const unread = loader(
+  'unread',
+  Schema.Number,
+  Effect.flatMap(NotificationsApi, (api) => api.unread()).pipe(
+    Effect.catchTag('Unauthorized', () => Effect.succeed(0)),
+  ),
+)
+
 /** The signed-in user, for a page only they may see: anyone else is sent to `/login`. */
 export const signedIn = loader(
   'signedIn',
@@ -36,7 +48,9 @@ export const signedIn = loader(
 )
 
 /** A target route's loaders (its layouts' and its own) for a page-body `Link`, so hover and focus prefetch them. */
-export type RouteLoaders = LinkProps<IdentityApi | ArticlesApi | CommentsApi | Route | Loaders>['loaders']
+export type RouteLoaders = LinkProps<
+  IdentityApi | ArticlesApi | CommentsApi | NotificationsApi | Route | Loaders
+>['loaders']
 
 export const PAGE_SIZE = 10
 
@@ -116,9 +130,10 @@ export const editable = loader(
 )
 
 // Each linked route's loaders as its route file and layouts declare them, for hover and focus prefetch.
-export const articleLoaders: RouteLoaders = [viewer, article, comments]
-export const profileLoaders: RouteLoaders = [viewer, profile, authoredArticles.first]
-export const favoritesLoaders: RouteLoaders = [viewer, profile, favoritedArticles.first]
-export const editLoaders: RouteLoaders = [viewer, signedIn, article, editable]
+export const articleLoaders: RouteLoaders = [viewer, unread, article, comments]
+export const profileLoaders: RouteLoaders = [viewer, unread, profile, authoredArticles.first]
+export const favoritesLoaders: RouteLoaders = [viewer, unread, profile, favoritedArticles.first]
+export const editLoaders: RouteLoaders = [viewer, unread, signedIn, article, editable]
 /** `/login` and `/register` both declare only `viewer`. */
-export const authLoaders: RouteLoaders = [viewer]
+export const authLoaders: RouteLoaders = [viewer, unread]
+export const settingsLoaders: RouteLoaders = [viewer, unread, signedIn]

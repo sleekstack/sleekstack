@@ -283,6 +283,23 @@ describe('serverServices()', () => {
     expect(sleekstack().map((p) => p.name)).toContain('sleekstack:server-services')
     expect(serverServices().name).toBe('sleekstack:server-services')
   })
+
+  it("fills process.env from the mode's .env files, never over a variable already set", async () => {
+    process.env.SLEEK_ENV_SET = 'from the environment'
+    try {
+      await serve({
+        '../.env': 'SLEEK_ENV_FILE=from .env\nSLEEK_ENV_SET=from .env\nSLEEK_ENV_MODE=from .env\n',
+        '../.env.development': 'SLEEK_ENV_MODE=from .env.development\n',
+      })
+      expect([process.env.SLEEK_ENV_FILE, process.env.SLEEK_ENV_SET, process.env.SLEEK_ENV_MODE]).toEqual([
+        'from .env',
+        'from the environment',
+        'from .env.development',
+      ])
+    } finally {
+      for (const name of ['SLEEK_ENV_FILE', 'SLEEK_ENV_SET', 'SLEEK_ENV_MODE']) delete process.env[name]
+    }
+  })
 })
 
 describe('server boundary', () => {

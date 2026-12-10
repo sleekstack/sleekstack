@@ -1,9 +1,12 @@
+import { publish } from '@sleekstack/events'
+import { authorize } from '@sleekstack/auth'
 import { Effect } from 'effect'
 import { Forbidden, NotFound, requireFields } from '../../../errors'
-import type { Comment, NewComment } from '..'
+import { type Comment, CommentAdded, type NewComment } from '..'
 import { Articles, now, viewerId } from '../../articles/services/articles'
 import { Db } from '../../shared/services/db'
 import { requireViewer } from '../../identity/services/identity'
+import { commentPolicy } from './policy'
 
 interface Row {
   readonly id: number
@@ -13,7 +16,7 @@ interface Row {
   readonly username: string
   readonly bio: string | null
   readonly image: string | null
-  readonly following: number
+  readonly following: number | boolean
 }
 
 // Every comment read, with the `viewer`-relative `following` flag on its author.
@@ -27,7 +30,7 @@ const toComment = (row: Row): Comment => ({
   createdAt: row.created_at,
   updatedAt: row.updated_at,
   body: row.body,
-  author: { username: row.username, bio: row.bio, image: row.image, following: row.following === 1 },
+  author: { username: row.username, bio: row.bio, image: row.image, following: Boolean(row.following) },
 })
 
 /** The comments on the article at `slug`, newest first. */
@@ -59,6 +62,7 @@ export const addComment = (slug: string, input: NewComment) =>
       created_at: at,
       updated_at: at,
     })} RETURNING id`.pipe(Effect.orDie)
+    yield* publish(new CommentAdded({ commentId: inserted!.id, articleId: id, authorId: viewer.id }))
     const [row] = yield* sql<Row>`${select(sql, viewer.id)} WHERE c.id = ${inserted!.id}`.pipe(Effect.orDie)
     return toComment(row!)
   })
@@ -73,6 +77,9 @@ export const deleteComment = (slug: string, commentId: number) =>
     const [row] = yield* sql<{ author_id: number }>`
       SELECT author_id FROM comments WHERE id = ${commentId} AND article_id = ${article.id}`.pipe(Effect.orDie)
     if (!row) return yield* new NotFound({ resource: 'comment' })
-    if (row.author_id !== viewer.id) return yield* new Forbidden({ errors: { comment: ['is not yours'] } })
+    yield* Effect.mapError(
+      authorize(commentPolicy, viewer, 'delete', row),
+      () => new Forbidden({ errors: { comment: ['is not yours'] } }),
+    )
     yield* sql`DELETE FROM comments WHERE id = ${commentId}`.pipe(Effect.orDie)
   })

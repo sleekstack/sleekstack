@@ -33,20 +33,27 @@ export const devMiddleware =
       const headers = new Headers()
       for (const [name, value] of Object.entries(req.headers))
         for (const v of [value ?? []].flat()) headers.append(name, v)
+      // The socket's address goes last, as a proxy would add it: `clientAddress` reads that entry.
+      if (req.socket?.remoteAddress) headers.append('x-forwarded-for', req.socket.remoteAddress)
       const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : (Readable.toWeb(req) as ReadableStream)
       const request = new Request(target, { method: req.method, headers, body, duplex: 'half' } as RequestInit)
       const response = await (await load()).fetch(request)
-      const page = response.headers.get('content-type')?.startsWith('text/html')
-      const out = page
-        ? Buffer.from(inject(await documentOf(url), await response.text()))
-        : Buffer.from(await response.arrayBuffer())
+      // A rendered page goes into the document; a Controller's own HTML (the API docs) is sent as it is.
+      const page =
+        response.headers.get('content-type')?.startsWith('text/html') && !(await isControllerPath(target.pathname))
+      const html = page ? Buffer.from(inject(await documentOf(url), await response.text())) : undefined
       res.statusCode = response.status
       response.headers.forEach(
         (value, name) => name !== 'set-cookie' && name !== 'content-length' && res.setHeader(name, value),
       )
       const cookies = response.headers.getSetCookie()
       if (cookies.length) res.setHeader('set-cookie', cookies)
-      res.end(out)
+      if (html || !response.body) return void res.end(html)
+      // Any other answer goes out chunk by chunk as the app writes it (the bell's Server-Sent Events stream stays
+      // open); a client that leaves cancels it.
+      const chunks = Readable.fromWeb(response.body as never)
+      res.on('close', () => chunks.destroy())
+      chunks.pipe(res)
     }
     Promise.resolve()
       .then(() => forStart(req, target.pathname, isControllerPath))

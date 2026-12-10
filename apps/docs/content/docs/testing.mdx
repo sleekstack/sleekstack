@@ -1,13 +1,26 @@
 ---
 title: Testing
-description: Testing services, the REST API and pages.
+description: Testing services over a test app with fakes, the REST API and pages.
 ---
 
 The app's tests run in Vitest at three levels. Each one uses the real code: no mocks of SleekStack.
 
 ## Services
 
-Server code is Effects, so a test provides the Layers and runs it. Each test gets an in-memory SQLite database and the test clock:
+Server code is Effects, so a test provides the Layers and runs it. `testRunner(layer)` from `@sleekstack/testing` runs each Effect over `layer` built afresh, so every test gets a new in-memory database, and over the test clock, which stands still at 0 until `TestClock.adjust`. The app builds one test app from its real services over fakes that record what happened:
+
+| Fake                          | What a test reads                                                              |
+| ----------------------------- | ------------------------------------------------------------------------------ |
+| `memoryMailer` (mail)         | `SentMail`: every mail sent, rendered                                          |
+| `jobsLayer({ worker: false })` | `queued(Job)`: the jobs of a class waiting; `runPending` runs them            |
+| `memoryStorage()` (storage)   | The `Storage` itself: `get(key)`                                               |
+| `memoryCache`, `memoryRealtime` | The `Cache`, and `subscribe(channel)` on the `Realtime`                     |
+
+`actingAs(token)` runs an Effect as the user presenting `token`. [Factories](/docs/database#factories) build the users and articles a test needs:
+
+<include>../../../realworld/test/support.ts</include>
+
+A test file imports `run` and `actingAs`:
 
 <include>../../../realworld/test/comments.test.ts</include>
 

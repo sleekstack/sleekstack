@@ -9,7 +9,7 @@ import { defineConfig } from 'vite'
 export default defineConfig({ plugins: [sleekstack()] })
 ```
 
-`sleekstack(options?)` returns both plugins: `routes` (`sleekstack:routes`) and `serverServices()` (`sleekstack:server-services`). Files that use ui JSX name `/** @jsxImportSource @sleekstack/ui */` on line 1.
+`sleekstack(options?)` returns both plugins: `routes` (`sleekstack:routes`) and `serverServices()` (`sleekstack:server-services`). Files that use ui JSX name `/** @jsxImportSource @sleekstack/ui */` on line 1. `serverServices()` also loads the mode's `.env` files into `process.env` for the server code, never over a variable already set.
 
 ## Options
 

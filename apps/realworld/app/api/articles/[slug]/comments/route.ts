@@ -1,3 +1,4 @@
+import type { Events } from '@sleekstack/events'
 import { Controller, type Gen, ResponseStatus } from '@sleekstack/start'
 import type { Schema } from 'effect'
 import type { NotFound, Unauthorized, ValidationError } from '../../../../../errors'
@@ -25,7 +26,7 @@ export default class extends Controller({ articles: Articles }) {
   }): Gen<
     { readonly comment: Schema.Schema.Type<typeof Comment> },
     Unauthorized | ValidationError | NotFound,
-    Db | Articles | Viewer | ResponseStatus
+    Db | Articles | Events | Viewer | ResponseStatus
   > {
     const comment = yield* addComment(input.params.slug, input.body.comment)
     yield* ResponseStatus.set(201)

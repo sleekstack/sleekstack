@@ -1,10 +1,10 @@
 // Written by @sleekstack/ui-vite from the Controllers, the RPC Files, and the Layer Files; do not edit.
 declare module 'virtual:sleek/server' {
-  const layer: import('effect').Layer.Layer<import('virtual:sleek/rpc').ArticlesApi | import('virtual:sleek/rpc').CommentsApi | import('virtual:sleek/rpc').IdentityApi>
+  const layer: import('effect').Layer.Layer<import('virtual:sleek/rpc').ArticlesApi | import('virtual:sleek/rpc').CommentsApi | import('virtual:sleek/rpc').IdentityApi | import('virtual:sleek/rpc').NotificationsApi>
   export default layer
 }
 declare module 'virtual:sleek/server-registry' {
-  const services: ReadonlyArray<import('@sleekstack/start/client').ServerServiceEntryOf<typeof import('virtual:sleek/rpc').ArticlesApi | typeof import('virtual:sleek/rpc').CommentsApi | typeof import('virtual:sleek/rpc').IdentityApi>>
+  const services: ReadonlyArray<import('@sleekstack/start/client').ServerServiceEntryOf<typeof import('virtual:sleek/rpc').ArticlesApi | typeof import('virtual:sleek/rpc').CommentsApi | typeof import('virtual:sleek/rpc').IdentityApi | typeof import('virtual:sleek/rpc').NotificationsApi>>
   export default services
 }
 declare module 'virtual:sleek/rpc' {
@@ -19,7 +19,11 @@ declare module 'virtual:sleek/rpc' {
   export interface IdentityApi {
     readonly 'virtual:sleek/rpc': "IdentityApi"
   }
-  export const IdentityApi: import('effect').Context.Tag<IdentityApi, import('@sleekstack/start').GeneratedServiceShape<Pick<typeof import("./server/identity-api.rpc"), "current" | "follow" | "login" | "logout" | "profile" | "register" | "unfollow" | "update">>>
+  export const IdentityApi: import('effect').Context.Tag<IdentityApi, import('@sleekstack/start').GeneratedServiceShape<Pick<typeof import("./server/identity-api.rpc"), "current" | "follow" | "login" | "logout" | "profile" | "register" | "requestPasswordReset" | "resetPassword" | "unfollow" | "update" | "verifyEmail">>>
+  export interface NotificationsApi {
+    readonly 'virtual:sleek/rpc': "NotificationsApi"
+  }
+  export const NotificationsApi: import('effect').Context.Tag<NotificationsApi, import('@sleekstack/start').GeneratedServiceShape<Pick<typeof import("./server/notifications-api.rpc"), "inbox" | "markAllRead" | "unread">>>
 }
 declare module 'virtual:sleek/server-app' {
   /** Each generated Server Service Tag, by key. */
@@ -27,6 +31,7 @@ declare module 'virtual:sleek/server-app' {
     readonly ArticlesApi: import('virtual:sleek/rpc').ArticlesApi
     readonly CommentsApi: import('virtual:sleek/rpc').CommentsApi
     readonly IdentityApi: import('virtual:sleek/rpc').IdentityApi
+    readonly NotificationsApi: import('virtual:sleek/rpc').NotificationsApi
   }
 }
 declare module 'virtual:sleek/server-app' {
@@ -39,6 +44,8 @@ declare module 'virtual:sleek/server-app' {
     readonly "/api/articles/[slug]/comments": "/api/articles/:slug/comments"
     readonly "/api/articles/[slug]/comments/[id]": "/api/articles/:slug/comments/:id"
     readonly "/api/articles/[slug]/favorite": "/api/articles/:slug/favorite"
+    readonly "/api/docs": "/api/docs"
+    readonly "/api/openapi.json": "/api/openapi.json"
     readonly "/api/profiles/[username]": "/api/profiles/:username"
     readonly "/api/profiles/[username]/follow": "/api/profiles/:username/follow"
     readonly "/api/tags": "/api/tags"
@@ -46,6 +53,10 @@ declare module 'virtual:sleek/server-app' {
     readonly "/api/users": "/api/users"
     readonly "/api/users/login": "/api/users/login"
     readonly "/api/[...rest]": "/api/*rest"
+    readonly "/healthz": "/healthz"
+    readonly "/live/notifications": "/live/notifications"
+    readonly "/uploads": "/uploads"
+    readonly "/uploads/[...key]": "/uploads/*key"
   }
   /** The module of each discovered Controller by its route name. */
   export interface ControllerModules {
@@ -56,6 +67,8 @@ declare module 'virtual:sleek/server-app' {
     readonly "/api/articles/[slug]/comments": import('@sleekstack/start').ControllerMethodsOf<typeof import("./app/api/articles/[slug]/comments/route").default>
     readonly "/api/articles/[slug]/comments/[id]": import('@sleekstack/start').ControllerMethodsOf<typeof import("./app/api/articles/[slug]/comments/[id]/route").default>
     readonly "/api/articles/[slug]/favorite": import('@sleekstack/start').ControllerMethodsOf<typeof import("./app/api/articles/[slug]/favorite/route").default>
+    readonly "/api/docs": typeof import("./app/api/docs/route")
+    readonly "/api/openapi.json": typeof import("./app/api/openapi.json/route")
     readonly "/api/profiles/[username]": typeof import("./app/api/profiles/[username]/route")
     readonly "/api/profiles/[username]/follow": typeof import("./app/api/profiles/[username]/follow/route")
     readonly "/api/tags": import('@sleekstack/start').ControllerMethodsOf<typeof import("./app/api/tags/route").default>
@@ -63,6 +76,10 @@ declare module 'virtual:sleek/server-app' {
     readonly "/api/users": typeof import("./app/api/users/route")
     readonly "/api/users/login": typeof import("./app/api/users/login/route")
     readonly "/api/[...rest]": typeof import("./app/api/[...rest]/route")
+    readonly "/healthz": typeof import("./app/healthz/route")
+    readonly "/live/notifications": typeof import("./app/live/notifications/route")
+    readonly "/uploads": typeof import("./app/uploads/route")
+    readonly "/uploads/[...key]": typeof import("./app/uploads/[...key]/route")
   }
   /** Whether a discovered Controller's pattern matches `pathname`, so a dev server forwards it to `start`. */
   export const isControllerPath: (pathname: string) => boolean

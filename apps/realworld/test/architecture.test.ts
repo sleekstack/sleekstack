@@ -46,10 +46,28 @@ const ROUTES = 'virtual:sleekstack/routes'
 // The generated Server Service Tags (the RPC Files under server/): client-safe.
 const RPC = 'virtual:sleek/rpc'
 const LAYERS = ['domain', 'application', 'infrastructure', 'presentation', 'services'] as const
-const SERVER_PACKAGES = ['effect', '@sleekstack/start', '@sleekstack/query', '@sleekstack/db', '@sleekstack/auth']
+const SERVER_PACKAGES = [
+  'effect',
+  '@sleekstack/start',
+  '@sleekstack/query',
+  '@sleekstack/db',
+  '@sleekstack/auth',
+  '@sleekstack/observability',
+  '@sleekstack/cache',
+  '@sleekstack/events',
+  '@sleekstack/jobs',
+  '@sleekstack/mail',
+  '@sleekstack/notifications',
+  '@sleekstack/realtime',
+  '@sleekstack/storage',
+  // Mail bodies are JSX, rendered on the server.
+  '@sleekstack/ui',
+  '@sleekstack/ui/jsx-runtime',
+]
 const SERVICES = /^modules\/[^/]+\/services\//
 /** Server code: a module's `services/`, the Controllers, the RPC Files and the server entry. */
-const isServer = (mod: string) => SERVICES.test(mod) || /^(app\/api|server)\//.test(mod) || mod === 'server'
+const isServer = (mod: string) =>
+  SERVICES.test(mod) || /^(app\/api|server)\//.test(mod) || /^app\/(.+\/)?route$/.test(mod) || mod === 'server'
 
 const ruleOf = (mod: string): Rule | undefined => {
   if (mod.startsWith('modules/shared/services/'))
@@ -88,13 +106,23 @@ const ruleOf = (mod: string): Rule | undefined => {
   if (mod.startsWith('modules/shared/'))
     return {
       local: ['modules/shared/', 'errors'],
-      packages: ['effect', '@sleekstack/core', '@sleekstack/model', '@sleekstack/router', UI, RPC],
+      packages: [
+        'effect',
+        '@sleekstack/core',
+        '@sleekstack/model',
+        '@sleekstack/realtime',
+        '@sleekstack/router',
+        UI,
+        RPC,
+      ],
     }
   if (mod.startsWith('app/api/'))
     return {
       local: ['app/api/', 'modules/shared/services/', 'errors'],
-      packages: ['effect', '@sleekstack/start', '@sleekstack/auth'],
+      packages: ['effect', '@sleekstack/start', '@sleekstack/auth', '@sleekstack/cache', '@sleekstack/events'],
     }
+  // A Controller outside /api/ (the health check) is server code too.
+  if (/^app\/(.+\/)?route$/.test(mod)) return { local: ['modules/shared/services/'], packages: SERVER_PACKAGES }
   if (mod.startsWith('app/'))
     return {
       local: ['app/', 'modules/shared/', 'errors'],
@@ -289,10 +317,14 @@ const sourceAlias = [
 ]
 
 it('the client chunk holds no server module', { timeout: 60_000 }, async () => {
-  // Strings only the server side holds: the database file and schema (shared/services/db.ts) and the session cookie's
-  // name (identity/services/session.ts).
+  // Strings only the server side holds: the database file (shared/services/config.ts), the schema (its first migration)
+  // and the session cookie's name (identity/services/session.ts).
   const serverOnly = ['./data/conduit.db', 'CREATE TABLE', 'conduit_session']
-  const serverSource = ['shared/services/db.ts', 'identity/services/session.ts']
+  const serverSource = [
+    'shared/services/config.ts',
+    'shared/services/migrations/0001_init.ts',
+    'identity/services/session.ts',
+  ]
     .map((f) => fs.readFileSync(path.join(modulesDir, f), 'utf8'))
     .join()
   for (const marker of serverOnly) expect(serverSource).toContain(marker)

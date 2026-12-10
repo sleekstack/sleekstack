@@ -1,4 +1,4 @@
-import { Context, Data, Effect, Layer } from 'effect'
+import { Context, Data, Effect, Layer, Option } from 'effect'
 
 /** The incoming request, read-only: method, url and headers. Its body belongs to the stage that answers it. */
 export class Request extends Context.Tag('@sleekstack/start/Request')<Request, globalThis.Request>() {}
@@ -47,6 +47,16 @@ export class ResponseStatus extends Effect.Tag('@sleekstack/start/ResponseStatus
   ResponseStatus,
   { readonly set: (status: number) => Effect.Effect<void> }
 >() {}
+
+/**
+ * The client's address: the last `X-Forwarded-For` entry, the one the server or the closest proxy adds (an earlier one
+ * is whatever the client sent). Undefined outside a request or without the header.
+ */
+export const clientAddress: Effect.Effect<string | undefined> = Effect.map(Effect.serviceOption(Request), (request) =>
+  Option.isSome(request)
+    ? request.value.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim() || undefined
+    : undefined,
+)
 
 /** The services `start` provides to every stage of a request. */
 export type RequestServices = Request | Cookies | ResponseStatus
