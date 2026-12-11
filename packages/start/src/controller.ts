@@ -66,7 +66,7 @@ export const matchController = (
   return undefined
 }
 
-type AnySchema = Schema.Schema<any, any, never>
+type AnySchema = Schema.Codec<any, any, never>
 
 const parts = ['params', 'query', 'body'] as const
 

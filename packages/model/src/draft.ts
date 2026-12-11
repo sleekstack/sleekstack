@@ -41,7 +41,7 @@ type FieldKey<D> =
         : never
       : never
 type AnyDraftSpec = DraftSpec<any, any, any, any, any>
-type SpecDraft<S> = S extends { schema(...args: any): Schema.Schema<infer D, any, any> } ? D : never
+type SpecDraft<S> = S extends { schema(...args: any): Schema.Codec<infer D, any, any> } ? D : never
 type SpecSrc<S> = S extends { create(...args: infer A): any } ? (A extends [] ? void : A[0]) : never
 type SpecDto<S> = S extends { toDto(...args: any): Effect.Effect<infer Dto, any, any> } ? Dto : never
 type SpecError<S> = S extends { toDto(...args: any): Effect.Effect<any, infer E, any> } ? E : never
@@ -137,7 +137,7 @@ const makeDraft = (spec: AnyDraftSpec, src: unknown, s: AtomStore): DraftBox => 
   }
   const errors = Atom.make((get) => {
     const { basis, draft } = get(state)
-    const decoded = Schema.decodeEither(schemaOf(basis), { errors: 'all' })(draft)
+    const decoded = Schema.decodeResult(schemaOf(basis), { errors: 'all' })(draft)
     if (Either.isRight(decoded)) return NO_ERRORS
     const out: Record<string, Array<string>> = {}
     for (const issue of ParseResult.ArrayFormatter.formatErrorSync(decoded.left))

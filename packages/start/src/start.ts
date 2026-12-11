@@ -11,7 +11,7 @@ import {
   stripBase,
 } from '@sleekstack/router'
 import { configureRuntime, runEffect } from '@sleekstack/runtime'
-import { Cause, Config, Effect, Exit, Layer, Logger, LogLevel, Runtime } from 'effect'
+import { Cause, Config, Effect, Exit, Layer, Logger, LogLevel } from 'effect'
 import type { DiscoveredApp } from './app'
 import { matchController, serveController } from './controller'
 import { type Middleware, type MiddlewareResult, withHeaders } from './middleware'
@@ -114,7 +114,7 @@ const devErrorPage = (error: unknown, status = 500): Response | undefined => {
     : new Response(page, { status, headers: { 'content-type': 'text/html; charset=utf-8', [HEAD_HEADER]: '' } })
 }
 const squashed = (error: unknown) =>
-  Runtime.isFiberFailure(error) ? Cause.squash(error[Runtime.FiberFailureCauseId]) : error
+  error
 
 /** The minimum log level: `LOG_LEVEL` (`all`, `trace`, `debug`, `info`, `warn`, `error`, `fatal`, `off`), default `info`. */
 const logLevel = Layer.unwrap(

@@ -10,7 +10,7 @@ export interface CachedOptions<A, I> {
   /** How long the entry lives. */
   readonly ttl: Ttl
   /** Encodes the value to JSON and decodes it back; an entry that no longer decodes is a miss. */
-  readonly schema: Schema.Schema<A, I>
+  readonly schema: Schema.Codec<A, I>
   /** The tags `invalidate` drops the entry by. */
   readonly tags?: ReadonlyArray<string>
 }
@@ -53,7 +53,7 @@ export const makeCache = (store: CacheStore): CacheService => ({
     <A, I>({ key, ttl, schema, tags = [] }: CachedOptions<A, I>) =>
     <E, R>(effect: Effect.Effect<A, E, R>) =>
       Effect.gen(function* () {
-        const json = Schema.parseJson(schema)
+        const json = Schema.fromJsonString(schema)
         const hit = Option.flatMap(yield* store.get(key), Schema.decodeOption(json))
         if (Option.isSome(hit)) return hit.value
         // shortcut: concurrent misses each run `effect`; add a per-key lock if one is expensive.

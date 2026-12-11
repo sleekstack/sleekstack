@@ -150,13 +150,13 @@ export const printSchema = (t: TypeSchema | TaggedErrorSchema, alias: Alias): st
     case 'literal':
       return `Schema.Literal(${JSON.stringify(t.value)})`
     case 'union':
-      return `Schema.Union(${t.members.map((m) => printSchema(m, alias)).join(', ')})`
+      return `Schema.Union([${t.members.map((m) => printSchema(m, alias)).join(', ')}])`
     case 'array': {
       const array = `Schema.Array(${printSchema(t.element, alias)})`
       return t.readonly ? array : `Schema.mutable(${array})`
     }
     case 'record': {
-      const record = `Schema.Record({ key: Schema.String, value: ${printSchema(t.value, alias)} })`
+      const record = `Schema.Record(Schema.String, ${printSchema(t.value, alias)})`
       return t.readonly ? record : `Schema.mutable(${record})`
     }
     case 'object':
@@ -173,7 +173,7 @@ export const printSchema = (t: TypeSchema | TaggedErrorSchema, alias: Alias): st
 const errorSchema = (errors: readonly TaggedErrorSchema[], alias: Alias) =>
   errors.length === 0
     ? ''
-    : `, error: ${errors.length === 1 ? printSchema(errors[0]!, alias) : `Schema.Union(${errors.map((e) => printSchema(e, alias)).join(', ')})`}`
+    : `, error: ${errors.length === 1 ? printSchema(errors[0]!, alias) : `Schema.Union([${errors.map((e) => printSchema(e, alias)).join(', ')}])`}`
 
 /** One registry entry (`ServerServiceEntry` of `@sleekstack/start`) as an expression. */
 const entryCode = (c: Contract, alias: Alias) =>

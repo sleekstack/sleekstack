@@ -166,6 +166,6 @@ export const NewArticlePage = function* () {
 
 export const EditArticlePage = function* () {
   const a = yield* Effect.result(useLoader(editable))
-  if (a._tag === 'Left') return <div class="container page">The article could not be loaded: try again.</div>
-  return <Editor article={yield* useArticle(a.right)} saved={yield* useSaved} />
+  if (a._tag === 'Failure') return <div class="container page">The article could not be loaded: try again.</div>
+  return <Editor article={yield* useArticle(a.success)} saved={yield* useSaved} />
 }

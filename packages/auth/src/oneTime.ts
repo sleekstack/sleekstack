@@ -24,8 +24,8 @@ export interface VerifyOneTimeOptions<E, R> {
   readonly state: (subject: number | string) => Effect.Effect<Option.Option<string>, E, R>
 }
 
-const Payload = Schema.parseJson(
-  Schema.Struct({ p: Schema.String, sub: Schema.Union(Schema.Number, Schema.String), exp: Schema.Number }),
+const Payload = Schema.fromJsonString(
+  Schema.Struct({ p: Schema.String, sub: Schema.Union([Schema.Number, Schema.String]), exp: Schema.Number }),
 )
 
 const mac = (secret: Redacted.Redacted<string>, payload: string, state: string) =>

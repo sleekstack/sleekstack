@@ -203,8 +203,8 @@ const Comments = function* ({
   listed: Either.Either<ReadonlyArray<Comment>, unknown>
 }) {
   const [posted, setPosted] = yield* useLocal<Posted | null>(null)
-  if (listed._tag === 'Left') return <div>The comments could not be loaded: try again.</div>
-  const base = listed.right
+  if (listed._tag === 'Failure') return <div>The comments could not be loaded: try again.</div>
+  const base = listed.success
   yield* enterComments(base)
   const postedIds = (p: Posted | null) => (p?.base === base ? p.ids : [])
   const ids = [...postedIds(posted), ...base.map((c) => String(c.id))]

@@ -20,7 +20,7 @@ export interface Job {
 }
 
 /** A job's class: a `Schema.TaggedClass`, such as `class PruneTags extends Schema.TaggedClass<...>()(...)`. */
-export interface JobClass<A extends Job> extends Schema.Schema<A, any> {
+export interface JobClass<A extends Job> extends Schema.Codec<A, any> {
   readonly _tag: A['_tag']
 }
 
@@ -209,7 +209,7 @@ export const jobsLayer = (options: JobsOptions = {}): Layer.Layer<Jobs, never, D
       const queue: JobQueue = {
         dispatch: (job, { delay, unique = false } = {}) =>
           Effect.gen(function* () {
-            const schema = Schema.parseJson(job.constructor as unknown as Schema.Schema<Job, any>)
+            const schema = Schema.fromJsonString(job.constructor as unknown as Schema.Codec<Job, any>)
             const payload = yield* Schema.encodeEffect(schema)(job)
             const runAt = (yield* Clock.currentTimeMillis) + (delay ? Duration.toMillis(delay) : 0)
             const row = { tag: job._tag, payload, run_at: runAt, unique_key: unique ? `${job._tag}:${payload}` : null }
@@ -262,7 +262,7 @@ export const dispatch = (job: Job, options?: DispatchOptions): Effect.Effect<voi
 export const queued = <A extends Job>(job: JobClass<A>): Effect.Effect<ReadonlyArray<A>, never, Db> =>
   Effect.flatMap(Db, (sql) =>
     sql<{ payload: string }>`SELECT payload FROM sleek_jobs WHERE tag = ${job._tag} ORDER BY id`.pipe(
-      Effect.flatMap(Effect.forEach((row) => Schema.decodeUnknownEffect(Schema.parseJson(job))(row.payload))),
+      Effect.flatMap(Effect.forEach((row) => Schema.decodeUnknownEffect(Schema.fromJsonString(job))(row.payload))),
       Effect.orDie,
     ),
   )
@@ -284,7 +284,7 @@ export const handle = <A extends Job, R>(
       const jobs = yield* Jobs
       const context = yield* Effect.context<R>()
       yield* jobs.register(job._tag, {
-        decode: Schema.decodeUnknownEffect(Schema.parseJson(job)),
+        decode: Schema.decodeUnknownEffect(Schema.fromJsonString(job)),
         run: (j) => Effect.provide(handler(j as A), context),
         attempts: options.attempts ?? 3,
         backoff: Duration.decode(options.backoff ?? Duration.seconds(10)),

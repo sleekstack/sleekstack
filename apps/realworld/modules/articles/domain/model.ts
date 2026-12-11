@@ -46,7 +46,7 @@ export const UpdateArticle = Schema.partial(NewArticle)
 export type UpdateArticle = typeof UpdateArticle.Type
 
 /** `limit` and `offset` arrive as query strings on REST; a non-numeric one is a `ValidationError`. */
-const PageParam = Schema.optional(Schema.Union(Schema.String, Schema.Number))
+const PageParam = Schema.optional(Schema.Union([Schema.String, Schema.Number]))
 
 /** Paging for a list or the feed: `limit` defaults to 20 and clamps to [1, 100], `offset` to 0 and at least 0. */
 export const Page = Schema.Struct({ limit: PageParam, offset: PageParam })

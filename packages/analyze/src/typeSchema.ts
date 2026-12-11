@@ -232,7 +232,7 @@ export const methodSchema = (
       )
     const exported = exportName(sf, target)
     if (!exported) return cannot(`to "${name}", which "${file}" does not export as a value`)
-    // `Schema.Schema.All`: a Schema of any type, `never` included (invariance keeps `never` out of `Any`).
+    // `Schema.Top`: a Schema of any type, `never` included (invariance keeps `never` out of `Any`).
     const all = checker
       .getSymbolAtLocation(schemaNamespaceOf(n)!.name)
       ?.exports?.get(ts.escapeLeadingUnderscores('All'))

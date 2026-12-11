@@ -19,7 +19,7 @@ export type OpenApiDocument = {
   readonly components: { readonly schemas: Record<string, unknown> }
 }
 
-type AnySchema = Schema.Schema<any, any, any>
+type AnySchema = Schema.Codec<any, any, any>
 
 /** `/articles/:slug` and `/files/*path` as OpenAPI paths: `/articles/{slug}`, `/files/{path}`. */
 const pathOf = (pattern: string) => pattern.replace(/[:*](\w+)/g, '{$1}')

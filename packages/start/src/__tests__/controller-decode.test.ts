@@ -110,13 +110,10 @@ const discovered: { app: DiscoveredApp } = {
         ],
       ),
       queryEntry('struct', Schema.Struct({ tag: Tags, q: Schema.optional(Schema.String) })),
-      queryEntry('record', Schema.Record({ key: Schema.String, value: Tags })),
+      queryEntry('record', Schema.Record(Schema.String, Tags)),
       queryEntry(
         'union',
-        Schema.Union(
-          Schema.Struct({ kind: Schema.Literal('a'), tag: Tags }),
-          Schema.Struct({ kind: Schema.Literal('b') }),
-        ),
+        Schema.Union([Schema.Struct({ kind: Schema.Literal('a'), tag: Tags }), Schema.Struct({ kind: Schema.Literal('b') })]),
       ),
       queryEntry('class', Search),
       queryEntry(

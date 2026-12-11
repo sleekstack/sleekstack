@@ -3,7 +3,7 @@ import { Cause, ConfigProvider, Cron, Effect, Layer, Logger, Schema, TestClock, 
 import { describe, expect, it } from 'vitest'
 import { dispatch, handle, Jobs, jobsLayer, queued, runPending, schedule } from '../index'
 
-class Greet extends Schema.TaggedClass<Greet>()('Greet', { name: Schema.String, at: Schema.Date }) {}
+class Greet extends Schema.TaggedClass<Greet>()('Greet', { name: Schema.String, at: Schema.DateFromString }) {}
 class Flaky extends Schema.TaggedClass<Flaky>()('Flaky', {}) {}
 
 const quiet = Logger.replace(Logger.defaultLogger, Logger.none)

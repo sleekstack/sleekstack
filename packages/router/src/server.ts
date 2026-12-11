@@ -1,5 +1,5 @@
 import { type Node, renderToStream, renderToString } from '@sleekstack/ui'
-import { Cause, Context, Effect, Exit, Layer, Option, Runtime } from 'effect'
+import { Cause, Context, Effect, Exit, Layer, Option } from 'effect'
 import { Base, stripBase, withBase } from './base'
 import { fill, match, routeLayer, type RouteTable } from './index'
 import { type Held, Loaders, withLoaders } from './loader'
@@ -52,7 +52,7 @@ export const handle = async <T extends RouteTable>(
   const redirectTo = (to: string) => new Response(null, { status: 302, headers: { location: withBase(base, to) } })
   const href = (stripBase(base, url.pathname) ?? url.pathname) + url.search
   const all = new Map<string, Held>()
-  const runtime = opts.runtime ?? Runtime.defaultRuntime
+  const runtime = opts.runtime ?? Context.empty()
   const based = Layer.succeed(Base, base)
   const exit = await Effect.runPromiseExitWith(runtime)(
     Effect.provide(resolve(r, href, url.origin, true), Layer.merge(Layer.succeed(Loaders, all), based)),
@@ -90,7 +90,7 @@ export const handle = async <T extends RouteTable>(
         ? await renderToStream(page, { layer, onError, runtime, navigateOn, onHead })
         : await renderToString(page, { layer, onError, runtime, onHead })
     } catch (error) {
-      const e = Runtime.isFiberFailure(error) ? Cause.squash(error[Runtime.FiberFailureCauseId]) : error
+      const e = error
       if (!isControl(e)) return fail(Cause.die(error))
       ctl ??= e
     }

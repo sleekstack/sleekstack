@@ -59,10 +59,10 @@ describe('the printed Schemas over the wire', () => {
   const none = { kind: 'undefined' } as const
   const alias = (_file: string, name: string) => name
   class Invalid extends Schema.TaggedError<Invalid>()('Invalid', {
-    errors: Schema.Record({ key: Schema.String, value: Schema.Array(Schema.String) }),
+    errors: Schema.Record(Schema.String, Schema.Array(Schema.String)),
   }) {}
   const schemaOf = (description: TypeSchema | TaggedErrorSchema) =>
-    new Function('Schema', 'Invalid', `return ${printSchema(description, alias)}`)(Schema, Invalid) as Schema.Schema<
+    new Function('Schema', 'Invalid', `return ${printSchema(description, alias)}`)(Schema, Invalid) as Schema.Codec<
       any,
       any
     >
@@ -131,7 +131,7 @@ describe('the printed Schemas over the wire', () => {
   ])(
     'the %s string codec reads a path or query value from its text, and nothing else',
     (_, description, read, refused) => {
-      const decode = Schema.decodeUnknownEither(schemaOf(description))
+      const decode = Schema.decodeUnknownResult(schemaOf(description))
       expect(read.map(([text]) => Either.getOrThrow(decode(text)))).toEqual(read.map(([, value]) => value))
       expect(refused.filter((text) => Either.isRight(decode(text)))).toEqual([])
     },
@@ -160,7 +160,7 @@ describe('printSchema', () => {
     [{ kind: 'literal', value: 'a' }, 'Schema.Literal("a")'],
     [{ kind: 'literal', value: 1 }, 'Schema.Literal(1)'],
     [{ kind: 'literal', value: true }, 'Schema.Literal(true)'],
-    [{ kind: 'union', members: [str, { kind: 'null' }] }, 'Schema.Union(Schema.String, Schema.Null)'],
+    [{ kind: 'union', members: [str, { kind: 'null' }] }, 'Schema.Union([Schema.String, Schema.Null])'],
     [{ kind: 'array', readonly: true, element: str }, 'Schema.Array(Schema.String)'],
     [{ kind: 'array', readonly: false, element: str }, 'Schema.mutable(Schema.Array(Schema.String))'],
     [{ kind: 'object', properties: [] }, 'Schema.Struct({})'],
@@ -182,7 +182,7 @@ describe('printSchema', () => {
           { name: 'b', optional: false, type: { kind: 'union', members: [str, { kind: 'undefined' }] } },
         ],
       },
-      'Schema.Struct({ "a": Schema.optional(Schema.Undefined), "b": Schema.optional(Schema.Union(Schema.String, Schema.Undefined)) })',
+      'Schema.Struct({ "a": Schema.optional(Schema.Undefined), "b": Schema.optional(Schema.Union([Schema.String, Schema.Undefined])) })',
     ],
     [
       { kind: 'taggedError', name: 'Missing', file: 'src/errors.ts', fields: [] },
@@ -199,10 +199,10 @@ describe('printSchema', () => {
       'Schema.transform(Schema.String.pipe(Schema.check(Schema.isPattern(/^-?\\d+(\\.\\d+)?$/))), Schema.Finite, { strict: true, decode: Number, encode: String })',
     ],
     [{ kind: 'boolean', codec: 'string' }, 'Schema.BooleanFromString'],
-    [{ kind: 'record', readonly: true, value: str }, 'Schema.Record({ key: Schema.String, value: Schema.String })'],
+    [{ kind: 'record', readonly: true, value: str }, 'Schema.Record(Schema.String, Schema.String)'],
     [
       { kind: 'record', readonly: false, value: str },
-      'Schema.mutable(Schema.Record({ key: Schema.String, value: Schema.String }))',
+      'Schema.mutable(Schema.Record(Schema.String, Schema.String))',
     ],
   ])('%j prints %s', (description, expected) => expect(printSchema(description, alias)).toBe(expected))
 })
@@ -500,7 +500,7 @@ export const n: number = app
       import { Name as Name_2 } from "<root>/src/schemas.ts"
       const options = (file, m) => ({ file, wrap: m.wrap })
       const controllers = [
-        { route: "/users/[id]", pattern: "/users/:id", methods: { GET: { run: $1.GET, params: Schema.Struct({ "id": Schema.transform(Schema.String.pipe(Schema.check(Schema.isPattern(/^-?\\d+(\\.\\d+)?$/))), Schema.Finite, { strict: true, decode: Number, encode: String }) }), query: Schema.Struct({ "tags": Schema.optional(Schema.Union(Schema.Undefined, Schema.Array(Schema.String))), "full": Schema.optional(Schema.Union(Schema.Undefined, Schema.BooleanFromString)) }), success: Schema.Struct({ "id": Schema.Number, "tags": Schema.Array(Schema.String), "full": Schema.Boolean }) }, PUT: { run: $1.PUT, params: Schema.Struct({ "id": Schema.transform(Schema.String.pipe(Schema.check(Schema.isPattern(/^-?\\d+(\\.\\d+)?$/))), Schema.Finite, { strict: true, decode: Number, encode: String }) }), body: Schema.Struct({ "name": Name_2 }) } }, options: [options("app/_defaults.ts", $0), options("app/users/[id]/route.ts", $1)] },
+        { route: "/users/[id]", pattern: "/users/:id", methods: { GET: { run: $1.GET, params: Schema.Struct({ "id": Schema.transform(Schema.String.pipe(Schema.check(Schema.isPattern(/^-?\\d+(\\.\\d+)?$/))), Schema.Finite, { strict: true, decode: Number, encode: String }) }), query: Schema.Struct({ "tags": Schema.optional(Schema.Union([Schema.Undefined, Schema.Array(Schema.String)])), "full": Schema.optional(Schema.Union([Schema.Undefined, Schema.BooleanFromString])) }), success: Schema.Struct({ "id": Schema.Number, "tags": Schema.Array(Schema.String), "full": Schema.Boolean }) }, PUT: { run: $1.PUT, params: Schema.Struct({ "id": Schema.transform(Schema.String.pipe(Schema.check(Schema.isPattern(/^-?\\d+(\\.\\d+)?$/))), Schema.Finite, { strict: true, decode: Number, encode: String }) }), body: Schema.Struct({ "name": Name_2 }) } }, options: [options("app/_defaults.ts", $0), options("app/users/[id]/route.ts", $1)] },
       ]
       export default {
         controllers,

@@ -37,7 +37,7 @@ export interface TokenOptions {
 }
 
 const HEADER = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url')
-const Claims = Schema.parseJson(Schema.Struct({ sub: Schema.Union(Schema.Number, Schema.String), exp: Schema.Number }))
+const Claims = Schema.fromJsonString(Schema.Struct({ sub: Schema.Union([Schema.Number, Schema.String]), exp: Schema.Number }))
 
 const signature = (secret: Redacted.Redacted<string>, data: string) =>
   createHmac('sha256', Redacted.value(secret)).update(data).digest('base64url')

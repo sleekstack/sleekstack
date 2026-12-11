@@ -35,7 +35,7 @@ const varsOf = (text: string) => [...new Set(text.match(/\{\w+\}/g) ?? [])].sort
  * The Schema a translation of `source` decodes with: every key of `source`, each a plural where `source`'s is one, else
  * text with the same `{name}` variables. Decode it with `onExcessProperty: 'error'` to refuse unknown keys.
  */
-export const catalogSchema = <C extends Catalog>(source: C): Schema.Schema<C, unknown> =>
+export const catalogSchema = <C extends Catalog>(source: C): Schema.Codec<C, unknown> =>
   Schema.Struct(
     Object.fromEntries(
       Object.entries(source).map(([key, message]) => [
@@ -47,7 +47,7 @@ export const catalogSchema = <C extends Catalog>(source: C): Schema.Schema<C, un
           : PluralSchema,
       ]),
     ),
-  ) as unknown as Schema.Schema<C, unknown>
+  ) as unknown as Schema.Codec<C, unknown>
 
 /** Formats messages, dates and numbers for one locale. */
 export interface Translator<C extends Catalog> {

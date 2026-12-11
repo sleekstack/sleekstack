@@ -5,7 +5,7 @@ import { type AdapterTag, type FindError, findOf, ingest, type RecordAdapter } f
 import { recordAtom, slotOf } from './registry'
 
 /** What `defineRecord` takes: Effect Schema fields, with a string `id`. */
-export type RecordFields = Schema.Struct.Fields & { readonly id: Schema.Schema<string, any, any> }
+export type RecordFields = Schema.Struct.Fields & { readonly id: Schema.Codec<string, any, any> }
 
 /** A record type made by `defineRecord`: one shared value per id in each Store. */
 export interface RecordDefinition<T extends string, F extends RecordFields> {

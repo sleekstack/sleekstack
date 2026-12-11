@@ -84,9 +84,9 @@ export const sse = (channel: string, options: SseOptions = {}): Effect.Effect<Re
  * `Atom.make`, so a component reads the latest one. The browser reconnects when the connection drops. Empty where
  * there is no `EventSource` (on the server), so a server render shows what the page loaded.
  */
-export const follow = <A, I>(url: string, schema: Schema.Schema<A, I>): Stream.Stream<A> => {
+export const follow = <A, I>(url: string, schema: Schema.Codec<A, I>): Stream.Stream<A> => {
   if (typeof EventSource === 'undefined') return Stream.empty
-  const decode = Schema.decodeUnknownOption(Schema.parseJson(schema))
+  const decode = Schema.decodeUnknownOption(Schema.fromJsonString(schema))
   return Stream.asyncPush<A>((emit) =>
     Effect.acquireRelease(
       Effect.sync(() => {

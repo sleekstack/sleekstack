@@ -64,7 +64,7 @@ describe.each(stores)('%s cache', (_, layer) => {
 
   it('an entry keeps its value type through the schema', async () => {
     const value = { at: new Date(0), tags: ['a'] }
-    const schema = Schema.Struct({ at: Schema.Date, tags: Schema.Array(Schema.String) })
+    const schema = Schema.Struct({ at: Schema.DateFromString, tags: Schema.Array(Schema.String) })
     const read = Effect.succeed(value).pipe(cached({ key: 'v', ttl: '1 minute', schema }))
     expect(await run(Effect.andThen(read, read))).toEqual(value)
   })
@@ -97,7 +97,7 @@ describe('rateLimit', () => {
         yield* TestClock.adjust('15 seconds')
         const blocked = yield* login()
         yield* TestClock.adjust('45 seconds')
-        return [...first, blocked, yield* login()].map((e) => (e._tag === 'Left' ? e.left.retryAfter : 'ok'))
+        return [...first, blocked, yield* login()].map((e) => (e._tag === 'Failure' ? e.failure.retryAfter : 'ok'))
       }).pipe(Effect.provide(Layer.merge(memoryCache, TestContext.TestContext))),
     )
     expect(result).toEqual(['ok', 'ok', 45, 'ok'])

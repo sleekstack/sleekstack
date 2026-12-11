@@ -115,8 +115,8 @@ const Settings = function* ({ user }: { user: Account }) {
               </button>
             </form>
             <hr />
-            {mine._tag === 'Right' ? (
-              <MyArticles loaded={mine.right.articles} />
+            {mine._tag === 'Success' ? (
+              <MyArticles loaded={mine.success.articles} />
             ) : (
               <ErrorList errors={['Your articles could not be loaded: try again']} />
             )}

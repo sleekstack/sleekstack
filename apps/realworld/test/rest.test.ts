@@ -333,7 +333,7 @@ describe('auth and request errors', () => {
       return { status: response.status, body: await response.json() }
     }
     // The decode failure the HTTP face gives: issue paths start at the input part.
-    const decodeError = <A, I>(schema: Schema.Schema<A, I>, input: unknown) =>
+    const decodeError = <A, I>(schema: Schema.Codec<A, I>, input: unknown) =>
       Effect.runSync(Effect.flip(Schema.decodeUnknownEffect(schema)(input)))
     expect(await answer(new UnsupportedMediaType())).toEqual({
       status: 415,

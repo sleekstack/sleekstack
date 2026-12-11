@@ -15,7 +15,7 @@ export const BODY_LIMIT = 1024 * 1024
 /** Input or a response that does not match its Schema (or is not JSON), with one issue per field. */
 export class DecodeError extends Schema.TaggedError<DecodeError>()('DecodeError', {
   issues: Schema.Array(
-    Schema.Struct({ path: Schema.Array(Schema.Union(Schema.String, Schema.Number)), message: Schema.String }),
+    Schema.Struct({ path: Schema.Array(Schema.Union([Schema.String, Schema.Number])), message: Schema.String }),
   ),
 }) {}
 
@@ -34,14 +34,8 @@ const issue = (message: string): DecodeError => new DecodeError({ issues: [{ pat
  * A response body: `Success` / `Failure` (status 200), `Redirect` (302, no `Location`, so `fetch` hands it to the
  * caller instead of following it) and `NotFound` (404). A 400 body is an encoded `DecodeError`.
  */
-const Envelope = Schema.Union(
-  // JSON drops an `undefined` value (a `Schema.Void` success), so the key may be absent.
-  Schema.Struct({ _tag: Schema.Literal('Success'), value: Schema.optional(Schema.Unknown) }),
-  Schema.Struct({ _tag: Schema.Literal('Failure'), error: Schema.Unknown }),
-  Schema.Struct({ _tag: Schema.Literal('Redirect'), to: Schema.String }),
-  Schema.Struct({ _tag: Schema.Literal('NotFound') }),
-  DecodeError,
-)
+const Envelope = Schema.Union([// JSON drops an `undefined` value (a `Schema.Void` success), so the key may be absent.
+  Schema.Struct({ _tag: Schema.Literal('Success'), value: Schema.optional(Schema.Unknown) }), Schema.Struct({ _tag: Schema.Literal('Failure'), error: Schema.Unknown }), Schema.Struct({ _tag: Schema.Literal('Redirect'), to: Schema.String }), Schema.Struct({ _tag: Schema.Literal('NotFound') }), DecodeError])
 
 const json = (status: number, body: unknown) => Response.json(body, { status })
 const empty = (status: number, headers?: HeadersInit) => new Response(null, { status, headers })
@@ -72,11 +66,11 @@ type Fn<R> = ServerFn<string, AnySchema, AnySchema, AnySchema | undefined, R>
 const run = <R>(fn: Fn<R>, input: unknown) =>
   Effect.gen(function* () {
     const result = yield* Effect.result(fn(input))
-    if (result._tag === 'Right') {
-      const value = yield* Effect.orDie(Schema.encodeEffect(fn.success)(result.right))
+    if (result._tag === 'Success') {
+      const value = yield* Effect.orDie(Schema.encodeEffect(fn.success)(result.success))
       return json(200, { _tag: 'Success', value })
     }
-    const e = result.left
+    const e = result.failure
     if (e instanceof Redirect) return json(302, { _tag: 'Redirect', to: e.to })
     if (e instanceof NotFound) return json(404, { _tag: 'NotFound' })
     if (fn.error && Schema.is(fn.error)(e))
@@ -111,8 +105,8 @@ export const endpoint =
         return json(400, Schema.encodeSync(DecodeError)(issue('Malformed JSON')))
       }
       const input = yield* Effect.result(Schema.decodeUnknownEffect(fn.input, { errors: 'all' })(body))
-      if (input._tag === 'Left') return json(400, Schema.encodeSync(DecodeError)(decodeError(input.left)))
-      return yield* run(fn, input.right)
+      if (input._tag === 'Failure') return json(400, Schema.encodeSync(DecodeError)(decodeError(input.failure)))
+      return yield* run(fn, input.success)
     })
 
 /**
@@ -198,10 +192,10 @@ export const formEndpoint =
       const back = localPath(request.headers.get('referer'), url.origin) ?? '/'
       const next = localPath(form.get('_next'), url.origin) ?? back
       const input = yield* Effect.result(Schema.decodeUnknownEffect(fn.input)(fieldsOf(form)))
-      if (input._tag === 'Left') return seeOther(withError(back, 'DecodeError'))
-      const result = yield* Effect.result(fn(input.right))
-      if (result._tag === 'Right') return seeOther(next)
-      const e = result.left
+      if (input._tag === 'Failure') return seeOther(withError(back, 'DecodeError'))
+      const result = yield* Effect.result(fn(input.success))
+      if (result._tag === 'Success') return seeOther(next)
+      const e = result.failure
       if (e instanceof Redirect) return seeOther(e.to)
       if (e instanceof NotFound) return empty(404)
       if (fn.error && Schema.is(fn.error)(e)) return seeOther(withError(back, (e as { _tag?: string })._tag ?? 'Error'))

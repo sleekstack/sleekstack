@@ -4,7 +4,7 @@ import type { Effect, Layer, Schema } from 'effect'
 import type { Method } from './controller'
 import type { ServerServiceEntry } from './service'
 
-type AnySchema = Schema.Schema<any, any, never>
+type AnySchema = Schema.Codec<any, any, never>
 
 /**
  * One Controller Method as the discovered app carries it: the exported function and the Schemas read from its

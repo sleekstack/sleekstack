@@ -31,7 +31,7 @@ describe('notifications', () => {
             Effect.flatMap(realtime.subscribe(notificationsChannel(1)), (s) => Stream.runCollect(Stream.take(s, 3))),
           ),
         )
-        yield* Effect.yieldNow()
+        yield* Effect.yieldNow
         yield* notify(1, followed)
         yield* notify(2, followed)
         yield* notify(1, followed)

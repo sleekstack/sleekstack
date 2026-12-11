@@ -22,7 +22,7 @@ const entry = (
   options: ControllerEntry['options'] = [],
 ): ControllerEntry => ({ route: pattern, pattern, methods, options })
 
-const params = Schema.Record({ key: Schema.String, value: Schema.String })
+const params = Schema.Record(Schema.String, Schema.String)
 const echo: ControllerMethodEntry = { params, run: ({ params }) => Effect.succeed(params) }
 const answer = (value: unknown): ControllerMethodEntry => ({ run: () => Effect.succeed(value) })
 

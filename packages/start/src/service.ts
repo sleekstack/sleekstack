@@ -1,7 +1,7 @@
 import type { Context } from 'effect'
 import { Schema } from 'effect'
 
-type AnySchema = Schema.Schema<any, any, never>
+type AnySchema = Schema.Codec<any, any, never>
 
 /** One method's Schemas, as the generated registry writes them. */
 export interface ServerServiceMethodSchemas {
@@ -27,7 +27,7 @@ export type ServerServiceEntryOf<Tags> =
 export const taggedError = <A extends { readonly _tag: string }, Fields extends Schema.Struct.Fields>(
   Class: new (args: any) => A,
   fields: Fields,
-): Schema.Schema<A, Schema.Struct.Encoded<Fields> & { readonly _tag: string }, Schema.Struct.Context<Fields>> => {
+): Schema.Codec<A, Schema.Struct.Encoded<Fields> & { readonly _tag: string }, Schema.Struct.Context<Fields>> => {
   // `Data.TaggedError(tag)` names its prototype after the tag.
   const tag: string = Class.prototype.name
   return Schema.transform(Schema.Struct({ _tag: Schema.Literal(tag), ...fields }), Schema.instanceOf(Class), {

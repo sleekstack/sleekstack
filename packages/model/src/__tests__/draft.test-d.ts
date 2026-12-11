@@ -44,7 +44,7 @@ const Note = { schema: () => Schema.String, create: () => '', toDto: Effect.succ
   string
 >
 const When = {
-  schema: () => Schema.DateFromSelf,
+  schema: () => Schema.Date,
   create: () => new Date(0),
   toDto: Effect.succeed,
 } satisfies DraftSpec<Date, Date>

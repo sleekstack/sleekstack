@@ -152,7 +152,8 @@ const live = (props: { fallback: Child; children?: Child }) =>
           return Effect.flatMap(Effect.exit(run), (exit) =>
             Exit.isFailure(exit) ? Effect.failCause(exit.cause) : emit(resolved, info, props),
           )
-        return Effect.flatMap(Effect.map(Effect.forkDetach(run), counted), (fiber) =>
+        // Started at once, as a fiber's first run was in Effect 3: content that needs no wait is set before this run ends.
+        return Effect.flatMap(Effect.map(Effect.forkDetach(run, { startImmediately: true }), counted), (fiber) =>
           Effect.flatMap(Scope.addFinalizer(scope, Effect.sync(() => fiber.interruptUnsafe())), () => emit(content, info, props)),
         )
       }

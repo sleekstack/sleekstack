@@ -31,7 +31,7 @@ export type StartOptions<R = never> = AppLayer<R> & {
    * from the server state. The app owns it: the router never disposes it, not even in `dispose()`. Without it each page
    * gets a new Store, disposed when the page goes.
    */
-  readonly store?: Store['Type']
+  readonly store?: Store['Service']
   /**
    * The path the app's pages sit under (`/de`), `''` for none: routes match without it, the address bar shows it, and
    * the pages read it as `Base`. A link outside it, or with `hreflang`, loads its document.
@@ -82,7 +82,7 @@ export const startRouter = async <T extends RouteTable, R>(
   let shown = here(location)
   let nav: Fiber.Fiber<void, unknown> | undefined
   // The latest navigation's record, which its loaders and the page it shows read through `Navigating`.
-  let current: Navigating['Type'] | undefined
+  let current: Navigating['Service'] | undefined
   let mounted: Mounted | undefined
   // The routed page shown (not an intercepted one in a slot): what an intercepting route keeps on screen.
   let page: { readonly code: PageCode; readonly match: Match } | undefined
@@ -122,7 +122,7 @@ export const startRouter = async <T extends RouteTable, R>(
     const settled = (h: Held) => !h.load && h.expires === undefined
     const stale = new Set([...all.values()].filter(settled))
     if (current) delete current.stale
-    const rec: Navigating['Type'] = (current = { stale })
+    const rec: Navigating['Service'] = (current = { stale })
     const intercept = interceptOf(href)
     const under = page
     const run = Effect.gen(function* () {

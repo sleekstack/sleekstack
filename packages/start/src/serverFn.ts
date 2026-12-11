@@ -2,7 +2,7 @@ import type { NotFound, Redirect } from '@sleekstack/router'
 import { Effect, type Schema } from 'effect'
 import type { ServerServiceEntry } from './service'
 
-export type AnySchema = Schema.Schema<any, any, never>
+export type AnySchema = Schema.Codec<any, any, never>
 
 /** The declared error's type: `never` when the method declares none. */
 export type ErrorOf<Err> = Err extends AnySchema ? Schema.Schema.Type<Err> : never

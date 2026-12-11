@@ -154,7 +154,12 @@ describe('handle', () => {
 describe('startRouter', () => {
   let nav: Navigation | undefined
   const container = () => document.body.firstElementChild!
-  const flush = () => act(() => new Promise((r) => setTimeout(r, 0)))
+  // Effect 4 resumes fibers on later macrotasks (setImmediate): drain a few of those, then a timer turn.
+  const flush = () =>
+    act(async () => {
+      for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r))
+      await new Promise((r) => setTimeout(r, 10))
+    })
   beforeAll(() => {
     window.scrollTo = vi.fn() as never
   })
@@ -281,7 +286,7 @@ describe('startRouter', () => {
       Schema.String,
       Effect.map(useLoader(gated), (s) => `${s}!`),
     )
-    const away = loader('away', Schema.String, Effect.andThen(Effect.yieldNow(), redirect('/users/1')))
+    const away = loader('away', Schema.String, Effect.andThen(Effect.yieldNow, redirect('/users/1')))
     const watch = (l: Loader<string, string, any, any>) => () =>
       jsx(
         () =>

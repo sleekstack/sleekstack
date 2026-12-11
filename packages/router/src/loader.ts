@@ -5,14 +5,14 @@ import { Route, routeLayer, type Match } from './index'
 /** A route's loader: an Effect run for the matched route, its result read by the page with `useLoader`. */
 export interface Loader<A, I, E = never, R = never> {
   readonly key: string
-  readonly schema: Schema.Schema<A, I>
+  readonly schema: Schema.Codec<A, I>
   readonly load: Effect.Effect<A, E, R>
 }
 
 /** Declares a loader. `key` names it in the transfer payload; `schema` encodes its result for the client (R12). */
 export const loader = <A, I, E = never, R = never>(
   key: string,
-  schema: Schema.Schema<A, I>,
+  schema: Schema.Codec<A, I>,
   load: Effect.Effect<A, E, R>,
 ): Loader<A, I, E, R> => ({ key, schema, load })
 
@@ -45,12 +45,13 @@ const start = <A, I, E, R>(
   all: Map<string, Held>,
   key: string,
   load: Effect.Effect<A, E, R>,
-  schema: Schema.Schema<A, I>,
+  schema: Schema.Codec<A, I>,
   e: Held,
 ) =>
   Effect.gen(function* () {
     all.set(key, e)
-    e.load = yield* Effect.forkDetach(
+    // Started at once, as in Effect 3; a load that succeeded without waiting has already cleared `load` itself.
+    const fiber = yield* Effect.forkDetach(
       Effect.flatMap(load, (value) =>
         Effect.map(Effect.orDie(Schema.encodeEffect(schema)(value)), (encoded) => {
           Object.assign(e, { value, encoded, load: undefined, prior: undefined })
@@ -65,7 +66,10 @@ const start = <A, I, E, R>(
           }),
         ),
       ),
+      { startImmediately: true },
     )
+    const done = fiber.pollUnsafe()
+    if (!done || Exit.isFailure(done)) e.load = fiber
     return e
   })
 
@@ -123,6 +127,7 @@ export const useLoader = <A, I, E, R>(l: Loader<A, I, E, R>): Effect.Effect<A, E
     }
     held ??= yield* start(all, key, l.load, l.schema, { readers: 0 })
     const e = held
+    if (!e.load) return e.value as A
     e.readers++
     return yield* (Fiber.join(e.load!) as Effect.Effect<A, E>).pipe(
       Effect.ensuring(Effect.sync(() => e.readers--)),
