@@ -86,9 +86,11 @@ A layout or page exports `metadata`: a title, description, canonical URL and Ope
 
 ## Site files
 
-The files crawlers and browsers ask a site for are Controllers at their own names: a folder named `sitemap.xml`, `robots.txt` or `manifest.webmanifest` with a `route.ts`. `sitemap(entries)`, `robots({ rules, sitemap })` and `manifest(members)` from `@sleekstack/start` write each answer with its content type. The app lists every article, keeps crawlers off a viewer's own pages, and names its icon, a file in `public/`:
+The files crawlers and browsers ask a site for are Controllers at their own names: a folder named `sitemap.xml`, `robots.txt` or `manifest.webmanifest` with a `route.ts`. `sitemap(entries)`, `sitemapIndex(sitemaps)`, `robots({ rules, sitemap })` and `manifest(members)` from `@sleekstack/start` write each answer with its content type. The app's `sitemap.xml` is an index of sitemap files, one per hundred articles, so every article is listed however many there are. It also keeps crawlers off a viewer's own pages and names its icon, a file in `public/`:
 
 <include>../../../realworld/app/sitemap.xml/route.ts</include>
+
+<include>../../../realworld/app/sitemap/[file]/route.ts</include>
 
 <include>../../../realworld/app/robots.txt/route.ts</include>
 
