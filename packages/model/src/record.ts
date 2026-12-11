@@ -16,7 +16,7 @@ export interface RecordDefinition<T extends string, F extends RecordFields> {
   /** Decodes `wire` with the fields' Schema and replaces the record of its id; a failure writes nothing. */
   readonly push: (
     wire: Schema.Struct.Encoded<F>,
-  ) => Effect.Effect<Schema.Schema.Type<Schema.Struct<F>>, ParseResult.ParseError, Store | Schema.Struct.Context<F>>
+  ) => Effect.Effect<Schema.Schema.Type<Schema.Struct<F>>, Schema.SchemaError, Store | Schema.Struct.Context<F>>
   /** Empties the record of `id`; its atom stays, and a later `push` fills it again. */
   readonly evict: (id: string) => Effect.Effect<void, never, Store>
 }
@@ -39,7 +39,7 @@ export interface AdaptedRecord<
     id: string,
   ) => Effect.Effect<
     Schema.Schema.Type<Schema.Struct<F>>,
-    FindError<Ad> | ParseResult.ParseError,
+    FindError<Ad> | Schema.SchemaError,
     Store | Context.Tag.Identifier<Ad> | Schema.Struct.Context<F>
   >
 }
@@ -65,7 +65,7 @@ export function defineRecord<const T extends string, F extends RecordFields>(
 ): RecordDefinition<T, F> {
   type A = Schema.Schema.Type<Schema.Struct<F>>
   const schema = Schema.Struct(def.fields)
-  const decodeRaw = Schema.decodeUnknown(schema)
+  const decodeRaw = Schema.decodeUnknownEffect(schema)
   const decode = (wire: unknown) => decodeRaw(wire)
   const idOf = (record: A) => (record as unknown as { readonly id: string }).id
   const base: RecordDefinition<T, F> = {

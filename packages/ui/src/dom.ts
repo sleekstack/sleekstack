@@ -29,6 +29,7 @@ import {
   runScopes,
   Store,
   counted,
+  endScope,
 } from './reactive'
 import { checkAttr, checkTag } from './string'
 import { documentHead, HeadSink } from './head'
@@ -63,39 +64,39 @@ interface BoundAttrs {
 export interface Events {
   bindings: Readonly<Record<string, EventBinding>>
   readonly listeners: Map<string, (event: Event) => void>
-  readonly fibers: Set<Fiber.RuntimeFiber<void, unknown>>
+  readonly fibers: Set<Fiber.Fiber<void, unknown>>
   // The form action's latest run: the next submit interrupts it.
-  action?: Fiber.RuntimeFiber<void, unknown> | undefined
+  action?: Fiber.Fiber<void, unknown> | undefined
   dead: boolean
 }
 // The live children of a host (an instance's or the mount's) and the run scopes of its untracked components.
 interface Owner {
   lives: Array<Live>
-  scopes: Array<Scope.CloseableScope>
+  scopes: Array<Scope.Closeable>
 }
 export interface Instance extends Owner {
   host: HTMLElement
   rerun: Effect.Effect<Node>
   unsubs: Array<() => void>
-  fiber: Fiber.RuntimeFiber<Node, unknown> | undefined
+  fiber: Fiber.Fiber<Node, unknown> | undefined
   // Epoch a re-run is queued for (-1: none); per epoch so a stale queue never blocks a newer subscription set.
   queued: number
   // Bumped by `unwatch`, so a change queued under an older subscription set is dropped.
   epoch: number
   dead: boolean
   // Scope of the run whose DOM is committed; closed when that DOM is replaced or dropped.
-  scope: Scope.CloseableScope | undefined
+  scope: Scope.Closeable | undefined
   // Frame of the committed run: its slots are the instance's own.
   frame: RunFrame | undefined
   // The node whose run is committed; a parent that returns this same node did not re-run the instance.
   node: ReactiveNode
 }
 
-const closeScope = (scope: Scope.CloseableScope | undefined): void => {
+const closeScope = (scope: Scope.Closeable | undefined): void => {
   if (scope) closeNow(scope)
 }
 // Replaces a list of run scopes: closes the old ones except those the new list keeps (a reused row's scopes are in both).
-const closeExcept = (old: ReadonlyArray<Scope.CloseableScope>, keep: ReadonlyArray<Scope.CloseableScope>): void => {
+const closeExcept = (old: ReadonlyArray<Scope.Closeable>, keep: ReadonlyArray<Scope.Closeable>): void => {
   if (old.length === 0) return
   if (keep.length === 0) return old.forEach(closeScope)
   const kept = new Set(keep)
@@ -212,7 +213,7 @@ interface Plan {
   readonly after: Array<() => void>
   readonly created: Array<Live>
   readonly dropped: Array<Live>
-  readonly scopes: Array<Scope.CloseableScope>
+  readonly scopes: Array<Scope.Closeable>
   readonly post: Post
 }
 const plan = (p: Post = post()): Plan => ({ ops: [], after: [], created: [], dropped: [], scopes: [], post: p })
@@ -229,7 +230,7 @@ const commit = (p: Plan): void => {
 export type Leaf = Exclude<Node, FragmentNode>
 export const flat = (
   nodes: ReadonlyArray<Node>,
-  scopes: Array<Scope.CloseableScope>,
+  scopes: Array<Scope.Closeable>,
   out: Array<Leaf> = [],
 ): Array<Leaf> => {
   for (const n of nodes) {
@@ -243,7 +244,7 @@ export const flat = (
   return out
 }
 // Children with no `Fragment` among them are their own leaves.
-const leaves = (nodes: ReadonlyArray<Node>, scopes: Array<Scope.CloseableScope>): ReadonlyArray<Leaf> => {
+const leaves = (nodes: ReadonlyArray<Node>, scopes: Array<Scope.Closeable>): ReadonlyArray<Leaf> => {
   for (const n of nodes) if (n._tag === 'Fragment') return flat(nodes, scopes)
   return nodes as ReadonlyArray<Leaf>
 }
@@ -318,8 +319,8 @@ const fork = (
   run: () => unknown,
   context: EventBinding['context'],
   onError?: OnError,
-): Fiber.RuntimeFiber<void, unknown> | undefined => {
-  let fiber: Fiber.RuntimeFiber<void, unknown>
+): Fiber.Fiber<void, unknown> | undefined => {
+  let fiber: Fiber.Fiber<void, unknown>
   try {
     fiber = counted(Effect.runFork(Effect.provide(handled(label, run()), context)))
   } catch (error) {
@@ -332,7 +333,7 @@ const fork = (
   fiber.addObserver((exit) => {
     release()
     ev.fibers.delete(fiber)
-    if (Exit.isFailure(exit) && !Cause.isInterruptedOnly(exit.cause)) safeReport(exit.cause, onError)
+    if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) safeReport(exit.cause, onError)
   })
   return fiber
 }
@@ -391,7 +392,7 @@ export const build = (
   node: Leaf,
   key: string | undefined,
   env: Env,
-  scopes: Array<Scope.CloseableScope>,
+  scopes: Array<Scope.Closeable>,
 ): Live | null => {
   try {
     const keyed = key === undefined ? {} : { key }
@@ -449,7 +450,7 @@ export const build = (
 const buildAll = (
   nodes: ReadonlyArray<Node>,
   env: Env,
-  scopes: Array<Scope.CloseableScope>,
+  scopes: Array<Scope.Closeable>,
   parent: globalThis.Node,
 ): Array<Live> => {
   const list = leaves(nodes, scopes)
@@ -563,7 +564,7 @@ const committed = (node: ReactiveNode): void => {
   if (node.pending?.frame) commitSlots(node.pending.frame)
 }
 // Closes the untracked scopes a commit replaced; one still in the new set (re-emitted content) stays open.
-const replaceScopes = (inst: Instance, next: Array<Scope.CloseableScope>): void => {
+const replaceScopes = (inst: Instance, next: Array<Scope.Closeable>): void => {
   closeExcept(inst.scopes.splice(0), next)
   inst.scopes = next
 }
@@ -756,7 +757,7 @@ const rerun = (inst: Instance, env: Env): void => {
     }
     inst.fiber = undefined
     if (Exit.isSuccess(exit)) swap(inst, exit.value, env)
-    else if (!Cause.isInterruptedOnly(exit.cause)) safeReport(exit.cause, env.onError)
+    else if (!Cause.hasInterruptsOnly(exit.cause)) safeReport(exit.cause, env.onError)
   })
 }
 
@@ -830,7 +831,7 @@ export const mount = <E, A, LE = never>(
 ): Promise<Mounted> => start(app, opts)
 
 /** Builds the first lives into `container` from the first run's node; mutates the DOM directly (no plan). */
-export type Adopt = (container: Element, node: Node, env: Env, scopes: Array<Scope.CloseableScope>) => Array<Live>
+export type Adopt = (container: Element, node: Node, env: Env, scopes: Array<Scope.Closeable>) => Array<Live>
 
 /** Whether `container` already carries renderer state (a mount or hydrate, live or disposed). */
 export const owned = (container: Element): boolean => states.has(container)
@@ -866,7 +867,7 @@ export const start = async <E, A, LE = never>(
     try {
       frame.seen = undefined
       commitSlots(frame)
-      await Effect.runPromise(Scope.close(scope, Exit.void))
+      await Effect.runPromise(endScope(scope, Exit.void))
     } finally {
       if (!opts.store) await store.dispose()
     }

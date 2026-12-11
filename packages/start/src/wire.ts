@@ -20,7 +20,7 @@ export class DecodeError extends Schema.TaggedError<DecodeError>()('DecodeError'
 }) {}
 
 /** A `ParseError` as a `DecodeError`, one issue per field. */
-export const decodeError = (error: ParseResult.ParseError): DecodeError =>
+export const decodeError = (error: Schema.SchemaError): DecodeError =>
   new DecodeError({
     issues: ParseResult.ArrayFormatter.formatErrorSync(error).map((i) => ({
       path: i.path.map((p) => (typeof p === 'number' ? p : String(p))),
@@ -71,16 +71,16 @@ type Fn<R> = ServerFn<string, AnySchema, AnySchema, AnySchema | undefined, R>
 
 const run = <R>(fn: Fn<R>, input: unknown) =>
   Effect.gen(function* () {
-    const result = yield* Effect.either(fn(input))
+    const result = yield* Effect.result(fn(input))
     if (result._tag === 'Right') {
-      const value = yield* Effect.orDie(Schema.encode(fn.success)(result.right))
+      const value = yield* Effect.orDie(Schema.encodeEffect(fn.success)(result.right))
       return json(200, { _tag: 'Success', value })
     }
     const e = result.left
     if (e instanceof Redirect) return json(302, { _tag: 'Redirect', to: e.to })
     if (e instanceof NotFound) return json(404, { _tag: 'NotFound' })
     if (fn.error && Schema.is(fn.error)(e))
-      return json(200, { _tag: 'Failure', error: yield* Effect.orDie(Schema.encode(fn.error)(e)) })
+      return json(200, { _tag: 'Failure', error: yield* Effect.orDie(Schema.encodeEffect(fn.error)(e)) })
     // Undeclared: the error sink gets it and the caller an opaque 500.
     return yield* Effect.fail(e)
   })
@@ -110,7 +110,7 @@ export const endpoint =
       } catch {
         return json(400, Schema.encodeSync(DecodeError)(issue('Malformed JSON')))
       }
-      const input = yield* Effect.either(Schema.decodeUnknown(fn.input, { errors: 'all' })(body))
+      const input = yield* Effect.result(Schema.decodeUnknownEffect(fn.input, { errors: 'all' })(body))
       if (input._tag === 'Left') return json(400, Schema.encodeSync(DecodeError)(decodeError(input.left)))
       return yield* run(fn, input.right)
     })
@@ -124,13 +124,13 @@ export const decodeResult = (
   body: unknown,
 ): Effect.Effect<unknown, unknown> =>
   Effect.gen(function* () {
-    const envelope = yield* Schema.decodeUnknown(Envelope)(body)
+    const envelope = yield* Schema.decodeUnknownEffect(Envelope)(body)
     switch (envelope._tag) {
       case 'Success':
-        return yield* Schema.decodeUnknown(fn.success)(envelope.value)
+        return yield* Schema.decodeUnknownEffect(fn.success)(envelope.value)
       case 'Failure':
         if (!fn.error) return yield* issue('A failure the function does not declare')
-        return yield* Effect.flatMap(Schema.decodeUnknown(fn.error)(envelope.error), Effect.fail)
+        return yield* Effect.flatMap(Schema.decodeUnknownEffect(fn.error)(envelope.error), Effect.fail)
       case 'Redirect':
         return yield* new Redirect({ to: envelope.to })
       case 'NotFound':
@@ -197,9 +197,9 @@ export const formEndpoint =
       const form = new URLSearchParams(text)
       const back = localPath(request.headers.get('referer'), url.origin) ?? '/'
       const next = localPath(form.get('_next'), url.origin) ?? back
-      const input = yield* Effect.either(Schema.decodeUnknown(fn.input)(fieldsOf(form)))
+      const input = yield* Effect.result(Schema.decodeUnknownEffect(fn.input)(fieldsOf(form)))
       if (input._tag === 'Left') return seeOther(withError(back, 'DecodeError'))
-      const result = yield* Effect.either(fn(input.right))
+      const result = yield* Effect.result(fn(input.right))
       if (result._tag === 'Right') return seeOther(next)
       const e = result.left
       if (e instanceof Redirect) return seeOther(e.to)

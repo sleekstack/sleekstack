@@ -49,7 +49,7 @@ describe('sqlite', () => {
         const orphan = yield* Effect.flip(sql`INSERT INTO posts ${sql.insert({ author_id: 999 })}`)
         const rolledBack = yield* Effect.flip(
           sql.withTransaction(
-            Effect.zipRight(
+            Effect.andThen(
               sql`INSERT INTO users ${sql.insert({ name: 'bob', admin: false })}`,
               sql`INSERT INTO users ${sql.insert({ name: 'ada', admin: false })}`,
             ),

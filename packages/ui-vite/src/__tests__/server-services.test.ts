@@ -196,7 +196,7 @@ describe('printSchema', () => {
     [{ kind: 'ref', file: 'schemas.ts', name: 'User' }, 'User@schemas.ts'],
     [
       { kind: 'number', codec: 'string' },
-      'Schema.transform(Schema.String.pipe(Schema.pattern(/^-?\\d+(\\.\\d+)?$/)), Schema.Finite, { strict: true, decode: Number, encode: String })',
+      'Schema.transform(Schema.String.pipe(Schema.check(Schema.isPattern(/^-?\\d+(\\.\\d+)?$/))), Schema.Finite, { strict: true, decode: Number, encode: String })',
     ],
     [{ kind: 'boolean', codec: 'string' }, 'Schema.BooleanFromString'],
     [{ kind: 'record', readonly: true, value: str }, 'Schema.Record({ key: Schema.String, value: Schema.String })'],
@@ -500,7 +500,7 @@ export const n: number = app
       import { Name as Name_2 } from "<root>/src/schemas.ts"
       const options = (file, m) => ({ file, wrap: m.wrap })
       const controllers = [
-        { route: "/users/[id]", pattern: "/users/:id", methods: { GET: { run: $1.GET, params: Schema.Struct({ "id": Schema.transform(Schema.String.pipe(Schema.pattern(/^-?\\d+(\\.\\d+)?$/)), Schema.Finite, { strict: true, decode: Number, encode: String }) }), query: Schema.Struct({ "tags": Schema.optional(Schema.Union(Schema.Undefined, Schema.Array(Schema.String))), "full": Schema.optional(Schema.Union(Schema.Undefined, Schema.BooleanFromString)) }), success: Schema.Struct({ "id": Schema.Number, "tags": Schema.Array(Schema.String), "full": Schema.Boolean }) }, PUT: { run: $1.PUT, params: Schema.Struct({ "id": Schema.transform(Schema.String.pipe(Schema.pattern(/^-?\\d+(\\.\\d+)?$/)), Schema.Finite, { strict: true, decode: Number, encode: String }) }), body: Schema.Struct({ "name": Name_2 }) } }, options: [options("app/_defaults.ts", $0), options("app/users/[id]/route.ts", $1)] },
+        { route: "/users/[id]", pattern: "/users/:id", methods: { GET: { run: $1.GET, params: Schema.Struct({ "id": Schema.transform(Schema.String.pipe(Schema.check(Schema.isPattern(/^-?\\d+(\\.\\d+)?$/))), Schema.Finite, { strict: true, decode: Number, encode: String }) }), query: Schema.Struct({ "tags": Schema.optional(Schema.Union(Schema.Undefined, Schema.Array(Schema.String))), "full": Schema.optional(Schema.Union(Schema.Undefined, Schema.BooleanFromString)) }), success: Schema.Struct({ "id": Schema.Number, "tags": Schema.Array(Schema.String), "full": Schema.Boolean }) }, PUT: { run: $1.PUT, params: Schema.Struct({ "id": Schema.transform(Schema.String.pipe(Schema.check(Schema.isPattern(/^-?\\d+(\\.\\d+)?$/))), Schema.Finite, { strict: true, decode: Number, encode: String }) }), body: Schema.Struct({ "name": Name_2 }) } }, options: [options("app/_defaults.ts", $0), options("app/users/[id]/route.ts", $1)] },
       ]
       export default {
         controllers,
@@ -846,7 +846,7 @@ describe('RPC Files', () => {
   it('generate the Tag, the registry entry, the implementation Layer and the client, sharing one Tag object', async () => {
     const { server, src, load } = await serve({ ...serverApp, ...rpcApp })
     expect(await load(RPC)).toBe(
-      `import { Context } from 'effect'\nexport const Comments = Context.GenericTag("Comments")\n`,
+      `import { Context } from 'effect'\nexport const Comments = Context.Service("Comments")\n`,
     )
     expect(await load(REGISTRY)).toMatch(
       /import \{ Comments as (Comments_\d+) \} from "virtual:sleek\/rpc"\n[^]*\{ tag: \1, methods: \{ "add": [^]*"delete": \{ input: Schema\.Number, success: Schema\.Void, error: taggedError\(CommentMissing_\d+, \{ "id": Schema\.Number \}\) \}/,
@@ -863,7 +863,7 @@ describe('RPC Files', () => {
     expect(services.map((s: { entry: { tag: unknown } }) => s.entry.tag)).toEqual([Comments])
     expect(services[0].entry.tag).toBe(Comments)
     const client = await Effect.runPromise(Effect.scoped(Layer.build((await server.ssrLoadModule(CLIENT)).default)))
-    expect(Object.keys(Context.unsafeGet(client, Comments)).sort()).toEqual(['add', 'delete', 'list'])
+    expect(Object.keys(Context.getUnsafe(client, Comments)).sort()).toEqual(['add', 'delete', 'list'])
 
     // The wire id is <Service>.<method>; a cross-origin call is refused.
     const { app } = await server.ssrLoadModule(path.join(src, 'server.ts'))

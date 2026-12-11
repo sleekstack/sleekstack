@@ -35,7 +35,7 @@ interface RuntimeSlot {
   /** The runtime for the current config, created lazily; reset when its build fails. */
   runtime: ManagedRuntime.ManagedRuntime<any, any> | undefined
   /** In-flight `runEffect` fibers, interrupted on reconfigure before the runtime is disposed. */
-  fibers: Set<Fiber.RuntimeFiber<any, any>>
+  fibers: Set<Fiber.Fiber<any, any>>
 }
 
 const getSlot = (): RuntimeSlot =>
@@ -160,7 +160,7 @@ export async function runEffect<A, E, R>(effect: Effect.Effect<A, E, R>, options
     // A failed build is not cached: the next call builds again.
     if (slot.runtime === runtime) slot.runtime = undefined
     const controlFlow = findControlFlow(failure, isControlFlow)
-    if (controlFlow === undefined && !Cause.isInterruptedOnly(failure)) report(config, failure, 'build')
+    if (controlFlow === undefined && !Cause.hasInterruptsOnly(failure)) report(config, failure, 'build')
     await disposeReported(config, runtime)
     if (controlFlow !== undefined) throw controlFlow.value
     // Reject exactly as `Effect.runPromise` would.
@@ -174,6 +174,6 @@ export async function runEffect<A, E, R>(effect: Effect.Effect<A, E, R>, options
   const cause = exit.cause
   const controlFlow = findControlFlow(cause, isControlFlow)
   if (controlFlow !== undefined) throw controlFlow.value
-  if (!Cause.isInterruptedOnly(cause) && Cause.isDie(cause)) report(config, cause, 'call')
+  if (!Cause.hasInterruptsOnly(cause) && Cause.hasDies(cause)) report(config, cause, 'call')
   throw Runtime.makeFiberFailure(cause)
 }

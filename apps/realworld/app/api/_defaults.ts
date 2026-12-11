@@ -13,7 +13,7 @@ type Failure =
   | Unauthorized
   | Forbidden
   | NotFound
-  | ParseResult.ParseError
+  | Schema.SchemaError
   | InvalidPathEncoding
   | MethodNotAllowed
   | BodyTooLarge
@@ -29,7 +29,7 @@ const noRoute = () => errors(404, { body: ['not found'] })
  * A failed decode: 404 when a path param fails, else 422 with each issue keyed by its path below the input part
  * (`user.email`), or `body` for the whole body.
  */
-const decodeFailure = (error: ParseResult.ParseError) => {
+const decodeFailure = (error: Schema.SchemaError) => {
   const issues = ParseResult.ArrayFormatter.formatErrorSync(error)
   if (issues.some((issue) => issue.path[0] === 'params')) return noRoute()
   const out: Record<string, string[]> = {}
@@ -83,6 +83,6 @@ export const wrap = (
   const token = tokenOf(request)
   return next.pipe(
     Effect.provide(ViewerLive(token)),
-    Effect.catchAll((error) => Effect.succeed(failure(error, token !== undefined))),
+    Effect.catch((error) => Effect.succeed(failure(error, token !== undefined))),
   )
 }

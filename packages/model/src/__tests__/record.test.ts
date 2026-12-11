@@ -14,7 +14,7 @@ const PostAgain = defineRecord('post', {
 })
 
 const run = <A, E>(s: AtomStore, e: Effect.Effect<A, E, Store>) =>
-  Effect.runPromise(Effect.either(Effect.provideService(e, Store, s)))
+  Effect.runPromise(Effect.result(Effect.provideService(e, Store, s)))
 const tick = () => new Promise((r) => setTimeout(r, 0))
 
 describe('defineRecord', () => {

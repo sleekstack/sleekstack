@@ -21,7 +21,7 @@ const stub =
   (id: string, schemas: ServerServiceMethodSchemas) =>
   (input: unknown): Effect.Effect<unknown, unknown> =>
     Effect.gen(function* () {
-      const encoded = yield* Effect.mapError(Schema.encode(schemas.input)(input), decodeError)
+      const encoded = yield* Effect.mapError(Schema.encodeEffect(schemas.input)(input), decodeError)
       const response = yield* Effect.tryPromise({
         try: async (signal) => {
           const res = await fetch(prefix + id, {

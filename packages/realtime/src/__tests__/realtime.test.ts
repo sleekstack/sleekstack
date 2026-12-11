@@ -50,7 +50,7 @@ describe('follow', () => {
     )
     const values = await Effect.runPromise(
       Effect.gen(function* () {
-        const fiber = yield* Effect.fork(Stream.runCollect(Stream.take(follow('/live', Schema.Number), 2)))
+        const fiber = yield* Effect.forkChild(Stream.runCollect(Stream.take(follow('/live', Schema.Number), 2)))
         yield* Effect.yieldNow()
         const source = sources[0]!
         for (const data of ['1', '"x"', '2']) source.onmessage!({ data })

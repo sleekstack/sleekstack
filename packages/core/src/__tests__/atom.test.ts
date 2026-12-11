@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Cause, Context, Data, Deferred, Effect, Stream } from 'effect'
+import { Cause, Context, Deferred, Effect, Option, Stream } from 'effect'
 import { Atom, AtomCycle, makeAtomStore, Result } from '../index'
 
 const tick = () => new Promise<void>((r) => setTimeout(r, 0))
@@ -113,14 +113,14 @@ describe('Effect and Stream atoms', () => {
   it('an Effect failure gives Failure with its Cause', () => {
     const store = makeAtomStore()
     const r = store.get(Atom.make(Effect.fail('boom')))
-    expect(Result.isFailure(r) && Cause.isFailType(r.cause) && r.cause.error).toBe('boom')
+    expect(Result.isFailure(r) && Option.getOrUndefined(Cause.findErrorOption(r.cause))).toBe('boom')
   })
 
   it('runs with the store context; refresh keeps the previous value waiting; invalidation interrupts', async () => {
-    class N extends Context.Tag('N')<N, number>() {}
+    class N extends Context.Service<N, number>()('N') {}
     const store = makeAtomStore({ context: Context.make(N, 7) })
     let interrupted = 0
-    let gate = Deferred.unsafeMake<void>(undefined as never)
+    let gate = Deferred.makeUnsafe<void>()
     const atom = Atom.make(
       Effect.gen(function* () {
         const n = yield* N
@@ -139,7 +139,7 @@ describe('Effect and Stream atoms', () => {
     Effect.runSync(Deferred.succeed(gate, undefined))
     await tick()
     expect(store.get(atom)).toEqual(Result.success(7))
-    gate = Deferred.unsafeMake<void>(undefined as never)
+    gate = Deferred.makeUnsafe<void>()
     store.refresh(atom)
     expect(store.get(atom)).toEqual(Result.success(7, { waiting: true }))
     store.refresh(atom) // in-flight build is interrupted
@@ -162,8 +162,8 @@ describe('Effect and Stream atoms', () => {
 describe('family', () => {
   it('an equal structural key returns the same atom', () => {
     const fam = Atom.family((k: { id: number }) => Atom.make(k.id))
-    expect(fam(Data.struct({ id: 1 }))).toBe(fam(Data.struct({ id: 1 })))
-    expect(fam(Data.struct({ id: 1 }))).not.toBe(fam(Data.struct({ id: 2 })))
+    expect(fam(({ id: 1 }))).toBe(fam(({ id: 1 })))
+    expect(fam(({ id: 1 }))).not.toBe(fam(({ id: 2 })))
     const byString = Atom.family((k: string) => Atom.make(k))
     expect(byString('a')).toBe(byString('a'))
   })
@@ -247,7 +247,7 @@ describe('lifecycle', () => {
         ),
       ),
     )
-    const failing = Atom.make(Effect.addFinalizer(() => Effect.die('fin-boom')).pipe(Effect.zipRight(Effect.never)))
+    const failing = Atom.make(Effect.addFinalizer(() => Effect.die('fin-boom')).pipe(Effect.andThen(Effect.never)))
     const sync = Atom.make((get) => {
       get.addFinalizer(() => {
         throw new Error('sync-boom')

@@ -80,7 +80,7 @@ export const startRouter = async <T extends RouteTable, R>(
   const here = (u: URL | Location) => (local(u.pathname) ?? u.pathname) + u.search
   // The pathname and search of the page shown; a history step within it (a fragment) is not a navigation.
   let shown = here(location)
-  let nav: Fiber.RuntimeFiber<void, unknown> | undefined
+  let nav: Fiber.Fiber<void, unknown> | undefined
   // The latest navigation's record, which its loaders and the page it shows read through `Navigating`.
   let current: Navigating['Type'] | undefined
   let mounted: Mounted | undefined

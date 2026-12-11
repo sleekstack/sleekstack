@@ -14,6 +14,7 @@ import {
   type Slots,
   useLocal,
   counted,
+  endScope,
 } from './reactive'
 import { Streaming, streamedOf } from './streaming'
 
@@ -31,7 +32,7 @@ interface Content {
 // The latest fork per content slot tree; an older or disposed fork writes nothing.
 interface Fork {
   readonly props: object
-  readonly scope: Scope.CloseableScope
+  readonly scope: Scope.Closeable
   done: boolean
 }
 const forks = new WeakMap<Slots, Fork>()
@@ -54,15 +55,15 @@ const contentSlots = (f: RunFrame): Slots => {
  * On during `hydrateMount`'s first run: a Pending resolves its content inline (the server awaited it), no fallback.
  * A mutable cell, not a value: re-runs capture their context, and must see it off once the adopt is done.
  */
-export class Hydrating extends Context.Reference<Hydrating>()('@sleekstack/ui/Hydrating', {
-  defaultValue: (): HydratingCell => ({ on: false }),
-}) {}
+export const Hydrating = Context.Reference<HydratingCell>('@sleekstack/ui/Hydrating', {
+  defaultValue: () => ({ on: false }),
+})
 
 export interface HydratingCell {
   on: boolean
 }
 
-const closeScope = (scope: Scope.CloseableScope) => Effect.runFork(Scope.close(scope, Exit.void))
+const closeScope = (scope: Scope.Closeable) => Effect.runFork(endScope(scope, Exit.void))
 
 /**
  * `<Pending fallback={…}>…</Pending>`: renders `fallback` until `children` resolve, then the content in the same place.
@@ -94,11 +95,11 @@ export const Pending = (props: {
   ) as Effect.Effect<Node, never, never>
 
 // The content runs in a fiber of its own, sent after the shell; the shell gets the fallback, marked with its id.
-const streamed = (props: { fallback: Child; children?: Child }, registry: Streaming['Type']) =>
+const streamed = (props: { fallback: Child; children?: Child }, registry: Streaming['Service']) =>
   Effect.suspend(() => {
     const id = registry.reserve()
     const content = Effect.provideService(Fragment({ children: props.children }), Streaming, registry.under(id))
-    return Effect.flatMap(Effect.forkDaemon(content), (fiber) =>
+    return Effect.flatMap(Effect.forkDetach(content), (fiber) =>
       Effect.map(Fragment({ children: props.fallback }), (n) => (registry.set(id, fiber), streamedOf.set(n, id), n)),
     )
   })
@@ -141,7 +142,7 @@ const live = (props: { fallback: Child; children?: Child }) =>
               // A failed fork's scope is closed: drop its closer, so repeated resets do not accumulate them.
               const i = slots.releases.indexOf(release)
               if (i >= 0) slots.releases.splice(i, 1)
-              if (latest && Exit.isFailure(exit) && !Cause.isInterruptedOnly(exit.cause))
+              if (latest && Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause))
                 set((c) => ({ ...c, props, cause: exit.cause }))
             }),
           ),
@@ -151,8 +152,8 @@ const live = (props: { fallback: Child; children?: Child }) =>
           return Effect.flatMap(Effect.exit(run), (exit) =>
             Exit.isFailure(exit) ? Effect.failCause(exit.cause) : emit(resolved, info, props),
           )
-        return Effect.flatMap(Effect.map(Effect.forkDaemon(run), counted), (fiber) =>
-          Effect.flatMap(Scope.addFinalizer(scope, Fiber.interruptFork(fiber)), () => emit(content, info, props)),
+        return Effect.flatMap(Effect.map(Effect.forkDetach(run), counted), (fiber) =>
+          Effect.flatMap(Scope.addFinalizer(scope, Effect.sync(() => fiber.interruptUnsafe())), () => emit(content, info, props)),
         )
       }
       // The slot-set re-run of a failed fork raises its cause through the instance's handlers.

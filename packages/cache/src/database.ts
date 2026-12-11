@@ -27,7 +27,7 @@ export const databaseStore = Effect.gen(function* () {
         (at) => sql<{ value: string }>`
         SELECT value FROM sleek_cache WHERE key = ${key} AND expires > ${at}`,
       ).pipe(
-        Effect.map((rows) => Option.fromNullable(rows[0]?.value)),
+        Effect.map((rows) => Option.fromNullishOr(rows[0]?.value)),
         Effect.orDie,
       ),
     set: (key, value, ttl, tags) =>

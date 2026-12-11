@@ -108,7 +108,7 @@ const mismatch = (
   dom: ChildNode | undefined,
   parent: globalThis.Node,
   env: Env,
-  scopes: Array<Scope.CloseableScope>,
+  scopes: Array<Scope.Closeable>,
 ): Live | null => {
   report(env, n._tag === 'Element' ? `<${n.tag}>` : n._tag, dom)
   const l = build(n, key, env, scopes)
@@ -127,7 +127,7 @@ const adoptOne = (
   dom: ChildNode | undefined,
   parent: globalThis.Node,
   env: Env,
-  scopes: Array<Scope.CloseableScope>,
+  scopes: Array<Scope.Closeable>,
 ): Live | null => {
   try {
     const keyed = key === undefined ? {} : { key }
@@ -189,7 +189,7 @@ const adoptAll = (
   nodes: ReadonlyArray<Node>,
   parent: globalThis.Node,
   env: Env,
-  scopes: Array<Scope.CloseableScope>,
+  scopes: Array<Scope.Closeable>,
 ): Array<Live> => {
   for (const d of [...parent.childNodes]) if (isSeparator(d)) d.remove()
   const list = flat(nodes, scopes)
@@ -234,7 +234,7 @@ export const hydrateMount = async <E, A, LE = never>(
   // Streamed boundaries whose script did not run (no scripts, or a policy that blocks them) are put in place now.
   container.querySelectorAll<HTMLTemplateElement>('template[data-sleek-swap]').forEach(swapIn)
   const p = readPayload(container, onError)
-  if (p) app = Effect.zipRight(seed(p, onError), app) as typeof app
+  if (p) app = Effect.andThen(seed(p, onError), app) as typeof app
   let broken = false
   const cell: HydratingCell = { on: true }
   const h = await start(

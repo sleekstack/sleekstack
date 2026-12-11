@@ -82,4 +82,4 @@ describe('comments', () => {
   })
 })
 
-type Seeded = Effect.Effect.Success<typeof seeded>
+type Seeded = Effect.Success<typeof seeded>

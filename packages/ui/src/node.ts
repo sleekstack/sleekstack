@@ -47,7 +47,7 @@ export interface ReactiveNode {
   /** @internal The values `atoms` had when read, in order; a change before subscribing re-runs. */
   readonly seen?: ReadonlyArray<unknown>
   /** @internal This run's `RenderScope` child; closed by the renderer when the run's DOM is replaced or dropped. */
-  readonly scope?: Scope.CloseableScope
+  readonly scope?: Scope.Closeable
   readonly key?: string
   /** @internal This run's frame; the renderer commits or drops its pending child slots, and a kill disposes its slots. */
   readonly frame?: RunFrame

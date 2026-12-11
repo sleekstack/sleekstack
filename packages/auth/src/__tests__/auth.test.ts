@@ -30,7 +30,7 @@ describe('passwords', () => {
 })
 
 describe('tokens', () => {
-  const verify = (token: string, key = 's') => run(Effect.either(verifyToken(token)), key)
+  const verify = (token: string, key = 's') => run(Effect.result(verifyToken(token)), key)
   const rejected = (reason: string) => ({
     _tag: 'Left',
     left: expect.objectContaining({ _tag: 'InvalidToken', reason }),
@@ -56,7 +56,7 @@ describe('tokens', () => {
       Effect.gen(function* () {
         const token = yield* signToken(7, { ttl: '1 day' })
         yield* TestClock.adjust(DAY - 1000)
-        const fresh = yield* Effect.either(verifyToken(token))
+        const fresh = yield* Effect.result(verifyToken(token))
         yield* TestClock.adjust(1000)
         return [fresh._tag, yield* Effect.flip(verifyToken(token))]
       }),
@@ -115,16 +115,16 @@ describe('policy', () => {
 describe('one-time tokens', () => {
   const state = new Map<number, string>([[1, 'hash-a']])
   const verify = (token: string, purpose = 'reset') =>
-    verifyOneTime(token, { purpose, state: (sub) => Effect.succeed(Option.fromNullable(state.get(sub as number))) })
+    verifyOneTime(token, { purpose, state: (sub) => Effect.succeed(Option.fromNullishOr(state.get(sub as number))) })
   const run = <A, E>(effect: Effect.Effect<A, E, AuthSecret>) =>
-    Effect.runPromise(Effect.either(effect).pipe(Effect.provide(Layer.merge(secret('s'), TestContext.TestContext))))
+    Effect.runPromise(Effect.result(effect).pipe(Effect.provide(Layer.merge(secret('s'), TestContext.TestContext))))
   const outcome = <A>(e: Either.Either<A, { reason: string }>) => (Either.isRight(e) ? e.right : e.left.reason)
 
   it('names its subject while the state holds, for its purpose only', async () => {
     const results = await run(
       Effect.gen(function* () {
         const token = yield* signOneTime(1, { purpose: 'reset', state: 'hash-a' })
-        return [yield* Effect.either(verify(token)), yield* Effect.either(verify(token, 'verify'))]
+        return [yield* Effect.result(verify(token)), yield* Effect.result(verify(token, 'verify'))]
       }),
     )
     expect(Either.isRight(results) && results.right.map(outcome)).toEqual([1, 'malformed'])
@@ -136,10 +136,10 @@ describe('one-time tokens', () => {
         const token = yield* signOneTime(1, { purpose: 'reset', state: 'hash-a', ttl: '1 hour' })
         const expiring = yield* signOneTime(1, { purpose: 'reset', state: 'hash-a', ttl: '1 hour' })
         state.set(1, 'hash-b')
-        const spent = yield* Effect.either(verify(token))
+        const spent = yield* Effect.result(verify(token))
         state.set(1, 'hash-a')
         yield* TestClock.adjust('1 hour')
-        return [spent, yield* Effect.either(verify(expiring))]
+        return [spent, yield* Effect.result(verify(expiring))]
       }),
     )
     expect(Either.isRight(results) && results.right.map(outcome)).toEqual(['malformed', 'expired'])

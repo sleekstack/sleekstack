@@ -140,7 +140,7 @@ const CommentForm = function* ({ slug, me, onAdded }: { slug: string; me: Accoun
 const CommentCard = function* ({ slug, id, me }: { slug: string; id: string; me: Account | null }) {
   const api = yield* CommentsApi
   const [deleted, remove] = yield* useAction(() =>
-    Effect.zipRight(api.delete({ slug, id: Number(id) }), CommentRecord.evict(id)),
+    Effect.andThen(api.delete({ slug, id: Number(id) }), CommentRecord.evict(id)),
   )
   const { pending } = yield* useFormStatus(deleted)
   const outcome = yield* useAtomValue(deleted)
@@ -236,7 +236,7 @@ const ArticleView = function* () {
   const loaded = yield* useLoader(article)
   const me = yield* Effect.orElseSucceed(useLoader(viewer), () => null)
   const a = yield* useArticle(loaded)
-  const listed = yield* Effect.either(useLoader(comments))
+  const listed = yield* Effect.result(useLoader(comments))
   // The byline's and the comments' authors in one entry: the article's load orders them against follows.
   const commenters = Either.getOrElse(listed, () => []).map((c) => c.author)
   yield* enterProfiles(loaded, [loaded.author, ...commenters])

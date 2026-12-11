@@ -103,7 +103,7 @@ const queryOf = (url: URL, schema: AnySchema) => {
 const isJson = (contentType: string | null) => contentType?.split(';')[0].trim().toLowerCase() === 'application/json'
 
 const notJson = (text: string) =>
-  new ParseResult.ParseError({
+  new Schema.SchemaError({
     issue: new ParseResult.Pointer('body', text, new ParseResult.Type(Schema.Unknown.ast, text, 'is not valid JSON')),
   })
 
@@ -133,7 +133,7 @@ const decodeInput = (
       if (body !== undefined) raw.body = body
     }
     const fields = Object.fromEntries(parts.flatMap((part) => (method[part] ? [[part, method[part]]] : [])))
-    return yield* Schema.decodeUnknown(Schema.Struct(fields), { errors: 'all' })(raw)
+    return yield* Schema.decodeUnknownEffect(Schema.Struct(fields), { errors: 'all' })(raw)
   })
 
 // Statuses whose answer has no body.
@@ -147,7 +147,7 @@ const encode = (method: ControllerMethodEntry, value: unknown, set: number | und
   Effect.gen(function* () {
     if (value instanceof Response) return value
     const status = set ?? (value === undefined ? 204 : 200)
-    const body = method.success ? yield* Effect.orDie(Schema.encode(method.success)(value)) : value
+    const body = method.success ? yield* Effect.orDie(Schema.encodeEffect(method.success)(value)) : value
     return body === undefined || NULL_BODY.has(status)
       ? new Response(null, { status })
       : Response.json(body, { status })
@@ -201,6 +201,6 @@ export const serveController = (
     (next, options) => (options.wrap ? options.wrap(next, request) : next),
     face,
   )
-  const answer = Effect.catchAll(wrapped, unhandled)
+  const answer = Effect.catch(wrapped, unhandled)
   return method === 'HEAD' ? Effect.map(answer, withoutBody) : answer
 }

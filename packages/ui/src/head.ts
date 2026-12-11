@@ -28,9 +28,9 @@ export interface HeadTarget {
 }
 
 /** The render's head collector: `mount` provides its container document's; unset, `Head` does nothing. */
-export class HeadSink extends Context.Reference<HeadSink>()('@sleekstack/ui/HeadSink', {
-  defaultValue: (): HeadTarget | undefined => undefined,
-}) {}
+export const HeadSink = Context.Reference<HeadTarget | undefined>('@sleekstack/ui/HeadSink', {
+  defaultValue: () => undefined,
+})
 
 const HEAD_TAGS = new Set(['title', 'meta', 'link'])
 
@@ -199,7 +199,7 @@ export const Head = (props: { children?: Child }): Effect.Effect<Node, never, ne
     // Registered once, after the first commit (mount only), so the mount order stands; a run with new content updates it in place.
     return Effect.flatMap(useRef<HeadEntry>(), (entry) =>
       Effect.as(
-        Effect.zipRight(
+        Effect.andThen(
           useEffect(() => {
             for (const e of errors) report?.(Cause.die(e))
             if (sink) (entry.current ??= sink.add(depth, adopt)).set(tags)

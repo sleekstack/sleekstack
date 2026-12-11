@@ -3,7 +3,7 @@ import { Route, useLoader } from '@sleekstack/router'
 import { Atom } from '@sleekstack/core'
 import { type Store, useAtomValue, useEffect, useLocal, useRef, useSetAtom } from '@sleekstack/ui'
 import { useWindowVirtualizer } from '@sleekstack/virtual'
-import { Effect, Runtime } from 'effect'
+import { Effect } from 'effect'
 import {
   type Article,
   ArticlePreview,
@@ -48,9 +48,9 @@ const loadedAtom = Atom.keepAlive(Atom.make<Loaded>({ key: OPEN, more: [], total
 export const InfiniteFeed = function* ({ source, published }: { source: ArticleSource; published: Published }) {
   const api = yield* ArticlesApi
   const services = yield* Effect.context<ArticlesApi | Route>()
-  const runtime = yield* Effect.runtime<Store>()
+  const runtime = yield* Effect.context<Store>()
   const user = yield* Effect.orElseSucceed(useLoader(viewer), () => null)
-  const first = yield* Effect.either(useLoader(source.first))
+  const first = yield* Effect.result(useLoader(source.first))
   const stale = yield* useStaleArticleLists()
   const { t } = yield* shell.use
   const loaded = yield* useAtomValue(loadedAtom)
@@ -93,7 +93,7 @@ export const InfiniteFeed = function* ({ source, published }: { source: ArticleS
     setStatus('loading')
     const paging = { ...published, limit: PAGE_SIZE, offset: articles.length }
     const page = loadArticles(Effect.provide(source.query(paging), services))
-    Runtime.runFork(runtime)(
+    Effect.runForkWith(runtime)(
       Effect.match(page, {
         onFailure: () => {
           setFailed(key)

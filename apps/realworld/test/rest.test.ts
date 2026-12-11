@@ -325,7 +325,7 @@ describe('auth and request errors', () => {
   })
 
   it('the directory wrap answers a body without application/json 415, a failed decode 404 (params) or 422', async () => {
-    const answer = async (error: UnsupportedMediaType | ParseResult.ParseError) => {
+    const answer = async (error: UnsupportedMediaType | Schema.SchemaError) => {
       const request = new Request('http://conduit.test/api/x', { method: 'POST' })
       const response = await Effect.runPromise(
         wrap(Effect.fail(error), request).pipe(Effect.provide(Layer.merge(DbLive(':memory:'), authSecret()))),
@@ -334,7 +334,7 @@ describe('auth and request errors', () => {
     }
     // The decode failure the HTTP face gives: issue paths start at the input part.
     const decodeError = <A, I>(schema: Schema.Schema<A, I>, input: unknown) =>
-      Effect.runSync(Effect.flip(Schema.decodeUnknown(schema)(input)))
+      Effect.runSync(Effect.flip(Schema.decodeUnknownEffect(schema)(input)))
     expect(await answer(new UnsupportedMediaType())).toEqual({
       status: 415,
       body: { errors: { body: ['must be application/json'] } },

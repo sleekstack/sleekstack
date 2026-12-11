@@ -4,7 +4,7 @@ import { eventsLayer, listen, publish } from '../index'
 
 class Registered extends Schema.TaggedClass<Registered>()('Registered', { name: Schema.String }) {}
 class Followed extends Schema.TaggedClass<Followed>()('Followed', { name: Schema.String }) {}
-class Log extends Context.Tag('Log')<Log, string[]>() {}
+class Log extends Context.Service<Log, string[]>()('Log') {}
 
 const run = (listeners: Layer.Layer<never, never, any>, effect: Effect.Effect<void, never, any>) => {
   const log: string[] = []

@@ -143,7 +143,7 @@ const callerFile = (): string | undefined =>
  * import { Service } from '@sleekstack/start'
  * import { Context, Effect, Layer } from 'effect'
  *
- * class Clock extends Context.Tag('app/Clock')<Clock, { readonly now: () => number }>() {}
+ * class Clock extends Context.Service<Clock, { readonly now: () => number }>()('app/Clock') {}
  *
  * class Greeter extends Service<Greeter>()('app/Greeter', { clock: Clock }) {
  *   *greet(name: string) {
@@ -162,7 +162,7 @@ export const Service =
   <const D extends Deps = {}>(key: string, deps?: D): ServiceClass<Self, D> => {
     const file = callerFile()
     const declared: Deps = deps ?? {}
-    const tag = Context.GenericTag<Self, Self>(key)
+    const tag = Context.Service<Self, Self>(key)
     const layers = new WeakMap<object, Layer.Layer<any, never, any>>()
     const claimed = new WeakSet<object>()
 
@@ -255,7 +255,7 @@ const controllers = new WeakMap<object, Generators>()
  * import { Controller, type Gen } from '@sleekstack/start'
  * import { Context } from 'effect'
  *
- * class Greetings extends Context.Tag('app/Greetings')<Greetings, { readonly hello: string }>() {}
+ * class Greetings extends Context.Service<Greetings, { readonly hello: string }>()('app/Greetings') {}
  *
  * export default class extends Controller({ greetings: Greetings }) {
  *   *GET(input: { readonly params: { readonly name: string } }): Gen<string> {

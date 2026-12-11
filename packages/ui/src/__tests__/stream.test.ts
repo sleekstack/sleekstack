@@ -84,7 +84,7 @@ describe('renderToStream', () => {
     const transfer = Layer.succeed((await import('../index')).Transfer, {
       dehydrate: () => state,
       hydrate: (s: unknown) => void (state = s as number),
-    } satisfies Transfer['Type'])
+    } satisfies Transfer['Service'])
     const app = Effect.tap(page(gate, inner), () => Effect.sync(() => void (state = 7)))
     const streamed = (await chunks(await renderToStream(app, { layer: transfer }))).join('')
     expect(streamed).toMatch(

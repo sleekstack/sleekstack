@@ -19,7 +19,7 @@ const entry = (
 ): ControllerEntry => ({ route: pattern, pattern, methods, options })
 
 // The string codecs `printSchema` (`@sleekstack/ui-vite`) gives a printed `number` and `boolean` path or query value.
-const NumberCodec = Schema.transform(Schema.String.pipe(Schema.pattern(/^-?\d+(\.\d+)?$/)), Schema.Finite, {
+const NumberCodec = Schema.transform(Schema.String.pipe(Schema.check(Schema.isPattern(/^-?\d+(\.\d+)?$/))), Schema.Finite, {
   strict: true,
   decode: Number,
   encode: String,
@@ -44,7 +44,7 @@ const log: string[] = []
 const mark =
   (name: string): Wrap =>
   (next) =>
-    Effect.zipRight(
+    Effect.andThen(
       Effect.sync(() => log.push(name)),
       next,
     )

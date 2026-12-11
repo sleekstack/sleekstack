@@ -31,7 +31,7 @@ type RequirementsOf<Methods> = {
  * import { Context, Effect } from 'effect'
  *
  * const methods = { ping: (): Effect.Effect<string> => Effect.succeed('pong') }
- * class Pinger extends Context.Tag('Pinger')<Pinger, GeneratedServiceShape<typeof methods>>() {}
+ * class Pinger extends Context.Service<Pinger, GeneratedServiceShape<typeof methods>>()('Pinger') {}
  *
  * export const PingerLive = serviceLayer(Pinger, methods)
  * ```

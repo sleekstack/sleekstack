@@ -117,7 +117,7 @@ const squashed = (error: unknown) =>
   Runtime.isFiberFailure(error) ? Cause.squash(error[Runtime.FiberFailureCauseId]) : error
 
 /** The minimum log level: `LOG_LEVEL` (`all`, `trace`, `debug`, `info`, `warn`, `error`, `fatal`, `off`), default `info`. */
-const logLevel = Layer.unwrapEffect(
+const logLevel = Layer.unwrap(
   Effect.map(Effect.orDie(Config.withDefault(Config.logLevel('LOG_LEVEL'), LogLevel.Info)), Logger.minimumLogLevel),
 )
 
@@ -190,7 +190,7 @@ export const start = <const T extends RouteTable, RP = never>(options: StartOpti
     return { base, path: stripBase(base, pathname)! }
   }
   const render = (router: Router, request: globalThis.Request) =>
-    Effect.flatMap(Effect.runtime<never>(), (runtime) =>
+    Effect.flatMap(Effect.context<never>(), (runtime) =>
       Effect.promise(async () => {
         let failure: Cause.Cause<unknown> | undefined
         const onError = (cause: Cause.Cause<unknown>) => {

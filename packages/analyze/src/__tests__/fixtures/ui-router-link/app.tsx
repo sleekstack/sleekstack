@@ -2,7 +2,7 @@ import { Context, Layer } from 'effect'
 import { Link, router, routes, startRouter } from '@sleekstack/router'
 import { Link as LocalLink } from './local'
 
-class Repo extends Context.Tag('Repo')<Repo, string>() {}
+class Repo extends Context.Service<Repo, string>()('Repo') {}
 
 const table = routes({ home: '/', about: '/about' })
 

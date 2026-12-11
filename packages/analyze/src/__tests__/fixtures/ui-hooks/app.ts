@@ -2,8 +2,8 @@ import { Atom } from '@sleekstack/core'
 import { Context, Data, Effect, Layer } from 'effect'
 import { el, mount, Store as UiStore, useAtomValue } from '@sleekstack/ui'
 
-class Clock extends Context.Tag('Clock')<Clock, number>() {}
-class Store extends Context.Tag('Store')<Store, string>() {}
+class Clock extends Context.Service<Clock, number>()('Clock') {}
+class Store extends Context.Service<Store, string>()('Store') {}
 class Denied extends Data.TaggedError('Denied')<{}> {}
 
 const count = Atom.make(0)

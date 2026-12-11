@@ -18,7 +18,7 @@ const messagesOf = (error: unknown): ReadonlyArray<string> => {
 
 /** What a `useAction` result shows under its form: nothing, or the messages of its failure. */
 export const errorsOf = (outcome: Result.Result<unknown, unknown>): ReadonlyArray<string> =>
-  Result.isFailure(outcome) ? messagesOf(Option.getOrUndefined(Cause.failureOption(outcome.cause))) : []
+  Result.isFailure(outcome) ? messagesOf(Option.getOrUndefined(Cause.findErrorOption(outcome.cause))) : []
 
 /**
  * The form `action` for a `useAction` pair: runs it and, once `result` is a success, navigates to `to(value)`, where the
@@ -27,7 +27,7 @@ export const errorsOf = (outcome: Result.Result<unknown, unknown>): ReadonlyArra
 export const toPage =
   <A,>(result: Atom.Atom<Result.Result<A, unknown>>, run: BoundAction<any>, to: (value: A) => string): FormAction =>
   (event: ActionEvent) =>
-    Effect.zipRight(
+    Effect.andThen(
       run(event),
       Effect.flatMap(Store, (store) => {
         const outcome = store.get(result)

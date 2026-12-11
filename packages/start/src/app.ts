@@ -38,7 +38,7 @@ export interface ControllerMethodEntry {
  * ```ts
  * import { Context, Effect } from 'effect'
  *
- * class Viewer extends Context.Tag('Viewer')<Viewer, { readonly id: string }>() {}
+ * class Viewer extends Context.Service<Viewer, { readonly id: string }>()('Viewer') {}
  * declare const viewerFrom: (request: Request) => { readonly id: string }
  *
  * export const wrap = (

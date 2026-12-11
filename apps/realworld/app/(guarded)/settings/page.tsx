@@ -38,7 +38,7 @@ const SettingsDraft = {
 } satisfies DraftSpec<SettingsForm, UpdateUser, Option.Option<Account>>
 
 const Settings = function* ({ user }: { user: Account }) {
-  const mine = yield* Effect.either(useLoader(myArticles))
+  const mine = yield* Effect.result(useLoader(myArticles))
   yield* enterAccount(user)
   const api = yield* IdentityApi
   const draft = yield* useDraft(SettingsDraft, AccountRecord.atom(user.username))
@@ -53,7 +53,7 @@ const Settings = function* ({ user }: { user: Account }) {
   const [saved, save] = yield* useAction(() =>
     Effect.flatMap(draft.toDto(), (dto) =>
       Effect.tap(api.update(dto), (account) =>
-        Effect.zipRight(
+        Effect.andThen(
           pushAccount(account),
           account.username === user.username ? Effect.void : AccountRecord.evict(user.username),
         ),

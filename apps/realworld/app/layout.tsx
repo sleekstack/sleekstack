@@ -104,7 +104,7 @@ const Header = function* () {
 /** Every page inside the header (which reads `viewer` and `unread`, so this layout declares them) and the footer. */
 export default function* Layout({ children }: { children?: Child }) {
   // A viewer the browser could not load leaves the records as they are.
-  const user = yield* Effect.either(useLoader(viewer))
+  const user = yield* Effect.result(useLoader(viewer))
   if (Either.isRight(user)) yield* evictForViewer(user.right)
   return (
     <>

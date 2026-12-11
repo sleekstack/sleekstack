@@ -3,7 +3,7 @@ import { type DraftSpec, useDraft } from '@sleekstack/model'
 import { useThrottler } from '@sleekstack/pacer'
 import { useLoader } from '@sleekstack/router'
 import { useAction, useAtomValue, useEffect, useFormStatus, useRef, useSetAtom } from '@sleekstack/ui'
-import { Effect, Fiber, Option, Runtime, Schema } from 'effect'
+import { Effect, Fiber, Option, Schema } from 'effect'
 import { ArticlesApi, DraftsApi } from 'virtual:sleek/rpc'
 import {
   type Article,
@@ -56,14 +56,14 @@ const AUTOSAVE_MS = 1000
 const Editor = function* ({ article, saved }: { article: Article | null; saved: ArticleDraft | null }) {
   const api = yield* ArticlesApi
   const drafts = yield* DraftsApi
-  const runtime = yield* Effect.runtime<never>()
+  const runtime = yield* Effect.context<never>()
   const target = article?.slug ?? ''
-  const draft = yield* useDraft(EditorDraft, Option.fromNullable(saved ?? article))
+  const draft = yield* useDraft(EditorDraft, Option.fromNullishOr(saved ?? article))
   // The last save sent, which Publish waits for.
-  const saving = yield* useRef<Fiber.RuntimeFiber<void>>(null)
+  const saving = yield* useRef<Fiber.Fiber<void>>(null)
   const autosave = yield* useThrottler(
     (fields: ArticleDraft) => {
-      saving.current = Runtime.runFork(runtime)(Effect.ignore(drafts.save({ target, draft: fields })))
+      saving.current = Effect.runForkWith(runtime)(Effect.ignore(drafts.save({ target, draft: fields })))
     },
     { wait: AUTOSAVE_MS },
   )
@@ -86,10 +86,10 @@ const Editor = function* ({ article, saved }: { article: Article | null; saved: 
   // first.
   const settled = Effect.suspend(() => (saving.current ? Fiber.await(saving.current) : Effect.void))
   const [published, publish] = yield* useAction(() =>
-    Effect.flatMap(Effect.zipRight(Effect.zipRight(Effect.sync(autosave.cancel), settled), draft.toDto()), (dto) =>
+    Effect.flatMap(Effect.andThen(Effect.andThen(Effect.sync(autosave.cancel), settled), draft.toDto()), (dto) =>
       article
         ? Effect.tap(api.update({ slug: article.slug, article: dto }), (a) =>
-            Effect.zipRight(pushWritten(a), a.slug === article.slug ? Effect.void : ArticleRecord.evict(article.slug)),
+            Effect.andThen(pushWritten(a), a.slug === article.slug ? Effect.void : ArticleRecord.evict(article.slug)),
           )
         : Effect.tap(api.create(dto), pushWritten),
     ),
@@ -165,7 +165,7 @@ export const NewArticlePage = function* () {
 }
 
 export const EditArticlePage = function* () {
-  const a = yield* Effect.either(useLoader(editable))
+  const a = yield* Effect.result(useLoader(editable))
   if (a._tag === 'Left') return <div class="container page">The article could not be loaded: try again.</div>
   return <Editor article={yield* useArticle(a.right)} saved={yield* useSaved} />
 }

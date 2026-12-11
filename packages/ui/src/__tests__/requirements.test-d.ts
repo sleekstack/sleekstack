@@ -2,9 +2,9 @@ import { Context, Effect, Layer } from 'effect'
 import { expectTypeOf } from 'vitest'
 import { type Component, el, renderToString, type Store, useLocal } from '../index'
 
-class A extends Context.Tag('A')<A, { readonly a: string }>() {}
-class B extends Context.Tag('B')<B, { readonly b: string }>() {}
-class C extends Context.Tag('C')<C, { readonly c: string }>() {}
+class A extends Context.Service<A, { readonly a: string }>()('A') {}
+class B extends Context.Service<B, { readonly b: string }>()('B') {}
+class C extends Context.Service<C, { readonly c: string }>()('C') {}
 
 const layerA = Layer.succeed(A, { a: 'a' })
 const layerB = Layer.succeed(B, { b: 'b' })

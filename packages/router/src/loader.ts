@@ -21,7 +21,7 @@ export const loader = <A, I, E = never, R = never>(
 export interface Held {
   value?: unknown
   encoded?: unknown
-  load?: Fiber.RuntimeFiber<unknown, unknown>
+  load?: Fiber.Fiber<unknown, unknown>
   readers: number
   // A failure the router's resolve saw before the render: the page's read replays it once instead of loading again.
   failure?: Cause.Cause<unknown>
@@ -50,9 +50,9 @@ const start = <A, I, E, R>(
 ) =>
   Effect.gen(function* () {
     all.set(key, e)
-    e.load = yield* Effect.forkDaemon(
+    e.load = yield* Effect.forkDetach(
       Effect.flatMap(load, (value) =>
-        Effect.map(Effect.orDie(Schema.encode(schema)(value)), (encoded) => {
+        Effect.map(Effect.orDie(Schema.encodeEffect(schema)(value)), (encoded) => {
           Object.assign(e, { value, encoded, load: undefined, prior: undefined })
           return value
         }),
@@ -82,7 +82,7 @@ export const keyOf = (l: Loader<any, any, any, any>, pathname: string): string =
 export const isFor = (key: string, pathname: string): boolean => JSON.parse(key)[1] === trimSlash(pathname)
 
 /** Loader results of one render (server) or app (client), keyed by loader key and pathname. */
-export class Loaders extends Context.Tag('@sleekstack/router/Loaders')<Loaders, Map<string, Held>>() {}
+export class Loaders extends Context.Service<Loaders, Map<string, Held>>()('@sleekstack/router/Loaders') {}
 
 /**
  * Given by the router to a navigation's loaders and the page it shows. While `stale` is set, their reads see a stale
@@ -90,7 +90,7 @@ export class Loaders extends Context.Tag('@sleekstack/router/Loaders')<Loaders, 
  * and replaces it once loaded. Other reads (the page being left, and the shown page once the navigation commits) read
  * the `prior` of an entry loading fresh.
  */
-export class Navigating extends Context.Tag('@sleekstack/router/Navigating')<Navigating, { stale?: Set<Held> }>() {}
+export class Navigating extends Context.Service<Navigating, { stale?: Set<Held> }>()('@sleekstack/router/Navigating') {}
 
 /**
  * The loader's result for the matched route: a held result (sent by the server, or loaded earlier) returns at once,
@@ -118,7 +118,7 @@ export const useLoader = <A, I, E, R>(l: Loader<A, I, E, R>): Effect.Effect<A, E
       else yield* evict(all, key, held).pipe(Effect.as((held = undefined)))
     }
     if (held && !held.load) {
-      if (!('value' in held)) held.value = yield* Effect.orDie(Schema.decodeUnknown(l.schema)(held.encoded))
+      if (!('value' in held)) held.value = yield* Effect.orDie(Schema.decodeUnknownEffect(l.schema)(held.encoded))
       return held.value as A
     }
     held ??= yield* start(all, key, l.load, l.schema, { readers: 0 })
@@ -146,9 +146,9 @@ export const prefetchLoader = <A, I, E, R>(
       readers: 0,
       expires: Date.now() + PREFETCH_TTL,
     })
-    yield* Effect.forkDaemon(
+    yield* Effect.forkDetach(
       Effect.sleep(PREFETCH_TTL).pipe(
-        Effect.zipRight(
+        Effect.andThen(
           Effect.suspend(() => (all.get(key) === e && e.expires !== undefined ? evict(all, key, e) : Effect.void)),
         ),
       ),

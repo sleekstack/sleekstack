@@ -43,7 +43,7 @@ export const ArticleFeed = function* ({ source }: { source: ArticleSource }) {
   const services = yield* Effect.context<ArticlesApi | Route>()
   const { pathname } = yield* Route
   const user = yield* Effect.orElseSucceed(useLoader(viewer), () => null)
-  const first = yield* Effect.either(useLoader(source.first))
+  const first = yield* Effect.result(useLoader(source.first))
   const picked = yield* useAtomValue(pageAtom)
   const pick = yield* useSetAtom(pageAtom)
   const { t } = yield* shell.use
@@ -119,7 +119,7 @@ const tagRoute: FeedRoute = {
 const SEARCH_MS = 250
 
 const Sidebar = function* () {
-  const tags = yield* Effect.either(useLoader(popularTags))
+  const tags = yield* Effect.result(useLoader(popularTags))
   const { t } = yield* shell.use
   const [query, setQuery] = yield* useLocal('')
   const search = yield* useDebouncer((text: string) => setQuery(text.trim().toLowerCase()), { wait: SEARCH_MS })

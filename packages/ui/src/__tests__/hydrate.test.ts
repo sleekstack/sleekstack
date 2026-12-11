@@ -58,7 +58,7 @@ describe('hydrateMount', () => {
     const seen: Array<string | undefined> = []
     const C = () =>
       Effect.flatMap(useRef<HTMLElement>(), (ref) =>
-        Effect.zipRight(
+        Effect.andThen(
           useEffect(() => void seen.push(ref.current?.tagName), []),
           jsx('button', { ref, children: 'go' }),
         ),
@@ -122,7 +122,7 @@ describe('hydrateMount', () => {
   })
 })
 
-class Greeting extends Context.Tag('Greeting')<Greeting, string>() {}
+class Greeting extends Context.Service<Greeting, string>()('Greeting') {}
 
 // Hydrates `server` markup (optionally mutated) with `client`; returns the mismatches reported and a fresh client render.
 const mismatchCase = async (opts: {
@@ -355,7 +355,7 @@ describe('hydrateMount Pending (R2)', () => {
     let release!: () => void
     const gate = new Promise<void>((r) => (release = r))
     const Slow = (p: { v: number }) =>
-      Effect.zipRight(
+      Effect.andThen(
         p.v === 0 ? Effect.sleep('5 millis') : Effect.promise(() => gate),
         jsx('b', { children: `v${p.v}` }),
       )
@@ -397,7 +397,7 @@ describe('hydrateMount state payload (R5)', () => {
     await act(
       async () => void handles.push(await hydrateMount(jsx(Show, {}), { layer: Layer.empty, container, onError })),
     )
-    const tags = onError.mock.calls.map(([c]) => (Cause.failureOption(c) as any).value?._tag)
+    const tags = onError.mock.calls.map(([c]) => (Cause.findErrorOption(c) as any).value?._tag)
     expect(tags.filter((t) => t === 'HydratePayloadInvalid')).toHaveLength(reports)
     expect(container.querySelector('b')!.textContent).toBe('n=0')
     expect(container.querySelector('script')).toBeNull()

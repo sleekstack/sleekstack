@@ -49,7 +49,7 @@ const go = async (app: any, opts: Partial<Parameters<typeof mount>[1]> = {}) => 
   return { container, store, handle: handles[handles.length - 1]! }
 }
 
-class Greeting extends Context.Tag('Greeting')<Greeting, string>() {}
+class Greeting extends Context.Service<Greeting, string>()('Greeting') {}
 class Boom extends Data.TaggedError('Boom')<{}> {}
 
 describe('reactive DOM', () => {
@@ -204,7 +204,7 @@ describe('reactive DOM', () => {
   it('a scoped mount layer stays alive for re-runs; dispose awaits its release', async () => {
     const a = Atom.make(0)
     const log: Array<string> = []
-    const layer = Layer.scoped(
+    const layer = Layer.effect(
       Greeting,
       Effect.acquireRelease(Effect.succeed('hi'), () => Effect.sync(() => log.push('released'))),
     )
@@ -618,9 +618,9 @@ describe('host events', () => {
           useUiEffect(
             () =>
               Effect.flatMap(Greeting, (g) =>
-                Effect.zipRight(
+                Effect.andThen(
                   Effect.addFinalizer(() => Effect.sync(() => log.push('finalized'))),
-                  Effect.zipRight(
+                  Effect.andThen(
                     Effect.sync(() => log.push(g)),
                     Effect.never,
                   ),
@@ -669,7 +669,7 @@ describe('host events', () => {
         const log: Array<string> = []
         const C = () =>
           Effect.flatMap(useAtomValue(other), (o) =>
-            Effect.zipRight(
+            Effect.andThen(
               useUiEffect(function* () {
                 const v = yield* useAtomValue(tracked)
                 log.push(`t${v}/o${o}`)
@@ -691,7 +691,7 @@ describe('host events', () => {
         const log: Array<string> = []
         const C = (dep: Atom.Atom<number>) => () =>
           Effect.flatMap(useAtomValue(dep), (d) =>
-            Effect.zipRight(
+            Effect.andThen(
               useUiEffect(
                 function* () {
                   yield* Effect.sleep(1)
@@ -731,11 +731,11 @@ describe('host events', () => {
     it('accepts a raw Effect, run in its own scope and interrupted on dispose', async () => {
       const log: Array<string> = []
       const C = () =>
-        Effect.zipRight(
+        Effect.andThen(
           useUiEffect(
-            Effect.zipRight(
+            Effect.andThen(
               Effect.addFinalizer(() => Effect.sync(() => log.push('finalized'))),
-              Effect.zipRight(
+              Effect.andThen(
                 Effect.sync(() => log.push('ran')),
                 Effect.never,
               ),
@@ -788,7 +788,7 @@ describe('host events', () => {
       const seen: Array<string> = []
       const C = () =>
         Effect.flatMap(useRef<HTMLInputElement>(), (ref) =>
-          Effect.zipRight(
+          Effect.andThen(
             useUiEffect(() => {
               seen.push(`${ref.current?.tagName} in ${ref.current?.parentElement?.tagName}`)
             }, []),
@@ -807,7 +807,7 @@ describe('host events', () => {
           el('i'),
         )
       const Parent = () =>
-        Effect.zipRight(
+        Effect.andThen(
           useUiEffect(() => void log.push('parent'), []),
           jsx('div', { children: jsx(Child, {}) }),
         )
@@ -852,7 +852,7 @@ describe('host events', () => {
         jsx('div', {
           children: [
             s ? jsx('button', { onClick: slow }) : null,
-            jsx('a', { onClick: () => Effect.sync(() => ran++).pipe(Effect.zipRight(slow())) }),
+            jsx('a', { onClick: () => Effect.sync(() => ran++).pipe(Effect.andThen(slow())) }),
           ],
         }),
       )

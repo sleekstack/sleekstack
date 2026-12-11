@@ -64,7 +64,7 @@ const Follow = function* ({ user, signedIn }: { user: Profile; signedIn: boolean
 export const FollowButton = (props: { user: Profile; signedIn: boolean }) => <Follow {...props} />
 
 const ProfileView = function* ({ favorites }: { favorites: boolean }) {
-  const shown = yield* Effect.either(useLoader(profile))
+  const shown = yield* Effect.result(useLoader(profile))
   const me = yield* Effect.orElseSucceed(useLoader(viewer), () => null)
   if (shown._tag === 'Left') return <div class="container page">The profile could not be loaded: try again.</div>
   yield* enterProfiles(shown.right, [shown.right])

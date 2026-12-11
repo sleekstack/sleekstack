@@ -3,7 +3,7 @@ import { Clock, Config, Context, Data, Duration, Effect, Layer, Option, Redacted
 import { timingSafeEqualBuffers } from './password.js'
 
 /** The secret tokens are signed with: a server-only service. */
-export class AuthSecret extends Context.Tag('@sleekstack/auth/AuthSecret')<AuthSecret, Redacted.Redacted<string>>() {}
+export class AuthSecret extends Context.Service<AuthSecret, Redacted.Redacted<string>>()('@sleekstack/auth/AuthSecret') {}
 
 const DEV_SECRET = 'sleekstack-dev-secret'
 

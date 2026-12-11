@@ -1,5 +1,5 @@
 import { type Node, renderToStream, renderToString } from '@sleekstack/ui'
-import { Cause, Effect, Exit, Layer, Option, Runtime } from 'effect'
+import { Cause, Context, Effect, Exit, Layer, Option, Runtime } from 'effect'
 import { Base, stripBase, withBase } from './base'
 import { fill, match, routeLayer, type RouteTable } from './index'
 import { type Held, Loaders, withLoaders } from './loader'
@@ -11,9 +11,9 @@ export interface HandleOptions {
   readonly onError?: (cause: Cause.Cause<unknown>) => void
   /**
    * Runs the loaders and the render on this runtime, so they see its FiberRefs and services (`start` passes the
-   * request fiber's `Effect.runtime()`). Default: Effect's own.
+   * request fiber's `Effect.context()`). Default: Effect's own.
    */
-  readonly runtime?: Runtime.Runtime<never>
+  readonly runtime?: Context.Context<never>
   /**
    * The path the request's page sits under (`/de`): matched without it, its redirects put back under it, and read as
    * `Base` by the render. Default `''`.
@@ -54,7 +54,7 @@ export const handle = async <T extends RouteTable>(
   const all = new Map<string, Held>()
   const runtime = opts.runtime ?? Runtime.defaultRuntime
   const based = Layer.succeed(Base, base)
-  const exit = await Runtime.runPromiseExit(runtime)(
+  const exit = await Effect.runPromiseExitWith(runtime)(
     Effect.provide(resolve(r, href, url.origin, true), Layer.merge(Layer.succeed(Loaders, all), based)),
   )
   const fail = (cause: Cause.Cause<unknown>) => (opts.onError?.(cause), new Response(null, { status: 500 }))

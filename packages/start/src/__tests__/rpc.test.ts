@@ -13,9 +13,9 @@ import {
 } from '../index'
 
 // A build-time service: counts the builds of its Layer.
-class Store extends Context.Tag('Store')<Store, { readonly build: number }>() {}
+class Store extends Context.Service<Store, { readonly build: number }>()('Store') {}
 // A service only the `wrap` provides, read from the request's cookie.
-class Viewer extends Context.Tag('Viewer')<Viewer, string>() {}
+class Viewer extends Context.Service<Viewer, string>()('Viewer') {}
 class Missing extends Schema.TaggedError<Missing>()('Missing', { id: Schema.String }) {}
 
 let builds = 0
@@ -34,7 +34,7 @@ const methods = {
   save: ({ id, note }: { readonly id: string; readonly note: { readonly text: string } }) =>
     Effect.flatMap(Cookies, (c) => Effect.as(Effect.orDie(c.set('saved', `${id}-${note.text}`)), 'ok')),
 }
-class Comments extends Context.Tag('Comments')<Comments, GeneratedServiceShape<typeof methods>>() {}
+class Comments extends Context.Service<Comments, GeneratedServiceShape<typeof methods>>()('Comments') {}
 
 const wrap: RpcWrap = (next) =>
   Effect.flatMap(Cookies, (cookies) => Effect.provideService(next, Viewer, cookies.get('session') ?? 'anonymous'))

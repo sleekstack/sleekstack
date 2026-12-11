@@ -255,7 +255,7 @@ describe('the Article record with the app Store', () => {
     const store = makeAtomStore()
     const find = (id: string) =>
       Effect.runPromise(
-        Effect.either(ArticleRecord.find(id)).pipe(
+        Effect.result(ArticleRecord.find(id)).pipe(
           Effect.provide(Layer.provide(AppLive, ServerServicesLive)),
           Effect.provideService(Store, store),
         ),
@@ -277,7 +277,7 @@ describe('the Profile, Account and Comment records', () => {
       ),
       {
         onSuccess: (value): A | string => value,
-        onFailure: (cause) => (Cause.isDie(cause) ? 'defect' : (Cause.squash(cause) as { readonly _tag: string })._tag),
+        onFailure: (cause) => (Cause.hasDies(cause) ? 'defect' : (Cause.squash(cause) as { readonly _tag: string })._tag),
       },
     )
   const account = { id: 'ann', email: 'ann@x.io', username: 'ann', bio: null, image: null }

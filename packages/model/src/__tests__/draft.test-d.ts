@@ -7,7 +7,7 @@ import { type DraftSpec, useDraft } from '../index'
 type Model = { readonly name: string; readonly age: number }
 type Form = { readonly name: string; readonly age: string }
 type Body = { readonly id: string; readonly name: string; readonly age: number }
-class Ids extends Context.Tag('Ids')<Ids, { readonly next: () => string }>() {}
+class Ids extends Context.Service<Ids, { readonly next: () => string }>()('Ids') {}
 class Taken extends Data.TaggedError('Taken')<{}> {}
 
 const FormSchema = Schema.Struct({ name: Schema.String, age: Schema.String })
@@ -108,10 +108,10 @@ export function* typed() {
   void (yield* useDraft(Edit, 'Ada'))
 
   // R9: toDto's E and R flow into a Form Action handler and its Result
-  expectTypeOf(edit.toDto()).toEqualTypeOf<Effect.Effect<Body, ParseResult.ParseError | Taken, Ids | Store>>()
+  expectTypeOf(edit.toDto()).toEqualTypeOf<Effect.Effect<Body, Schema.SchemaError | Taken, Ids | Store>>()
   const [result, action] = yield* useAction(function* () {
     return yield* edit.toDto()
   })
-  expectTypeOf(result).toEqualTypeOf<Atom.Atom<Result.Result<Body, ParseResult.ParseError | Taken>>>()
+  expectTypeOf(result).toEqualTypeOf<Atom.Atom<Result.Result<Body, Schema.SchemaError | Taken>>>()
   expectTypeOf(action).toEqualTypeOf<BoundAction<Ids | Store>>()
 }

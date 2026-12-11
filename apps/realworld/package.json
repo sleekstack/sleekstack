@@ -35,7 +35,7 @@
     "@sleekstack/ui": "workspace:*",
     "@sleekstack/virtual": "workspace:*",
     "@tanstack/table-core": "^9.3.1",
-    "effect": "^3.22.6",
+    "effect": "^4.2.1",
     "sharp": "^0.35.6"
   },
   "devDependencies": {

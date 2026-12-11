@@ -1,5 +1,5 @@
 import { type AtomStore, makeAtomStore } from '@sleekstack/core'
-import { Cause, Effect, Exit, Fiber, type Layer, Option, Runtime } from 'effect'
+import { Cause, Context, Effect, Exit, Fiber, type Layer, Option } from 'effect'
 import { nodeOrThrow, type RunOptions } from './component'
 import type { Node } from './node'
 import { Frame, makeFrame, Store } from './reactive'
@@ -61,7 +61,7 @@ export const renderToStream = <E, A, LE = never>(
   const store: AtomStore = makeAtomStore({ scheduleTask: () => {} })
   const head: Array<HeadMark> = []
   const c: Collector = { store, onError: opts.onError, head }
-  const fibers = new Map<number, { parent: number; fiber?: Fiber.RuntimeFiber<Node, unknown> }>()
+  const fibers = new Map<number, { parent: number; fiber?: Fiber.Fiber<Node, unknown> }>()
   let last = 0
   const registry = (parent: number): StreamRegistry => ({
     reserve: () => (fibers.set(++last, { parent }), last),
@@ -99,7 +99,7 @@ export const renderToStream = <E, A, LE = never>(
           out.enqueue(chunk(id, serializeAll([exit.value], c)))
           continue
         }
-        if (Cause.isInterruptedOnly(exit.cause)) continue
+        if (Cause.hasInterruptsOnly(exit.cause)) continue
         const to = opts.navigateOn?.(exit.cause)
         if (to !== undefined) out.enqueue(chunk(id, '', to))
         else opts.onError?.(exit.cause)
@@ -112,7 +112,7 @@ export const renderToStream = <E, A, LE = never>(
       Effect.provideService(Streaming, registry(0)),
       Effect.provide(opts.layer as Layer.Layer<any, LE, never>),
     )
-    Runtime.runPromiseExit(opts.runtime ?? Runtime.defaultRuntime)(program as Effect.Effect<void, unknown>)
+    Effect.runPromiseExitWith(opts.runtime ?? Context.empty())(program as Effect.Effect<void, unknown>)
       .then((exit) => {
         if (!sent) return nodeOrThrow(exit as Exit.Exit<never, unknown>, opts.onError)
         if (Exit.isSuccess(exit)) return out.close()

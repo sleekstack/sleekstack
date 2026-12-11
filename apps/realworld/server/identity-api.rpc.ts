@@ -51,7 +51,7 @@ export const login = (
 
 /** Signs out: every session of the viewer ends (their tokens stop working) and this browser's cookie is cleared. */
 export const logout = (): Effect.Effect<void, never, Cookies | Db | Viewer> =>
-  Effect.zipRight(revokeSessions, conduitSession.end)
+  Effect.andThen(revokeSessions, conduitSession.end)
 
 /** The signed-in user. */
 export const current = (): Effect.Effect<Schema.Schema.Type<typeof Account>, Unauthorized, Db | AuthSecret | Viewer> =>

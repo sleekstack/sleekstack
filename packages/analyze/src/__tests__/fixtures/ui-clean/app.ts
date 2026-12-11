@@ -1,8 +1,8 @@
 import { Context, Effect, Layer } from 'effect'
 import { el, mount } from '@sleekstack/ui'
 
-class UserRepo extends Context.Tag('UserRepo')<UserRepo, { get(id: string): Effect.Effect<{ name: string }> }>() {}
-class Clock extends Context.Tag('Clock')<Clock, { now(): number }>() {}
+class UserRepo extends Context.Service<UserRepo, { get(id: string): Effect.Effect<{ name: string }> }>()('UserRepo') {}
+class Clock extends Context.Service<Clock, { now(): number }>()('Clock') {}
 
 const RepoLive = Layer.merge(
   Layer.succeed(UserRepo, { get: (id) => Effect.succeed({ name: id === '1' ? 'Ada' : 'Bo' }) }),

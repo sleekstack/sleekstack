@@ -7,4 +7,4 @@ export interface SignedIn {
 }
 
 /** Who is making the request, resolved once per request from its token; `None` is anonymous. */
-export class Viewer extends Context.Tag('realworld/identity/Viewer')<Viewer, Option.Option<SignedIn>>() {}
+export class Viewer extends Context.Service<Viewer, Option.Option<SignedIn>>()('realworld/identity/Viewer') {}

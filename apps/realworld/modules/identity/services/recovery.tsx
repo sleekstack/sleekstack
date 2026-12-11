@@ -30,7 +30,7 @@ interface Row {
 
 const userRow = (id: number | string) =>
   Effect.flatMap(Db, (sql) => sql<Row>`SELECT * FROM users WHERE id = ${id}`).pipe(
-    Effect.map((rows) => Option.fromNullable(rows[0])),
+    Effect.map((rows) => Option.fromNullishOr(rows[0])),
     Effect.orDie,
   )
 

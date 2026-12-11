@@ -53,7 +53,7 @@ export const Page = Schema.Struct({ limit: PageParam, offset: PageParam })
 export type Page = typeof Page.Type
 
 /** A UTC calendar day, `2026-01-31`. */
-const Day = Schema.String.pipe(Schema.pattern(/^\d{4}-\d{2}-\d{2}$/))
+const Day = Schema.String.pipe(Schema.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/)))
 
 /**
  * List filters, combined with AND: a tag, an author's username, the username of someone who favorited it, and the

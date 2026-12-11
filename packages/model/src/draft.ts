@@ -23,7 +23,7 @@ export type Draft<D, Dto, E = never, R = never> = {
   /** Re-seeds from the current source: `dirty` is false after. */
   readonly reset: () => void
   /** Decodes the Draft with the schema, then runs `spec.toDto(decoded, src)`. */
-  readonly toDto: () => Effect.Effect<Dto, ParseResult.ParseError | E, R | Store>
+  readonly toDto: () => Effect.Effect<Dto, Schema.SchemaError | E, R | Store>
 }
 
 /**
@@ -161,7 +161,7 @@ const makeDraft = (spec: AnyDraftSpec, src: unknown, s: AtomStore): DraftBox => 
       Effect.flatMap(Effect.serviceOption(Store), (so) => {
         if (Option.isNone(so)) return missingStore('Draft.toDto')
         const { basis, draft } = so.value.get(state)
-        return Effect.flatMap(Schema.decode(schemaOf(basis), { errors: 'all' })(draft), (decoded) =>
+        return Effect.flatMap(Schema.decodeEffect(schemaOf(basis), { errors: 'all' })(draft), (decoded) =>
           basis.spec.toDto(decoded, basis.src),
         )
       }),

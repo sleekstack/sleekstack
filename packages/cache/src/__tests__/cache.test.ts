@@ -66,7 +66,7 @@ describe.each(stores)('%s cache', (_, layer) => {
     const value = { at: new Date(0), tags: ['a'] }
     const schema = Schema.Struct({ at: Schema.Date, tags: Schema.Array(Schema.String) })
     const read = Effect.succeed(value).pipe(cached({ key: 'v', ttl: '1 minute', schema }))
-    expect(await run(Effect.zipRight(read, read))).toEqual(value)
+    expect(await run(Effect.andThen(read, read))).toEqual(value)
   })
 
   it('hit counts in a fixed window that the first hit opens', async () => {
@@ -92,7 +92,7 @@ describe('rateLimit', () => {
   it('fails past the limit with the seconds left in the window, and allows again after it', async () => {
     const result = await Effect.runPromise(
       Effect.gen(function* () {
-        const login = () => Effect.either(rateLimit({ key: 'login:ann', limit: 2, window: '1 minute' }))
+        const login = () => Effect.result(rateLimit({ key: 'login:ann', limit: 2, window: '1 minute' }))
         const first = [yield* login(), yield* login()]
         yield* TestClock.adjust('15 seconds')
         const blocked = yield* login()

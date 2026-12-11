@@ -88,13 +88,13 @@ describe('useLoader', () => {
       Effect.promise(() => gate.then(() => 'ok')).pipe(Effect.onInterrupt(() => Effect.sync(() => interrupted++))),
     )
     const run = Effect.gen(function* () {
-      const first = yield* Effect.fork(useLoader(shared))
-      const second = yield* Effect.fork(useLoader(shared))
+      const first = yield* Effect.forkChild(useLoader(shared))
+      const second = yield* Effect.forkChild(useLoader(shared))
       yield* Effect.yieldNow()
       yield* Fiber.interrupt(first)
       open()
       const ok = yield* Fiber.join(second)
-      const third = yield* Effect.fork(
+      const third = yield* Effect.forkChild(
         useLoader(
           loader('stuck', Schema.String, Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(() => stopped++)))),
         ),

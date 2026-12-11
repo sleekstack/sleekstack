@@ -26,7 +26,7 @@ describe('notifications', () => {
     const counts = await run(
       Effect.gen(function* () {
         const realtime = yield* Realtime
-        const fiber = yield* Effect.fork(
+        const fiber = yield* Effect.forkChild(
           Effect.scoped(
             Effect.flatMap(realtime.subscribe(notificationsChannel(1)), (s) => Stream.runCollect(Stream.take(s, 3))),
           ),
@@ -68,7 +68,7 @@ describe('notifications', () => {
 
   it('a notification with a mail sends it too', async () => {
     const sent = await run(
-      Effect.zipRight(
+      Effect.andThen(
         notify(1, followed, { mail: { to: 'ann@x.io', subject: 'New follower', body: <p>bob followed you</p> } }),
         SentMail,
       ),

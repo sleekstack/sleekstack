@@ -29,7 +29,7 @@ const answer = (value: unknown): ControllerMethodEntry => ({ run: () => Effect.s
 // Maps every failure to a JSON 418 naming it, and marks each answer it runs.
 const wrap: Wrap = (next) =>
   next.pipe(
-    Effect.catchAll((e: { _tag: string }) => Effect.succeed(Response.json({ error: e._tag }, { status: 418 }))),
+    Effect.catch((e: { _tag: string }) => Effect.succeed(Response.json({ error: e._tag }, { status: 418 }))),
     Effect.map((res) => {
       const headers = new Headers(res.headers)
       headers.set('x-wrapped', '1')

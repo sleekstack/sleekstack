@@ -72,7 +72,7 @@ export interface ScheduledJob {
 }
 
 /** The app's queue: provided by `jobsLayer`. */
-export class Jobs extends Context.Tag('@sleekstack/jobs/Jobs')<Jobs, JobQueue>() {}
+export class Jobs extends Context.Service<Jobs, JobQueue>()('@sleekstack/jobs/Jobs') {}
 
 const tables = (id: string) => [
   `CREATE TABLE IF NOT EXISTS sleek_jobs (
@@ -117,7 +117,7 @@ export interface JobsOptions {
  * it fails, and moves it to `sleek_failed_jobs` after its last attempt. A job with no handler waits.
  */
 export const jobsLayer = (options: JobsOptions = {}): Layer.Layer<Jobs, never, Db> =>
-  Layer.scoped(
+  Layer.effect(
     Jobs,
     Effect.gen(function* () {
       const sql = yield* Db
@@ -138,7 +138,7 @@ export const jobsLayer = (options: JobsOptions = {}): Layer.Layer<Jobs, never, D
             ORDER BY run_at, id LIMIT 1
           )
           RETURNING id, tag, payload, attempts`
-        return Option.fromNullable(row)
+        return Option.fromNullishOr(row)
       })
 
       const settle = (row: Row, handler: Handler, cause: Cause.Cause<unknown> | undefined) =>
@@ -184,8 +184,8 @@ export const jobsLayer = (options: JobsOptions = {}): Layer.Layer<Jobs, never, D
         yield* Effect.forkScoped(
           Effect.forever(
             Effect.flatMap(runPending, (ran) => (ran ? Effect.void : Effect.sleep(poll))).pipe(
-              Effect.catchAllCause((cause) =>
-                Effect.zipRight(Effect.logError('the job worker failed', cause), Effect.sleep(poll)),
+              Effect.catchCause((cause) =>
+                Effect.andThen(Effect.logError('the job worker failed', cause), Effect.sleep(poll)),
               ),
             ),
           ),
@@ -210,7 +210,7 @@ export const jobsLayer = (options: JobsOptions = {}): Layer.Layer<Jobs, never, D
         dispatch: (job, { delay, unique = false } = {}) =>
           Effect.gen(function* () {
             const schema = Schema.parseJson(job.constructor as unknown as Schema.Schema<Job, any>)
-            const payload = yield* Schema.encode(schema)(job)
+            const payload = yield* Schema.encodeEffect(schema)(job)
             const runAt = (yield* Clock.currentTimeMillis) + (delay ? Duration.toMillis(delay) : 0)
             const row = { tag: job._tag, payload, run_at: runAt, unique_key: unique ? `${job._tag}:${payload}` : null }
             yield* sql`INSERT INTO sleek_jobs ${sql.insert(row)} ON CONFLICT (unique_key) DO NOTHING`
@@ -223,7 +223,7 @@ export const jobsLayer = (options: JobsOptions = {}): Layer.Layer<Jobs, never, D
         runPending,
         schedules: Effect.sync(() => [...scheduled]),
         schedule: (name, cron, job) =>
-          Effect.zipRight(
+          Effect.andThen(
             Effect.acquireRelease(
               Effect.sync(() => scheduled.push({ name, cron, job })),
               () =>
@@ -238,7 +238,7 @@ export const jobsLayer = (options: JobsOptions = {}): Layer.Layer<Jobs, never, D
               ? Effect.asVoid(
                   Effect.forkScoped(
                     Effect.forever(
-                      Effect.catchAllCause(tick(name, cron, job), (cause) =>
+                      Effect.catchCause(tick(name, cron, job), (cause) =>
                         Effect.logError(`the schedule ${name} failed`, cause),
                       ),
                     ),
@@ -262,7 +262,7 @@ export const dispatch = (job: Job, options?: DispatchOptions): Effect.Effect<voi
 export const queued = <A extends Job>(job: JobClass<A>): Effect.Effect<ReadonlyArray<A>, never, Db> =>
   Effect.flatMap(Db, (sql) =>
     sql<{ payload: string }>`SELECT payload FROM sleek_jobs WHERE tag = ${job._tag} ORDER BY id`.pipe(
-      Effect.flatMap(Effect.forEach((row) => Schema.decodeUnknown(Schema.parseJson(job))(row.payload))),
+      Effect.flatMap(Effect.forEach((row) => Schema.decodeUnknownEffect(Schema.parseJson(job))(row.payload))),
       Effect.orDie,
     ),
   )
@@ -279,12 +279,12 @@ export const handle = <A extends Job, R>(
   handler: (job: A) => Effect.Effect<void, unknown, R>,
   options: HandleOptions = {},
 ): Layer.Layer<never, never, Jobs | R> =>
-  Layer.scopedDiscard(
+  Layer.effectDiscard(
     Effect.gen(function* () {
       const jobs = yield* Jobs
       const context = yield* Effect.context<R>()
       yield* jobs.register(job._tag, {
-        decode: Schema.decodeUnknown(Schema.parseJson(job)),
+        decode: Schema.decodeUnknownEffect(Schema.parseJson(job)),
         run: (j) => Effect.provide(handler(j as A), context),
         attempts: options.attempts ?? 3,
         backoff: Duration.decode(options.backoff ?? Duration.seconds(10)),
@@ -308,7 +308,7 @@ export const schedule = (
   job: Job,
   options: ScheduleOptions = {},
 ): Layer.Layer<never, never, Jobs> =>
-  Layer.scopedDiscard(
+  Layer.effectDiscard(
     Effect.gen(function* () {
       const cron = Cron.parse(expression, options.tz ?? 'UTC')
       if (Either.isLeft(cron)) return yield* Effect.dieMessage(`schedule: "${expression}" is not a cron expression`)

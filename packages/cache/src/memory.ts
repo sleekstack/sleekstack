@@ -18,7 +18,7 @@ export const memoryStore = (): CacheStore => {
     return undefined
   }
   return {
-    get: (key) => Effect.map(Clock.currentTimeMillis, (now) => Option.fromNullable(live(key, now)?.value)),
+    get: (key) => Effect.map(Clock.currentTimeMillis, (now) => Option.fromNullishOr(live(key, now)?.value)),
     set: (key, value, ttl, tags) =>
       Effect.map(Clock.currentTimeMillis, (now) => {
         entries.set(key, { value, expires: now + Duration.toMillis(ttl), tags })

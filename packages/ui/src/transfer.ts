@@ -12,4 +12,4 @@ export interface StateTransfer {
   hydrate(state: unknown): void
 }
 /** Service that carries state from the server render to the client: `dehydrate` on the server, `hydrate` on the client. */
-export class Transfer extends Context.Tag('@sleekstack/ui/Transfer')<Transfer, StateTransfer>() {}
+export class Transfer extends Context.Service<Transfer, StateTransfer>()('@sleekstack/ui/Transfer') {}

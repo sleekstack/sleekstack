@@ -92,7 +92,7 @@ describe('form action (closure)', () => {
     const action = () => {
       const i = ++n
       return Effect.onInterrupt(
-        Effect.zipRight(
+        Effect.andThen(
           Effect.sleep(i === 1 ? '1 hour' : '0 millis'),
           Effect.sync(() => void log.push(`done ${i}`)),
         ),

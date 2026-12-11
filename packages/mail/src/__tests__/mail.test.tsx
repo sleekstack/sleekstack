@@ -22,7 +22,7 @@ const from = 'Conduit <no-reply@conduit.test>'
 describe('mail', () => {
   it('renders the JSX body to HTML with a plain-text copy, kept by the memory mailer', async () => {
     const [message] = await Effect.runPromise(
-      Effect.zipRight(send(mail), SentMail).pipe(Effect.provide(memoryMailer({ from }))),
+      Effect.andThen(send(mail), SentMail).pipe(Effect.provide(memoryMailer({ from }))),
     )
     expect(message).toMatchObject({ from, to: ['ann@x.io'], subject: 'Welcome' })
     expect(message!.html).toContain('<h1>Welcome, ann &amp; co</h1>')

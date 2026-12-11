@@ -106,7 +106,7 @@ describe('create, get and update', () => {
   })
 })
 
-type Ops = Effect.Effect.Success<typeof people>
+type Ops = Effect.Success<typeof people>
 
 describe('list and feed', () => {
   /**
@@ -144,7 +144,7 @@ describe('list and feed', () => {
     ['published until a day, that day included', { until: '1970-01-02' }, [['b', 'a'], 2]],
     ['published on one day', { since: '1970-01-02', until: '1970-01-02' }, [['b'], 1]],
   ])('lists %s', async (_, query, expected) => {
-    expect(slugsOf(await run(Effect.zipRight(seeded, anon(articles.list(query)))))).toEqual(expected)
+    expect(slugsOf(await run(Effect.andThen(seeded, anon(articles.list(query)))))).toEqual(expected)
   })
 
   it('orders articles created at the same instant by id, newest first', async () => {
@@ -180,7 +180,7 @@ describe('list and feed', () => {
   })
 
   it('lists the tags in use, sorted', async () => {
-    expect(await run(Effect.zipRight(seeded, articles.tags()))).toEqual(['x', 'y'])
+    expect(await run(Effect.andThen(seeded, articles.tags()))).toEqual(['x', 'y'])
   })
 
   it('a queued prune removes the tags no article uses and keeps the rest', async () => {

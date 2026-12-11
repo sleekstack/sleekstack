@@ -20,7 +20,7 @@ import {
 } from '../index'
 import { requestServices } from '../services'
 
-class Greeting extends Context.Tag('Greeting')<Greeting, string>() {}
+class Greeting extends Context.Service<Greeting, string>()('Greeting') {}
 
 const greeted = loader('greeted', Schema.String, Greeting)
 
@@ -66,10 +66,10 @@ const echo: ControllerEntry = {
   methods: { POST: { run: (input: { body: unknown }) => Effect.succeed(input.body), body: Schema.Unknown } },
 }
 
-class Pages extends Context.Tag('Pages')<Pages, PageStore>() {}
+class Pages extends Context.Service<Pages, PageStore>()('Pages') {}
 const kept = new Map<string, { readonly value: string; readonly tags: ReadonlyArray<string> }>()
 const pageStore: PageStore = {
-  get: (key) => Effect.sync(() => Option.fromNullable(kept.get(key)?.value)),
+  get: (key) => Effect.sync(() => Option.fromNullishOr(kept.get(key)?.value)),
   set: (key, value, _ttl, tags) => Effect.sync(() => void kept.set(key, { value, tags })),
 }
 

@@ -22,7 +22,7 @@ const gated = () => {
   const layer = Layer.succeed(PostApi, {
     find: (id) =>
       Effect.suspend(() => {
-        const call = { id, reply: Deferred.unsafeMake<PostWire, NotFound>(FiberId.none), interrupted: false }
+        const call = { id, reply: Deferred.makeUnsafe<PostWire, NotFound>(FiberId.none), interrupted: false }
         calls.push(call)
         return Effect.onInterrupt(Deferred.await(call.reply), () =>
           // Asynchronous cleanup: `dispose` must wait for it.
@@ -45,8 +45,8 @@ const post = (title: string): PostWire => ({ id: '1', title, likes: '2' })
 
 describe('find through the adapter', () => {
   it('a missing adapter Layer is in R', () => {
-    expectTypeOf<Effect.Effect.Context<ReturnType<typeof Post.find>>>().toEqualTypeOf<Store | PostApi>()
-    expectTypeOf<Effect.Effect.Error<ReturnType<typeof Post.find>>>().toEqualTypeOf<NotFound | ParseResult.ParseError>()
+    expectTypeOf<Effect.Services<ReturnType<typeof Post.find>>>().toEqualTypeOf<Store | PostApi>()
+    expectTypeOf<Effect.Error<ReturnType<typeof Post.find>>>().toEqualTypeOf<NotFound | Schema.SchemaError>()
     // @ts-expect-error a record with no adapter has no find
     void Note.find
   })
@@ -77,7 +77,7 @@ describe('find through the adapter', () => {
     await tick()
     expect(api.calls.length).toBe(1)
     api.fail(0)
-    expect(Exit.isFailure(await one) && Cause.failureOption(((await one) as Exit.Failure<any, any>).cause)).toEqual(
+    expect(Exit.isFailure(await one) && Cause.findErrorOption(((await one) as Exit.Failure<any, any>).cause)).toEqual(
       Option.some(new NotFound({ id: '1' })),
     )
     expect(await two).toEqual(await one)

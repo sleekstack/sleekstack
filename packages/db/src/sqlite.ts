@@ -124,7 +124,7 @@ export const makeSqlite = (
       // A transaction takes the one permit until its scope closes, so no other query runs inside it.
       transactionAcquirer: Effect.uninterruptibleMask((restore) =>
         Effect.as(
-          Effect.zipRight(
+          Effect.andThen(
             restore(semaphore.take(1)),
             Effect.tap(Effect.scope, (scope) => Scope.addFinalizer(scope, semaphore.release(1))),
           ),
@@ -141,7 +141,7 @@ export const makeSqlite = (
  * `migrations` run before the Layer is built. A Layer File exports it as its default.
  */
 export const sqlite = (options: SqliteOptions): Layer.Layer<Db, SqlError | Migrator.MigrationError> =>
-  Layer.scoped(
+  Layer.effect(
     Db,
     Effect.gen(function* () {
       const client = yield* makeSqlite(options.filename)

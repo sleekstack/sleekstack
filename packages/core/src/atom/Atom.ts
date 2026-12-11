@@ -98,8 +98,7 @@ export const isAtom = (u: unknown): u is Atom<unknown> => typeof u === 'object' 
 /** True when `atom` is writable. */
 export const isWritable = <A>(atom: Atom<A>): atom is Writable<A, unknown> => 'write' in atom
 
-const isStream = (u: unknown): u is Stream.Stream<unknown, unknown, unknown> =>
-  typeof u === 'object' && u !== null && Stream.StreamTypeId in u
+const isStream = Stream.isStream
 
 const fromExit = <A, E>(exit: Exit.Exit<A, E>, previous: Result.Result<A, E> | undefined): Result.Result<A, E> =>
   Exit.isSuccess(exit)
@@ -123,7 +122,7 @@ const runStream = <A, E>(get: Context, stream: Stream.Stream<A, E, any>): Result
         })
       : Option.isSome(last)
         ? Result.success(last.value)
-        : Result.failure(Cause.fail(new Cause.NoSuchElementException()) as Cause.Cause<never>, {
+        : Result.failure(Cause.fail(new Cause.NoSuchElementError()) as Cause.Cause<never>, {
             previousValue: previous ? Result.value(previous) : Option.none(),
           })
   const exit = (get as BuildContext).fork(
@@ -148,13 +147,13 @@ export function make<A, E, R>(effect: Effect.Effect<A, E, R>): Atom<Result.Resul
 /** A Stream atom: its value is the latest element as a `Result`; an empty Stream fails with `NoSuchElementException`. */
 export function make<A, E, R>(
   stream: Stream.Stream<A, E, R>,
-): Atom<Result.Result<A, E | Cause.NoSuchElementException | ScopeError>>
+): Atom<Result.Result<A, E | Cause.NoSuchElementError | ScopeError>>
 /** A derived Effect atom. */
 export function make<A, E, R>(read: (get: Context) => Effect.Effect<A, E, R>): Atom<Result.Result<A, E | ScopeError>>
 /** A derived Stream atom. */
 export function make<A, E, R>(
   read: (get: Context) => Stream.Stream<A, E, R>,
-): Atom<Result.Result<A, E | Cause.NoSuchElementException | ScopeError>>
+): Atom<Result.Result<A, E | Cause.NoSuchElementError | ScopeError>>
 /** A derived atom, recomputed when a dependency changes. */
 export function make<A>(read: (get: Context) => A): Atom<A>
 /** Writable state holding `value` initially. */

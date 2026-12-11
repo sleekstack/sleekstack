@@ -55,7 +55,7 @@ describe('seed', () => {
       Effect.gen(function* () {
         const first = yield* seed({ '0002_b': insert('b'), '0001_a': insert('a') })
         const again = yield* seed({ '0001_a': insert('a'), '0002_b': insert('b') })
-        const failed = yield* Effect.flip(seed({ '0003_bad': Effect.zipRight(insert('c'), Effect.fail('boom')) }))
+        const failed = yield* Effect.flip(seed({ '0003_bad': Effect.andThen(insert('c'), Effect.fail('boom')) }))
         const names = yield* Effect.flatMap(Db, (sql) => sql<{ name: string }>`SELECT name FROM users ORDER BY rowid`)
         return [first, again, failed, names.map((r) => r.name)]
       }),

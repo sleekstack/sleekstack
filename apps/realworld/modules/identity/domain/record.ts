@@ -14,10 +14,10 @@ type ProfileWire = Schema.Struct.Encoded<typeof profileFields>
 export const profileWire = (profile: Profile): ProfileWire => ({ ...profile, id: profile.username })
 
 /** The Profile record's Record Adapter; `find` fails as `IdentityApi.profile` does. */
-export class ProfileAdapter extends Context.Tag('realworld/identity/ProfileAdapter')<
+export class ProfileAdapter extends Context.Service<
   ProfileAdapter,
   RecordAdapter<ProfileWire, IdentityError>
->() {}
+>()('realworld/identity/ProfileAdapter') {}
 
 // Article and Comment embed their author, not a `ref` here: the wire carries it whole, and a ref would split each push.
 /** A user as the viewer sees them, keyed by username; a follow goes through `IdentityApi`. */
@@ -39,10 +39,10 @@ export const accountWire = ({ email, username, bio, image }: Account): AccountWi
 })
 
 /** The Account record's Record Adapter; `find` fails as `IdentityApi.current` does, and `NotFound` for anyone else. */
-export class AccountAdapter extends Context.Tag('realworld/identity/AccountAdapter')<
+export class AccountAdapter extends Context.Service<
   AccountAdapter,
   RecordAdapter<AccountWire, IdentityError>
->() {}
+>()('realworld/identity/AccountAdapter') {}
 
 /** The signed-in user, keyed by username, without the token; it saves through `IdentityApi`. */
 export const AccountRecord = defineRecord('account', { fields: accountFields, adapter: AccountAdapter })

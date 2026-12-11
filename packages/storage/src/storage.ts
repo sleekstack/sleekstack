@@ -39,7 +39,7 @@ export interface StorageService {
 }
 
 /** The app's storage: provided by `diskStorage`. */
-export class Storage extends Context.Tag('@sleekstack/storage/Storage')<Storage, StorageService>() {}
+export class Storage extends Context.Service<Storage, StorageService>()('@sleekstack/storage/Storage') {}
 
 const SEGMENT = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/
 

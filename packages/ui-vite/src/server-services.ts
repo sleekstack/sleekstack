@@ -126,7 +126,7 @@ const PRIMITIVE = {
 /** A path or query value read from its text: a finite decimal (no `NaN`, `Infinity`, hex or exponent); `true` or `false`. */
 const FROM_STRING = {
   number:
-    'Schema.transform(Schema.String.pipe(Schema.pattern(/^-?\\d+(\\.\\d+)?$/)), Schema.Finite, { strict: true, decode: Number, encode: String })',
+    'Schema.transform(Schema.String.pipe(Schema.check(Schema.isPattern(/^-?\\d+(\\.\\d+)?$/))), Schema.Finite, { strict: true, decode: Number, encode: String })',
   boolean: 'Schema.BooleanFromString',
 }
 
@@ -318,7 +318,7 @@ const readRpc = async (project: string, root: string, serverDir: string, dirs: A
       `sleekstack: RPC File ${unread} is not in the TypeScript project of the Vite root, so its methods cannot be read; include it in tsconfig.json`,
     )
   const tags = services.map(
-    (s) => `export const ${s.contract.name} = Context.GenericTag(${JSON.stringify(s.contract.name)})\n`,
+    (s) => `export const ${s.contract.name} = Context.Service(${JSON.stringify(s.contract.name)})\n`,
   )
   return { services, code: `import { Context } from 'effect'\n${tags.join('')}` }
 }
@@ -547,7 +547,7 @@ const controllersDeclaration = (
 /**
  * Serves the modules an app's server code turns into:
  *
- * - `virtual:sleek/rpc`: one Tag per RPC File (`*.rpc.ts` under `serverDir`), `Context.GenericTag(<name>)`, the one Tag
+ * - `virtual:sleek/rpc`: one Tag per RPC File (`*.rpc.ts` under `serverDir`), `Context.Service(<name>)`, the one Tag
  *   object pages and server code import.
  * - `virtual:sleek/server` (default export: `serverClients(...)`, a Layer providing every RPC Tag over the wire) and
  *   `virtual:sleek/server-registry` (default export: the entries for `start({ services })`).

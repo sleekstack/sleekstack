@@ -27,7 +27,7 @@ export const session = (name: string, options: SessionOptions = {}): Session => 
   const maxAge = Math.floor(Duration.toSeconds(options.maxAge ?? Duration.days(30)))
   return {
     name,
-    token: Effect.map(Cookies, (cookies) => Option.fromNullable(cookies.get(name))),
+    token: Effect.map(Cookies, (cookies) => Option.fromNullishOr(cookies.get(name))),
     start: (token) =>
       Effect.gen(function* () {
         const cookies = yield* Cookies

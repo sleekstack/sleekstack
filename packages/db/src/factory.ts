@@ -63,7 +63,7 @@ export const seed = <E, R>(
       if (done.has(id)) continue
       const at = new Date(yield* Clock.currentTimeMillis).toISOString()
       yield* sql.withTransaction(
-        Effect.zipRight(seeders[id]!, sql`INSERT INTO sleek_seeds ${sql.insert({ id, ran_at: at })}`),
+        Effect.andThen(seeders[id]!, sql`INSERT INTO sleek_seeds ${sql.insert({ id, ran_at: at })}`),
       )
       ran.push(id)
     }

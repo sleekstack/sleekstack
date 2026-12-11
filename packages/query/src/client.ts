@@ -22,7 +22,7 @@ const contexts = new WeakMap<QueryClient, Context.Context<never>>()
 export const QueryClientLive = (
   config?: QueryClientConfig | (() => QueryClientConfig),
 ): Layer.Layer<QueryClientTag, unknown> =>
-  Layer.scoped(
+  Layer.effect(
     QueryClientTag,
     Effect.gen(function* () {
       const resolved = typeof config === 'function' ? yield* Effect.try({ try: config, catch: (e) => e }) : config
@@ -57,7 +57,7 @@ export const effectFn =
       ? Exit.interrupt(FiberId.none)
       : await Effect.runPromiseExit(Effect.provide(effect, services) as Effect.Effect<A, E>, { signal })
     if (Exit.isSuccess(exit)) return exit.value
-    const failure = Cause.failureOption(exit.cause)
+    const failure = Cause.findErrorOption(exit.cause)
     if (Option.isSome(failure)) throw failure.value
     const defect = Cause.dieOption(exit.cause)
     if (Option.isSome(defect)) throw defect.value

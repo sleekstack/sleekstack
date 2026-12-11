@@ -44,7 +44,7 @@ export interface CacheService extends CacheStore {
 }
 
 /** The app's cache: `memoryCache` or `databaseCache`. */
-export class Cache extends Context.Tag('@sleekstack/cache/Cache')<Cache, CacheService>() {}
+export class Cache extends Context.Service<Cache, CacheService>()('@sleekstack/cache/Cache') {}
 
 /** A `CacheService` over `store`. */
 export const makeCache = (store: CacheStore): CacheService => ({
@@ -58,7 +58,7 @@ export const makeCache = (store: CacheStore): CacheService => ({
         if (Option.isSome(hit)) return hit.value
         // shortcut: concurrent misses each run `effect`; add a per-key lock if one is expensive.
         const value = yield* effect
-        yield* store.set(key, yield* Effect.orDie(Schema.encode(json)(value)), Duration.decode(ttl), tags)
+        yield* store.set(key, yield* Effect.orDie(Schema.encodeEffect(json)(value)), Duration.decode(ttl), tags)
         return value
       }),
 })

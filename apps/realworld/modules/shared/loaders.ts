@@ -54,7 +54,7 @@ export const myArticles = loader(
   Effect.flatMap(Effect.zip(ArticlesApi, useLoader(signedIn)), ([api, user]) => {
     // shortcut: one call per 100 articles, all held by the table; page the table on the server once authors have thousands.
     type Listed = ReturnType<typeof api.list>
-    const from = (got: ArticleList['articles']): Effect.Effect<ArticleList, Effect.Effect.Error<Listed>> =>
+    const from = (got: ArticleList['articles']): Effect.Effect<ArticleList, Effect.Error<Listed>> =>
       Effect.flatMap(api.list({ author: user.username, limit: 100, offset: got.length }), (page) => {
         const articles = [...got, ...page.articles]
         return page.articles.length === 0 || articles.length >= page.articlesCount
@@ -81,7 +81,7 @@ interface Paging {
 }
 
 /** How a list call fails: the list and feed functions share their errors. */
-type ListFailure = Effect.Effect.Error<ReturnType<Context.Tag.Service<typeof ArticlesApi>['list']>>
+type ListFailure = Effect.Error<ReturnType<Context.Tag.Service<typeof ArticlesApi>['list']>>
 type Query = (paging: Paging) => Effect.Effect<ArticleList, ListFailure, ArticlesApi | Route>
 
 /** A list of articles: its first page as a loader (server-rendered), any page by `query`. */

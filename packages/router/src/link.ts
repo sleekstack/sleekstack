@@ -36,7 +36,7 @@ export const Link = <R>({ table, code, loaders = [], prefetch = true, ...attrs }
     if (Option.isNone(m)) return Effect.void
     void code?.().catch(() => {})
     return Effect.forEach(loaders, (l) => prefetchLoader(l, m.value), { discard: true })
-  }).pipe(Effect.catchAllCause(() => Effect.void))
+  }).pipe(Effect.catchCause(() => Effect.void))
   return Effect.flatMap(Base, (base) => {
     const a = { ...attrs, href: withBase(base, attrs.href) }
     return jsx('a', prefetch ? { ...a, onMouseEnter: () => warm, onFocus: () => warm } : a)

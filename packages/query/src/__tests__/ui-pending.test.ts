@@ -89,7 +89,7 @@ describe('Pending with queries', () => {
             jsx(Pending, {
               fallback: 'loading',
               children: Effect.suspend(() =>
-                Effect.zipRight(
+                Effect.andThen(
                   Effect.promise(() => gates[forks++]!.promise),
                   jsx(Q, {}),
                 ),
@@ -150,11 +150,11 @@ describe('Pending with queries', () => {
           () => Effect.sync(() => void interrupted.push(n)),
         )
         return n === 0
-          ? Effect.zipRight(
+          ? Effect.andThen(
               onClose(scope),
-              jsx('div', { children: [jsx(Q, {}), Effect.zipRight(wait, Effect.succeed(el('i', {}, 'x')))] }),
+              jsx('div', { children: [jsx(Q, {}), Effect.andThen(wait, Effect.succeed(el('i', {}, 'x')))] }),
             )
-          : Effect.zipRight(wait, Effect.succeed(el('b', {}, 'new')))
+          : Effect.andThen(wait, Effect.succeed(el('b', {}, 'new')))
       })
       const Parent = () =>
         Effect.flatMap(useAtomValue(show), (s) =>

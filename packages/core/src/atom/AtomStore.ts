@@ -82,12 +82,10 @@ const NO_NODES: Set<Node> = new Set()
 const NO_LISTENERS: Set<() => void> = new Set()
 const NO_FINALIZERS: Array<() => void> = []
 
-// `Equal.equals` negated, with the common primitive case answered without it (NaN still goes through `Equal`).
-const differs = (a: unknown, b: unknown): boolean => {
-  if (a === b) return false
-  const t = typeof a
-  return t === 'object' || t === 'function' || a !== a ? !Equal.equals(a, b) : true
-}
+// A value that implements `Equal` (a `Data` class) compares by it; anything else by identity, so a new array or plain
+// object always notifies (Effect 4's `Equal.equals` would compare those by structure).
+const differs = (a: unknown, b: unknown): boolean =>
+  Equal.isEqual(a) && Equal.isEqual(b) ? !Equal.equals(a, b) : !Object.is(a, b)
 
 /** Creates an {@link AtomStore}. */
 export const makeAtomStore = (options: AtomStoreOptions = {}): AtomStore => {
@@ -252,22 +250,22 @@ export const makeAtomStore = (options: AtomStoreOptions = {}): AtomStore => {
       },
       fork: <A, E>(effect: Effect.Effect<A, E, any>, onExit: (exit: Exit.Exit<A, E>) => void) => {
         const scope = Effect.runSync(Scope.make())
-        const fiber = Effect.runFork(effect.pipe(Scope.extend(scope), Effect.provide(context)) as Effect.Effect<A, E>)
+        const fiber = Effect.runFork(effect.pipe(Scope.provide(scope), Effect.provide(context)) as Effect.Effect<A, E>)
         let active = true
         addFinalizer(node, () => {
           active = false
-          const running = fiber.unsafePoll() === null
+          const running = fiber.pollUnsafe() === undefined
           const report = (exit: Exit.Exit<unknown, unknown>) => {
-            if (Exit.isFailure(exit) && !Cause.isInterruptedOnly(exit.cause)) onFinalizerError(Cause.squash(exit.cause))
+            if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) onFinalizerError(Cause.squash(exit.cause))
           }
           const done: Promise<void> = Effect.runPromise(
-            Fiber.interrupt(fiber).pipe(
+            Effect.andThen(Fiber.interrupt(fiber), Fiber.await(fiber)).pipe(
               Effect.tap((exit) =>
                 Effect.sync(() => {
                   if (running) report(exit)
                 }),
               ),
-              Effect.zipRight(Effect.exit(Scope.close(scope, Exit.void))),
+              Effect.andThen(Effect.exit(Scope.close(scope, Exit.void))),
               Effect.tap((exit) => Effect.sync(() => report(exit))),
             ),
           )
@@ -275,7 +273,7 @@ export const makeAtomStore = (options: AtomStoreOptions = {}): AtomStore => {
             .finally(() => closing.delete(done))
           closing.add(done)
         })
-        const exit = fiber.unsafePoll()
+        const exit = fiber.pollUnsafe()
         if (exit) return exit
         fiber.addObserver((exit) => {
           if (active) onExit(exit)

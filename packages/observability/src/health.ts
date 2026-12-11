@@ -27,7 +27,7 @@ export const health = <R>(
       check.pipe(
         Effect.timeoutFail({ duration: options.timeout ?? Duration.seconds(5), onTimeout: () => 'timed out' }),
         Effect.as('ok' as const),
-        Effect.catchAllCause((cause) =>
+        Effect.catchCause((cause) =>
           Effect.as(Effect.logWarning(`health check "${name}" failed`, cause), 'error' as const),
         ),
         Effect.map((result) => [name, result] as const),

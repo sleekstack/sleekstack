@@ -67,7 +67,7 @@ const toBroken = loader('toBroken', Schema.String, redirect('/broken'))
 const slow = loader('slow', Schema.String, Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(() => stopped++))))
 
 const read = (l: Loader<string, string, any, any>) => () =>
-  Effect.catchAll(
+  Effect.catch(
     Effect.map(useLoader(l), (s) => el('h1', {}, s)),
     (e) => (e instanceof Teapot ? Effect.succeed(el('p', {}, 'error')) : Effect.fail(e)),
   )
@@ -281,7 +281,7 @@ describe('startRouter', () => {
       Schema.String,
       Effect.map(useLoader(gated), (s) => `${s}!`),
     )
-    const away = loader('away', Schema.String, Effect.zipRight(Effect.yieldNow(), redirect('/users/1')))
+    const away = loader('away', Schema.String, Effect.andThen(Effect.yieldNow(), redirect('/users/1')))
     const watch = (l: Loader<string, string, any, any>) => () =>
       jsx(
         () =>

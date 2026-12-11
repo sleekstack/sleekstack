@@ -22,7 +22,7 @@ export interface RecordAdapter<W, E = any> {
 export type AdapterTag<W = any> = Context.Tag<any, RecordAdapter<W>>
 
 /** The failure of the adapter's `find`. */
-export type FindError<Ad extends AdapterTag> = Effect.Effect.Error<ReturnType<Context.Tag.Service<Ad>['find']>>
+export type FindError<Ad extends AdapterTag> = Effect.Error<ReturnType<Context.Tag.Service<Ad>['find']>>
 
 // One per Store: the in-flight `find` of each type and id, and a scope owning their fibers. The scope is the build scope
 // of an Effect atom, so `dispose` closes it and waits for the interrupted calls' cleanup. A finished call leaves the map,
@@ -42,9 +42,9 @@ export const findOf =
   <A, E, R>(
     type: string,
     adapter: AdapterTag,
-    decode: (wire: unknown) => Effect.Effect<A, ParseResult.ParseError, R>,
+    decode: (wire: unknown) => Effect.Effect<A, Schema.SchemaError, R>,
   ) =>
-  (id: string): Effect.Effect<A, E | ParseResult.ParseError, R | Store> =>
+  (id: string): Effect.Effect<A, E | Schema.SchemaError, R | Store> =>
     Effect.flatMap(Store, (s) => {
       const built = s.get(inFlight)
       // The build is synchronous; only an inert Store (server rendering) leaves it unbuilt.
@@ -53,7 +53,7 @@ export const findOf =
       const key = JSON.stringify([type, id])
       const running = own.calls.get(key)
       if (running) return Deferred.await(running)
-      const call = Deferred.unsafeMake<A, E | ParseResult.ParseError>(FiberId.none)
+      const call = Deferred.makeUnsafe<A, E | Schema.SchemaError>(FiberId.none)
       own.calls.set(key, call)
       const work = adapter.pipe(
         Effect.flatMap((a) => a.find(id) as Effect.Effect<unknown, E>),
@@ -66,5 +66,5 @@ export const findOf =
           }),
         ),
       )
-      return Effect.zipRight(Effect.forkIn(work, own.scope), Deferred.await(call))
+      return Effect.andThen(Effect.forkIn(work, own.scope), Deferred.await(call))
     })

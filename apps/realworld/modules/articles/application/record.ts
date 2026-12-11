@@ -81,4 +81,4 @@ export const useArticleRecord = (article: Article) =>
   )
 
 /** The Article record of `loaded`, the page's loader article: pushed on the page's entry (see `enter`), read from the map. */
-export const useArticle = (loaded: Article) => Effect.zipRight(enter(loaded, [loaded]), useArticleRecord(loaded))
+export const useArticle = (loaded: Article) => Effect.andThen(enter(loaded, [loaded]), useArticleRecord(loaded))

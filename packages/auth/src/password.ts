@@ -4,7 +4,7 @@ import { Effect } from 'effect'
 const KEY_LENGTH = 64
 
 const derive = (password: string, salt: Buffer) =>
-  Effect.async<Buffer>((resume) =>
+  Effect.callback<Buffer>((resume) =>
     scrypt(password, salt, KEY_LENGTH, (error, key) => resume(error ? Effect.die(error) : Effect.succeed(key))),
   )
 

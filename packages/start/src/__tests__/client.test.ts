@@ -14,7 +14,7 @@ const methods = {
   away: (): Effect.Effect<never, Redirect> => redirect('/done'),
   gone: (): Effect.Effect<never, NotFound> => notFound(),
 }
-class Profiles extends Context.Tag('Profiles')<Profiles, GeneratedServiceShape<typeof methods>>() {}
+class Profiles extends Context.Service<Profiles, GeneratedServiceShape<typeof methods>>()('Profiles') {}
 
 const profiles: ServerServiceEntry<Profiles, GeneratedServiceShape<typeof methods>> = {
   tag: Profiles,
@@ -48,7 +48,7 @@ const serve = vi.fn((url: string, init: RequestInit) =>
 const stubFetch = (impl: (url: string, init: RequestInit) => Promise<Response> = serve) =>
   vi.stubGlobal('fetch', vi.fn(impl))
 const viaClient = <A, E>(effect: Effect.Effect<A, E, Profiles>) =>
-  Effect.runPromise(Effect.either(Effect.provide(effect, serverClients([profiles]))))
+  Effect.runPromise(Effect.result(Effect.provide(effect, serverClients([profiles]))))
 
 afterEach(() => {
   vi.unstubAllGlobals()

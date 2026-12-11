@@ -70,7 +70,7 @@ describe('account recovery', () => {
         yield* user('ann')
         yield* runPending
         const token = yield* linkToken('Confirm your Conduit email')
-        return [yield* Effect.either(verifyEmail({ token })), yield* Effect.either(verifyEmail({ token }))].map(
+        return [yield* Effect.result(verifyEmail({ token })), yield* Effect.result(verifyEmail({ token }))].map(
           (e) => e._tag,
         )
       }),

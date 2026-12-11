@@ -4,7 +4,7 @@ import { Cause, Context, Effect, Option } from 'effect'
 import { controlOf } from './resolve'
 
 /** Shows the current page again with its loaders run fresh. `startRouter` provides it around every page. */
-export class Retry extends Context.Tag('@sleekstack/router/Retry')<Retry, Effect.Effect<void>>() {}
+export class Retry extends Context.Service<Retry, Effect.Effect<void>>()('@sleekstack/router/Retry') {}
 
 /** What an `error` file's component gets: the failure, and `retry`, which loads the page again. */
 export interface ErrorProps {
@@ -26,9 +26,9 @@ export const ErrorBoundary = (props: {
   readonly fallback: (props: ErrorProps) => ComponentResult
   readonly children?: Child
 }): Effect.Effect<Node> =>
-  Effect.catchAllCause(Fragment({ children: props.children }), (cause) => {
-    if (controlOf(cause) || Cause.isInterruptedOnly(cause)) return Effect.failCause(cause)
-    const failure = Cause.failureOption(cause)
+  Effect.catchCause(Fragment({ children: props.children }), (cause) => {
+    if (controlOf(cause) || Cause.hasInterruptsOnly(cause)) return Effect.failCause(cause)
+    const failure = Cause.findErrorOption(cause)
     const error = Option.isSome(failure) ? failure.value : Cause.squash(cause)
     return jsx(props.fallback, { error, retry })
   }) as Effect.Effect<Node>

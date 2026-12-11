@@ -1,8 +1,8 @@
 import { Context, Data, Layer, Schema } from 'effect'
 import { loader } from '@sleekstack/router'
 
-export class Repo extends Context.Tag('Repo')<Repo, string>() {}
-export class Db extends Context.Tag('Db')<Db, string>() {}
+export class Repo extends Context.Service<Repo, string>()('Repo') {}
+export class Db extends Context.Service<Db, string>()('Db') {}
 
 export const RepoLive = Layer.succeed(Repo, 'r')
 export const DbLive = Layer.succeed(Db, 'd')

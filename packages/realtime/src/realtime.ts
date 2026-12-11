@@ -9,7 +9,7 @@ export interface RealtimeService {
 }
 
 /** The app's live channels: provided by `memoryRealtime`. */
-export class Realtime extends Context.Tag('@sleekstack/realtime/Realtime')<Realtime, RealtimeService>() {}
+export class Realtime extends Context.Service<Realtime, RealtimeService>()('@sleekstack/realtime/Realtime') {}
 
 /**
  * `Realtime` in this process's memory.
@@ -51,7 +51,7 @@ const encoder = new TextEncoder()
 export const sse = (channel: string, options: SseOptions = {}): Effect.Effect<Response, never, Realtime> =>
   Effect.gen(function* () {
     const realtime = yield* Realtime
-    const runtime = yield* Effect.runtime<never>()
+    const runtime = yield* Effect.context<never>()
     // The subscription outlives this Effect: the body's Stream owns it and closes it when the client goes away.
     const events = Stream.unwrapScoped(
       Effect.map(realtime.subscribe(channel), (messages) =>
