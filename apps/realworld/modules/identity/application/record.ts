@@ -45,7 +45,7 @@ const orderOf = (store: AtomStore) => {
   return order
 }
 
-// Loaders and services decode a profile with the same Schema, so a `ParseError` here is a defect.
+// Loaders and services decode a profile with the same Schema, so a `SchemaError` here is a defect.
 const push = (order: Order, profile: Profile) => {
   order.profiles.add(profile.username)
   return Effect.orDie(ProfileRecord.push(profileWire(profile)))

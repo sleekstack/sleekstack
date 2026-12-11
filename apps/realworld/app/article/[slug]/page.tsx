@@ -3,7 +3,7 @@ import { type DraftSpec, useDraft } from '@sleekstack/model'
 import { Link, useLoader } from '@sleekstack/router'
 import { useAction, useAtomValue, useFormStatus, useLocal, useSetAtom } from '@sleekstack/ui'
 import { formPost } from '@sleekstack/start/client'
-import { Effect, Either, Option } from 'effect'
+import { Effect, Option, Result } from 'effect'
 import { table } from 'virtual:sleekstack/routes'
 import { Article, FavoriteButton, formatDate, markdown, type Toggle, useArticle } from '../../../modules/articles'
 import { ArticlesApi, CommentsApi } from 'virtual:sleek/rpc'
@@ -200,7 +200,7 @@ const Comments = function* ({
 }: {
   slug: string
   me: Account | null
-  listed: Either.Either<ReadonlyArray<Comment>, unknown>
+  listed: Result.Result<ReadonlyArray<Comment>, unknown>
 }) {
   const [posted, setPosted] = yield* useLocal<Posted | null>(null)
   if (listed._tag === 'Failure') return <div>The comments could not be loaded: try again.</div>
@@ -238,7 +238,7 @@ const ArticleView = function* () {
   const a = yield* useArticle(loaded)
   const listed = yield* Effect.result(useLoader(comments))
   // The byline's and the comments' authors in one entry: the article's load orders them against follows.
-  const commenters = Either.getOrElse(listed, () => []).map((c) => c.author)
+  const commenters = Result.getOrElse(listed, () => []).map((c) => c.author)
   yield* enterProfiles(loaded, [loaded.author, ...commenters])
   return (
     <div class="article-page">

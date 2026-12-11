@@ -61,7 +61,7 @@ const requireFree = (fields: Partial<Record<'email' | 'username', string>>, self
 // A concurrent write can take the email or username between the check and the write; the UNIQUE index catches it.
 const write = <A>(query: Effect.Effect<A, SqlError>) =>
   Effect.catch(query, (error) => {
-    const field = /UNIQUE constraint failed: users\.(email|username)/.exec(String(error.cause))?.[1]
+    const field = /UNIQUE constraint failed: users\.(email|username)/.exec(String(error.reason.cause))?.[1]
     return field ? Effect.fail(new ValidationError({ errors: { [field]: TAKEN } })) : Effect.die(error)
   })
 

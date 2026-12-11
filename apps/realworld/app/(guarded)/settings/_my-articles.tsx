@@ -70,7 +70,7 @@ const ArticleTable = function* ({ loaded }: { loaded: ReadonlyArray<Article> }) 
   const title = table.getColumn('title')!
   const selected = table.getSelectedRowIds()
   const [deleted, remove] = yield* useAction(function* () {
-    const [refused, gone] = yield* Effect.partition(selected, (slug) => Effect.as(api.delete({ slug }), slug))
+    const [gone, refused] = yield* Effect.partition(selected, (slug) => Effect.as(api.delete({ slug }), slug))
     setArticles((all) => all.filter((a) => !gone.includes(a.slug)))
     table.setRowSelection(Object.fromEntries(selected.filter((s) => !gone.includes(s)).map((s) => [s, true])))
     if (gone.length > 0) stale()

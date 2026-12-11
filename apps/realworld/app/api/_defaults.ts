@@ -1,7 +1,7 @@
 import type { AuthSecret } from '@sleekstack/auth'
 import type { TooManyRequests } from '@sleekstack/cache'
 import type { BodyTooLarge, InvalidPathEncoding, MethodNotAllowed, UnsupportedMediaType } from '@sleekstack/start'
-import { Effect, ParseResult } from 'effect'
+import { Effect, type Schema, SchemaIssue } from 'effect'
 import type { Forbidden, NotFound, Unauthorized, ValidationError } from '../../errors'
 import type { Viewer } from '../../modules/identity'
 import type { Db } from '../../modules/shared/services/db'
@@ -25,12 +25,17 @@ const errors = (status: number, errors: Record<string, ReadonlyArray<string>>) =
 /** No such route: an unknown path, an unsupported method, a malformed escape or a path param that fails to decode. */
 const noRoute = () => errors(404, { body: ['not found'] })
 
+const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1()
+
 /**
  * A failed decode: 404 when a path param fails, else 422 with each issue keyed by its path below the input part
  * (`user.email`), or `body` for the whole body.
  */
 const decodeFailure = (error: Schema.SchemaError) => {
-  const issues = ParseResult.ArrayFormatter.formatErrorSync(error)
+  const issues = issuesOf(error.issue).issues.map(({ path = [], message }) => ({
+    path: path.map((p) => String(typeof p === 'object' ? p.key : p)),
+    message,
+  }))
   if (issues.some((issue) => issue.path[0] === 'params')) return noRoute()
   const out: Record<string, string[]> = {}
   for (const { path, message } of issues) (out[path.slice(1).join('.') || 'body'] ??= []).push(message)
@@ -40,7 +45,7 @@ const decodeFailure = (error: Schema.SchemaError) => {
 /** The one mapping of the tagged errors onto RealWorld statuses and `{errors}` bodies. */
 const failure = (error: Failure, hasToken: boolean) => {
   switch (error._tag) {
-    case 'ParseError':
+    case 'SchemaError':
       return decodeFailure(error)
     case 'InvalidPathEncoding':
     case 'MethodNotAllowed':

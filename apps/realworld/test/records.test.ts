@@ -7,7 +7,7 @@ import { defineRecord } from '@sleekstack/model'
 import { handle, loader, type Navigation, router, routes, startRouter, useLoader } from '@sleekstack/router'
 import { flush } from '@sleekstack/testing'
 import { el, Store } from '@sleekstack/ui'
-import { Cause, Effect, Either, Exit, Layer, Option, Schema } from 'effect'
+import { Cause, Effect, Exit, Layer, Option, Result, Schema } from 'effect'
 const act = async <T>(f: () => T | Promise<T>): Promise<T> => await f()
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { ArticleList } from '../modules/articles'
@@ -260,15 +260,15 @@ describe('the Article record with the app Store', () => {
           Effect.provideService(Store, store),
         ),
       )
-    expect(Either.map(await find(slug), (a) => [a.id, a.title])).toEqual(Either.right([slug, 'Found']))
-    expect(Either.mapLeft(await find('nope'), (e) => e._tag)).toEqual(Either.left('NotFound'))
+    expect(Result.map(await find(slug), (a) => [a.id, a.title])).toEqual(Result.succeed([slug, 'Found']))
+    expect(Result.mapError(await find('nope'), (e) => e._tag)).toEqual(Result.fail('NotFound'))
   })
 })
 
 describe('the Profile, Account and Comment records', () => {
   /** How `effect` ends with the app's adapters over `services`, in a new Store: its value, its failure's tag, or `'defect'`. */
   const outcome = async <A, E>(
-    effect: Effect.Effect<A, E, Layer.Layer.Success<typeof AppLive> | Store>,
+    effect: Effect.Effect<A, E, Layer.Success<typeof AppLive> | Store>,
     services = ServerServicesLive,
   ) =>
     Exit.match(
@@ -277,7 +277,8 @@ describe('the Profile, Account and Comment records', () => {
       ),
       {
         onSuccess: (value): A | string => value,
-        onFailure: (cause) => (Cause.hasDies(cause) ? 'defect' : (Cause.squash(cause) as { readonly _tag: string })._tag),
+        onFailure: (cause) =>
+          Cause.hasDies(cause) ? 'defect' : (Cause.squash(cause) as { readonly _tag: string })._tag,
       },
     )
   const account = { id: 'ann', email: 'ann@x.io', username: 'ann', bio: null, image: null }

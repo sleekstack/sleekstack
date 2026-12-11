@@ -75,7 +75,7 @@ describe('account recovery', () => {
         )
       }),
     )
-    expect(outcomes).toEqual(['Right', 'Left'])
+    expect(outcomes).toEqual(['Success', 'Failure'])
   })
 
   it('a reset link sets a new password once, ending every session; an unknown email mails nothing', async () => {

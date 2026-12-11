@@ -18,5 +18,5 @@ export const POST = (input: {
 > =>
   register(input.body.user).pipe(
     Effect.map((user) => ({ user })),
-    Effect.zipLeft(ResponseStatus.set(201)),
+    Effect.tap(() => ResponseStatus.set(201)),
   )

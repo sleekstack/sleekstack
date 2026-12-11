@@ -6,15 +6,15 @@ import { Config } from 'effect'
  */
 export const conduitConfig = {
   /** The database: a SQLite file (`:memory:` in tests), or a `postgres://` URL. */
-  database: Config.string('CONDUIT_DB').pipe(Config.withDefault('./data/conduit.db')),
+  database: Config.String('CONDUIT_DB').pipe(Config.withDefault('./data/conduit.db')),
   /** The token signing secret; a production boot without it fails. */
-  secret: Config.redacted('CONDUIT_SECRET'),
+  secret: Config.Redacted('CONDUIT_SECRET'),
   /** Where the app is served, for the links in mail: public, so the browser has it too (`modules/shared/site.ts`). */
-  url: Config.string('PUBLIC_CONDUIT_URL').pipe(Config.withDefault('http://localhost:5173')),
+  url: Config.String('PUBLIC_CONDUIT_URL').pipe(Config.withDefault('http://localhost:5173')),
   /** The sender of the app's mail. */
-  mailFrom: Config.string('CONDUIT_MAIL_FROM').pipe(Config.withDefault('Conduit <no-reply@conduit.test>')),
+  mailFrom: Config.String('CONDUIT_MAIL_FROM').pipe(Config.withDefault('Conduit <no-reply@conduit.test>')),
   /** The folder uploaded files are kept in. */
-  uploads: Config.string('CONDUIT_UPLOADS').pipe(Config.withDefault('./data/uploads')),
+  uploads: Config.String('CONDUIT_UPLOADS').pipe(Config.withDefault('./data/uploads')),
   /** The SMTP server (`smtp://user:password@host:587`); without it mail is logged and previewed in `./data/mail`. */
-  smtp: Config.option(Config.redacted('CONDUIT_SMTP_URL')),
+  smtp: Config.option(Config.Redacted('CONDUIT_SMTP_URL')),
 }

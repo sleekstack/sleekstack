@@ -11,23 +11,23 @@ declare module 'virtual:sleek/rpc' {
   export interface ArticlesApi {
     readonly 'virtual:sleek/rpc': "ArticlesApi"
   }
-  export const ArticlesApi: import('effect').Context.Tag<ArticlesApi, import('@sleekstack/start').GeneratedServiceShape<Pick<typeof import("./server/articles-api.rpc"), "create" | "delete" | "favorite" | "feed" | "get" | "list" | "tags" | "unfavorite" | "update">>>
+  export const ArticlesApi: import('effect').Context.Service<ArticlesApi, import('@sleekstack/start').GeneratedServiceShape<Pick<typeof import("./server/articles-api.rpc"), "create" | "delete" | "favorite" | "feed" | "get" | "list" | "tags" | "unfavorite" | "update">>>
   export interface CommentsApi {
     readonly 'virtual:sleek/rpc': "CommentsApi"
   }
-  export const CommentsApi: import('effect').Context.Tag<CommentsApi, import('@sleekstack/start').GeneratedServiceShape<Pick<typeof import("./server/comments-api.rpc"), "add" | "delete" | "list">>>
+  export const CommentsApi: import('effect').Context.Service<CommentsApi, import('@sleekstack/start').GeneratedServiceShape<Pick<typeof import("./server/comments-api.rpc"), "add" | "delete" | "list">>>
   export interface DraftsApi {
     readonly 'virtual:sleek/rpc': "DraftsApi"
   }
-  export const DraftsApi: import('effect').Context.Tag<DraftsApi, import('@sleekstack/start').GeneratedServiceShape<Pick<typeof import("./server/drafts-api.rpc"), "get" | "save">>>
+  export const DraftsApi: import('effect').Context.Service<DraftsApi, import('@sleekstack/start').GeneratedServiceShape<Pick<typeof import("./server/drafts-api.rpc"), "get" | "save">>>
   export interface IdentityApi {
     readonly 'virtual:sleek/rpc': "IdentityApi"
   }
-  export const IdentityApi: import('effect').Context.Tag<IdentityApi, import('@sleekstack/start').GeneratedServiceShape<Pick<typeof import("./server/identity-api.rpc"), "current" | "follow" | "login" | "logout" | "profile" | "register" | "requestPasswordReset" | "resetPassword" | "unfollow" | "update" | "verifyEmail">>>
+  export const IdentityApi: import('effect').Context.Service<IdentityApi, import('@sleekstack/start').GeneratedServiceShape<Pick<typeof import("./server/identity-api.rpc"), "current" | "follow" | "login" | "logout" | "profile" | "register" | "requestPasswordReset" | "resetPassword" | "unfollow" | "update" | "verifyEmail">>>
   export interface NotificationsApi {
     readonly 'virtual:sleek/rpc': "NotificationsApi"
   }
-  export const NotificationsApi: import('effect').Context.Tag<NotificationsApi, import('@sleekstack/start').GeneratedServiceShape<Pick<typeof import("./server/notifications-api.rpc"), "inbox" | "markAllRead" | "unread">>>
+  export const NotificationsApi: import('effect').Context.Service<NotificationsApi, import('@sleekstack/start').GeneratedServiceShape<Pick<typeof import("./server/notifications-api.rpc"), "inbox" | "markAllRead" | "unread">>>
 }
 declare module 'virtual:sleek/server-app' {
   /** Each generated Server Service Tag, by key. */

@@ -81,7 +81,7 @@ interface Paging {
 }
 
 /** How a list call fails: the list and feed functions share their errors. */
-type ListFailure = Effect.Error<ReturnType<Context.Tag.Service<typeof ArticlesApi>['list']>>
+type ListFailure = Effect.Error<ReturnType<(typeof ArticlesApi)['Service']['list']>>
 type Query = (paging: Paging) => Effect.Effect<ArticleList, ListFailure, ArticlesApi | Route>
 
 /** A list of articles: its first page as a loader (server-rendered), any page by `query`. */

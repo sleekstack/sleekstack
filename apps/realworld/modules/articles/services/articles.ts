@@ -111,7 +111,7 @@ const RESERVED_SLUGS = new Set(['feed'])
 
 // SQLite's and Postgres's words for the slug's UNIQUE index refusing a row.
 const slugTaken = (error: SqlError) =>
-  /UNIQUE constraint failed: articles\.slug|articles_slug_key/.test(String(error.cause))
+  /UNIQUE constraint failed: articles\.slug|articles_slug_key/.test(String(error.reason.cause))
 
 /**
  * Runs `write` with the first free slug for `title` (`x`, `x-2`, `x-3`, ...); the UNIQUE index decides "free", and a

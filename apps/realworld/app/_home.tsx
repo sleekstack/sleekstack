@@ -56,7 +56,10 @@ export const ArticleFeed = function* ({ source }: { source: ArticleSource }) {
   )
   if (first._tag === 'Failure') return <LoadFailed />
   const toggle: Toggle | null = user
-    ? (a) => (a.favorited ? api.unfavorite({ slug: a.slug }) : api.favorite({ slug: a.slug })).pipe(Effect.tap(stale))
+    ? (a) =>
+        (a.favorited ? api.unfavorite({ slug: a.slug }) : api.favorite({ slug: a.slug })).pipe(
+          Effect.tap(() => Effect.sync(stale)),
+        )
     : null
   return (
     <>

@@ -117,7 +117,10 @@ export const InfiniteFeed = function* ({ source, published }: { source: ArticleS
   }, [last, articles.length, status, key, failed])
   if (first._tag === 'Failure') return <div class="article-preview">{t('articlesFailed')}</div>
   const toggle: Toggle | null = user
-    ? (a) => (a.favorited ? api.unfavorite({ slug: a.slug }) : api.favorite({ slug: a.slug })).pipe(Effect.tap(stale))
+    ? (a) =>
+        (a.favorited ? api.unfavorite({ slug: a.slug }) : api.favorite({ slug: a.slug })).pipe(
+          Effect.tap(() => Effect.sync(stale)),
+        )
     : null
   const links = { table, ...previewTargets }
   if (articles.length === 0)

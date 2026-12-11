@@ -41,7 +41,8 @@ const bind = (params: ReadonlyArray<unknown>) =>
 const failed = (message: string) => (cause: unknown) => {
   // node:sqlite names the SQLite result code `errcode`; the classifier reads `errno`.
   if (cause instanceof Error && 'errcode' in cause) Object.assign(cause, { errno: cause.errcode })
-  return new SqlErrorClass({ reason: classifySqliteError(cause, { message }) })
+  const detail = cause instanceof Error ? `: ${cause.message}` : ''
+  return new SqlErrorClass({ reason: classifySqliteError(cause, { message: message + detail }) })
 }
 
 /**

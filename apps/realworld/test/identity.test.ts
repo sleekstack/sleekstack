@@ -1,5 +1,6 @@
 import { eventsLayer, listen } from '@sleekstack/events'
-import { Effect, Layer, Option, TestClock } from 'effect'
+import { Effect, Layer, Option } from 'effect'
+import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
 import { actingAs, run } from './support'
 import { UserFollowed, UserRegistered, Viewer } from '../modules/identity'
@@ -210,8 +211,8 @@ describe('Viewer', () => {
         return [yield* resolve(token), yield* resolve(undefined)] as const
       }),
     )
-    expect(signedIn).toMatchObject({ _tag: 'Right', right: Option.some({ id: 1 }) })
-    expect(anonymous).toMatchObject({ _tag: 'Right', right: Option.none() })
+    expect(signedIn).toMatchObject({ _tag: 'Success', success: Option.some({ id: 1 }) })
+    expect(anonymous).toMatchObject({ _tag: 'Success', success: Option.none() })
   })
 
   it.each([
@@ -232,7 +233,7 @@ describe('Viewer', () => {
         return yield* resolve(yield* spoil(token))
       }),
     )
-    expect(result).toMatchObject({ _tag: 'Left', left: { _tag: 'Unauthorized' } })
+    expect(result).toMatchObject({ _tag: 'Failure', failure: { _tag: 'Unauthorized' } })
   })
 })
 

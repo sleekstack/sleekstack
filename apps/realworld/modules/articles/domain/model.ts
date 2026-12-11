@@ -1,4 +1,4 @@
-import { Schema } from 'effect'
+import { Schema, Struct } from 'effect'
 import { Profile } from '../../identity'
 
 /** An article as the viewer sees it: `favorited` and `author.following` are false for an anonymous viewer. */
@@ -42,7 +42,7 @@ export const ArticleDraft = Schema.Struct({
 export type ArticleDraft = typeof ArticleDraft.Type
 
 /** A partial update: an absent field stays as it is; a new title gives a new slug. */
-export const UpdateArticle = Schema.partial(NewArticle)
+export const UpdateArticle = NewArticle.mapFields(Struct.map(Schema.optional))
 export type UpdateArticle = typeof UpdateArticle.Type
 
 /** `limit` and `offset` arrive as query strings on REST; a non-numeric one is a `ValidationError`. */

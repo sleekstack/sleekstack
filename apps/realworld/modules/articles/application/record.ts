@@ -25,7 +25,7 @@ const orderOf = (store: AtomStore) => {
   return order
 }
 
-// Loaders and services decode an article with the same Schema, so a `ParseError` here is a defect.
+// Loaders and services decode an article with the same Schema, so a `SchemaError` here is a defect.
 const push = (store: AtomStore, article: Article) => {
   orderOf(store).slugs.add(article.slug)
   return Effect.orDie(ArticleRecord.push(articleWire(article)))
