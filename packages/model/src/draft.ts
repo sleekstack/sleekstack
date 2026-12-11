@@ -1,8 +1,7 @@
 import { Atom, type AtomStore } from '@sleekstack/core'
 import { SlotMismatch } from '@sleekstack/ui'
 import { Collector, Frame, missingStore, Store, takeSlot, writeOwn } from '@sleekstack/ui/internal'
-import { Context, Effect, Either, Equal, type Equivalence, Option, ParseResult, Schema } from 'effect'
-import { structuralRegion } from 'effect/Utils'
+import { Context, Effect, Equal, type Equivalence, Option, Result, Schema, SchemaIssue } from 'effect'
 import type { DraftSpec } from './model'
 
 /** An editable copy of a Model, made by `useDraft` from a `DraftSpec`: atoms in the component's Store. */
@@ -53,7 +52,7 @@ interface DraftBasis {
   readonly spec: AnyDraftSpec
   readonly src: unknown
   readonly seed: unknown
-  schema?: Schema.Schema<any>
+  schema?: Schema.Codec<any, any>
   equals?: Equivalence.Equivalence<any>
 }
 interface DraftState {
@@ -69,12 +68,13 @@ interface DraftBox {
 }
 
 // The same source or spec: the same atom or object, or an equal value (plain objects and arrays by structure, functions by
-// identity, `Equal` values by `Equal`), so a literal or `{ ...Spec }` rebuilt by every run is no change. A class instance
-// is compared by identity: its settings may live where they cannot be compared.
+// identity, `Equal` values by `Equal`; Effect 4's `Equal.equals`), so a literal or `{ ...Spec }` rebuilt by every run is
+// no change. A class instance is compared by identity: its settings may live where they cannot be compared.
 const same = (a: unknown, b: unknown): boolean =>
-  Object.is(a, b) || (!Atom.isAtom(a) && !Atom.isAtom(b) && structuralRegion(() => Equal.equals(a, b)))
+  Object.is(a, b) || (!Atom.isAtom(a) && !Atom.isAtom(b) && Equal.equals(a, b))
+const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1()
 const schemaOf = (b: DraftBasis) => (b.schema ??= b.spec.schema(b.src))
-const pristine = (b: DraftBasis, draft: unknown) => (b.equals ??= Schema.equivalence(schemaOf(b)))(b.seed, draft)
+const pristine = (b: DraftBasis, draft: unknown) => (b.equals ??= Schema.toEquivalence(schemaOf(b)))(b.seed, draft)
 const seeded = (spec: AnyDraftSpec, src: unknown): DraftState => {
   const seed = spec.create(src)
   return { basis: { spec, src, seed }, draft: seed, rev: 0 }
@@ -138,10 +138,10 @@ const makeDraft = (spec: AnyDraftSpec, src: unknown, s: AtomStore): DraftBox => 
   const errors = Atom.make((get) => {
     const { basis, draft } = get(state)
     const decoded = Schema.decodeResult(schemaOf(basis), { errors: 'all' })(draft)
-    if (Either.isRight(decoded)) return NO_ERRORS
+    if (Result.isSuccess(decoded)) return NO_ERRORS
     const out: Record<string, Array<string>> = {}
-    for (const issue of ParseResult.ArrayFormatter.formatErrorSync(decoded.left))
-      (out[issue.path.map(String).join('.')] ??= []).push(issue.message)
+    for (const issue of issuesOf(decoded.failure.issue).issues)
+      (out[(issue.path ?? []).map((p) => String(typeof p === 'object' ? p.key : p)).join('.')] ??= []).push(issue.message)
     return out
   })
   const draft = {

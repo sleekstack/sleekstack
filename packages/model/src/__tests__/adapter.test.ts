@@ -1,17 +1,17 @@
 // @vitest-environment jsdom
 import { type AtomStore, makeAtomStore } from '@sleekstack/core'
 import { Store } from '@sleekstack/ui'
-import { Cause, Data, Deferred, Effect, Exit, FiberId, Layer, Option, type ParseResult } from 'effect'
+import { Cause, Context, Data, Deferred, Effect, Exit, Layer, Option } from 'effect'
 import * as Schema from 'effect/Schema'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import { defineRecord, type RecordAdapter } from '../index'
 
 type PostWire = { readonly id: string; readonly title: string; readonly likes: string }
 class NotFound extends Data.TaggedError('NotFound')<{ readonly id: string }> {}
-class PostApi extends Effect.Tag('PostApi')<PostApi, RecordAdapter<PostWire, NotFound>>() {}
+class PostApi extends Context.Service<PostApi, RecordAdapter<PostWire, NotFound>>()('PostApi') {}
 
 const Post = defineRecord('post', {
-  fields: { id: Schema.String, title: Schema.String, likes: Schema.NumberFromString },
+  fields: { id: Schema.String, title: Schema.String, likes: Schema.FiniteFromString },
   adapter: PostApi,
 })
 const Note = defineRecord('note', { fields: { id: Schema.String } })
@@ -22,7 +22,7 @@ const gated = () => {
   const layer = Layer.succeed(PostApi, {
     find: (id) =>
       Effect.suspend(() => {
-        const call = { id, reply: Deferred.makeUnsafe<PostWire, NotFound>(FiberId.none), interrupted: false }
+        const call = { id, reply: Deferred.makeUnsafe<PostWire, NotFound>(), interrupted: false }
         calls.push(call)
         return Effect.onInterrupt(Deferred.await(call.reply), () =>
           // Asynchronous cleanup: `dispose` must wait for it.
@@ -95,6 +95,6 @@ describe('find through the adapter', () => {
     await tick()
     await s.dispose()
     expect(api.calls[0]!.interrupted).toBe(true)
-    expect(Exit.isInterrupted(await pending)).toBe(true)
+    expect(Exit.hasInterrupts(await pending)).toBe(true)
   })
 })

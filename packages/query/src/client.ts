@@ -4,13 +4,13 @@
  * The SleekStack bridge over `@tanstack/query-core`: a scoped `QueryClient` and `effectFn`.
  */
 import { QueryClient, type QueryClientConfig } from '@tanstack/query-core'
-import { Cause, Context, Effect, Exit, FiberId, Layer, Option } from 'effect'
+import { Cause, Context, Effect, Exit, Layer, Option, Result } from 'effect'
 
 /** The part of TanStack's query / mutation function context `effectFn` reads. */
 type FnContext = { signal?: AbortSignal; client?: QueryClient }
 
 /** The scope's TanStack `QueryClient`. */
-export class QueryClientTag extends Effect.Tag('QueryClientTag')<QueryClientTag, QueryClient>() {}
+export class QueryClientTag extends Context.Service<QueryClientTag, QueryClient>()('QueryClientTag') {}
 
 /** The `Context` each client's layer was built in, read by `effectFn`. */
 const contexts = new WeakMap<QueryClient, Context.Context<never>>()
@@ -54,12 +54,12 @@ export const effectFn =
     const services = (ctx?.client && contexts.get(ctx.client)) ?? Context.empty()
     const signal = ctx?.signal
     const exit = signal?.aborted
-      ? Exit.interrupt(FiberId.none)
+      ? Exit.interrupt()
       : await Effect.runPromiseExit(Effect.provide(effect, services) as Effect.Effect<A, E>, { signal })
     if (Exit.isSuccess(exit)) return exit.value
     const failure = Cause.findErrorOption(exit.cause)
     if (Option.isSome(failure)) throw failure.value
-    const defect = Cause.dieOption(exit.cause)
-    if (Option.isSome(defect)) throw defect.value
+    const defect = Cause.findDefect(exit.cause)
+    if (Result.isSuccess(defect)) throw defect.success
     throw Cause.squash(exit.cause)
   }

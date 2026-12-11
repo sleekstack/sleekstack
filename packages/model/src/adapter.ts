@@ -1,6 +1,6 @@
 import { Atom, type AtomStore, Result } from '@sleekstack/core'
 import { Store } from '@sleekstack/ui/internal'
-import { Context, Deferred, Effect, FiberId, Option, type ParseResult, Scope } from 'effect'
+import { type Context, Deferred, Effect, Option, type Schema, Scope } from 'effect'
 import { slotOf } from './registry'
 
 /** Writes `record` into the slot of `type` and `id`, and returns it. */
@@ -19,10 +19,10 @@ export interface RecordAdapter<W, E = any> {
 }
 
 /** An adapter Tag whose Service reads and writes the wire form `W`. */
-export type AdapterTag<W = any> = Context.Tag<any, RecordAdapter<W>>
+export type AdapterTag<W = any> = Context.Service<any, RecordAdapter<W>>
 
 /** The failure of the adapter's `find`. */
-export type FindError<Ad extends AdapterTag> = Effect.Error<ReturnType<Context.Tag.Service<Ad>['find']>>
+export type FindError<Ad extends AdapterTag> = Effect.Error<ReturnType<Ad['Service']['find']>>
 
 // One per Store: the in-flight `find` of each type and id, and a scope owning their fibers. The scope is the build scope
 // of an Effect atom, so `dispose` closes it and waits for the interrupted calls' cleanup. A finished call leaves the map,
@@ -48,12 +48,12 @@ export const findOf =
     Effect.flatMap(Store, (s) => {
       const built = s.get(inFlight)
       // The build is synchronous; only an inert Store (server rendering) leaves it unbuilt.
-      if (!Result.isSuccess(built)) return Effect.dieMessage(`find('${id}') of '${type}' needs a live Store`)
+      if (!Result.isSuccess(built)) return Effect.die(new Error(`find('${id}') of '${type}' needs a live Store`))
       const own = built.value
       const key = JSON.stringify([type, id])
       const running = own.calls.get(key)
       if (running) return Deferred.await(running)
-      const call = Deferred.makeUnsafe<A, E | Schema.SchemaError>(FiberId.none)
+      const call = Deferred.makeUnsafe<A, E | Schema.SchemaError>()
       own.calls.set(key, call)
       const work = adapter.pipe(
         Effect.flatMap((a) => a.find(id) as Effect.Effect<unknown, E>),

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { Atom, makeAtomStore, Result } from '@sleekstack/core'
-import { Cause, Context, Data, Deferred, Effect, Either, Layer, Option, ParseResult, Schema } from 'effect'
+import { Cause, Context, Data, Deferred, Effect, Layer, Option, Result as EffectResult, Schema } from 'effect'
 const act = async <T>(f: () => T | Promise<T>): Promise<T> => await f()
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { mount, type Mounted, Store, useAction, useAtomValue, useFormStatus } from '@sleekstack/ui'
@@ -27,8 +27,8 @@ class Rejected extends Data.TaggedError('Rejected')<{}> {}
 
 const count = { decodes: 0 }
 const ProfileFormSchema = Schema.Struct({
-  name: Schema.String.pipe(Schema.filter((s) => (count.decodes++, s.trim() !== '' || 'Enter a name'))),
-  age: Schema.String.pipe(Schema.check(Schema.isPattern(/^\d+$/, { message: () => 'Enter a number' }))),
+  name: Schema.String.pipe(Schema.check(Schema.makeFilter((s) => (count.decodes++, s.trim() !== '' || 'Enter a name')))),
+  age: Schema.String.pipe(Schema.check(Schema.isPattern(/^\d+$/, { message: 'Enter a number' }))),
 })
 
 const ProfileDraft = {
@@ -173,12 +173,12 @@ describe('useDraft', () => {
     store.set(draft.value, { name: ' ', age: 'x' })
     expect(store.get(draft.errors)).toEqual({ name: ['Enter a name'], age: ['Enter a number'] })
     expect(store.get(draft.valid)).toBe(false)
-    expect(Either.getLeft(await run(draft.toDto()))).toEqual(Option.some(expect.any(Schema.SchemaError)))
+    expect(EffectResult.getFailure(await run(draft.toDto()))).toEqual(Option.some(expect.any(Schema.SchemaError)))
 
     store.set(draft.value, { name: ' Grace ', age: '7' })
-    expect(await run(draft.toDto())).toEqual(Either.right({ name: 'Grace', age: 7, at: 7 }))
+    expect(await run(draft.toDto())).toEqual(EffectResult.succeed({ name: 'Grace', age: 7, at: 7 }))
     store.set(draft.field('name'), 'reject')
-    expect(await run(draft.toDto())).toEqual(Either.left(new Rejected()))
+    expect(await run(draft.toDto())).toEqual(EffectResult.fail(new Rejected()))
   })
 
   it('R8: a re-run reuses the Draft and its field atoms; another spec re-seeds', async () => {

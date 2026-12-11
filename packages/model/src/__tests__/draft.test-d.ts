@@ -1,5 +1,5 @@
 import type { Atom, Result } from '@sleekstack/core'
-import { Context, Data, Effect, type ParseResult, Schema } from 'effect'
+import { Context, Data, Effect, Schema } from 'effect'
 import { expectTypeOf } from 'vitest'
 import { type BoundAction, type Store, useAction } from '@sleekstack/ui'
 import { type DraftSpec, useDraft } from '../index'
@@ -62,7 +62,7 @@ class Secret {
   constructor(readonly name: string) {}
 }
 const specOf = <D>(create: () => D) => ({
-  schema: () => Schema.Any as Schema.Schema<D>,
+  schema: () => Schema.Any as Schema.Codec<D, D>,
   create,
   toDto: Effect.succeed,
 })
