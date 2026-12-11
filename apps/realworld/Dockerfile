@@ -11,17 +11,17 @@ WORKDIR /repo
 COPY . .
 RUN pnpm install --frozen-lockfile
 RUN pnpm turbo run build --filter=realworld
+# The image gets only the app's production dependencies (pnpm deploy) and its build.
+RUN pnpm --filter realworld deploy --prod --legacy /prod && cp -r apps/realworld/dist /prod/dist
 
 FROM node:24-slim
 ARG PUBLIC_CONDUIT_URL=http://localhost:3000
 ENV NODE_ENV=production PORT=3000 PUBLIC_CONDUIT_URL=$PUBLIC_CONDUIT_URL \
     CONDUIT_DB=/data/conduit.db CONDUIT_UPLOADS=/data/uploads
-# shortcut: the image keeps the build's whole workspace (dev dependencies too); slim it with `pnpm deploy` once its
-# size matters.
-COPY --from=build /repo /repo
+COPY --from=build /prod /app
 RUN mkdir /data && chown node:node /data
 USER node
-WORKDIR /repo/apps/realworld
+WORKDIR /app
 VOLUME /data
 EXPOSE 3000
 # The first request also starts the job worker and the schedules.
