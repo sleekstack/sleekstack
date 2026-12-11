@@ -43,10 +43,14 @@ export class InvalidStatus extends Data.TaggedError('InvalidStatus')<{ readonly 
  * Controller answer that is a `Response` or that `wrap` maps from a failure. A status that is not an integer from 200
  * to 599 dies with `InvalidStatus`.
  */
-export class ResponseStatus extends Effect.Tag('@sleekstack/start/ResponseStatus')<
+export class ResponseStatus extends Context.Service<
   ResponseStatus,
   { readonly set: (status: number) => Effect.Effect<void> }
->() {}
+>()('@sleekstack/start/ResponseStatus') {
+  /** Sets the answer's status: `yield* ResponseStatus.set(201)`. */
+  static readonly set = (status: number): Effect.Effect<void, never, ResponseStatus> =>
+    ResponseStatus.use((s) => s.set(status))
+}
 
 /**
  * The client's address: the last `X-Forwarded-For` entry, the one the server or the closest proxy adds (an earlier one
@@ -59,10 +63,9 @@ export const clientAddress: Effect.Effect<string | undefined> = Effect.map(Effec
 )
 
 /** The request's queue of work for after its response: what `after` adds to. */
-export class After extends Context.Service<
-  After,
-  { readonly add: (run: () => void) => void }
->()('@sleekstack/start/After') {}
+export class After extends Context.Service<After, { readonly add: (run: () => void) => void }>()(
+  '@sleekstack/start/After',
+) {}
 
 /**
  * Runs `work` once the request's response is ready: the answer never waits for it, and a failure is logged, never the

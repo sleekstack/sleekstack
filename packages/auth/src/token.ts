@@ -3,7 +3,9 @@ import { Clock, Config, Context, Data, Duration, Effect, Layer, Option, Redacted
 import { timingSafeEqualBuffers } from './password.js'
 
 /** The secret tokens are signed with: a server-only service. */
-export class AuthSecret extends Context.Service<AuthSecret, Redacted.Redacted<string>>()('@sleekstack/auth/AuthSecret') {}
+export class AuthSecret extends Context.Service<AuthSecret, Redacted.Redacted<string>>()(
+  '@sleekstack/auth/AuthSecret',
+) {}
 
 const DEV_SECRET = 'sleekstack-dev-secret'
 
@@ -12,7 +14,7 @@ const DEV_SECRET = 'sleekstack-dev-secret'
  * falls back to a development secret; a production boot without it fails, naming the variable.
  */
 export const authSecret = (
-  config: Config.Config<Redacted.Redacted<string>> = Config.redacted('AUTH_SECRET'),
+  config: Config.Config<Redacted.Redacted<string>> = Config.Redacted('AUTH_SECRET'),
 ): Layer.Layer<AuthSecret> =>
   Layer.effect(
     AuthSecret,
@@ -33,11 +35,13 @@ export class InvalidToken extends Data.TaggedError('InvalidToken')<{ readonly re
 /** The options of `signToken`. */
 export interface TokenOptions {
   /** How long the token is valid. Default 30 days. */
-  readonly ttl?: Duration.DurationInput
+  readonly ttl?: Duration.Input
 }
 
 const HEADER = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url')
-const Claims = Schema.fromJsonString(Schema.Struct({ sub: Schema.Union([Schema.Number, Schema.String]), exp: Schema.Number }))
+const Claims = Schema.fromJsonString(
+  Schema.Struct({ sub: Schema.Union([Schema.Number, Schema.String]), exp: Schema.Number }),
+)
 
 const signature = (secret: Redacted.Redacted<string>, data: string) =>
   createHmac('sha256', Redacted.value(secret)).update(data).digest('base64url')

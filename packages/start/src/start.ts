@@ -11,7 +11,7 @@ import {
   stripBase,
 } from '@sleekstack/router'
 import { configureRuntime, runEffect } from '@sleekstack/runtime'
-import { Cause, Config, Effect, Exit, Layer, Logger, LogLevel } from 'effect'
+import { Cause, Config, Effect, Exit, Layer, LogLevel, References } from 'effect'
 import type { DiscoveredApp } from './app'
 import { matchController, serveController } from './controller'
 import { type Middleware, type MiddlewareResult, withHeaders } from './middleware'
@@ -113,12 +113,14 @@ const devErrorPage = (error: unknown, status = 500): Response | undefined => {
     ? undefined
     : new Response(page, { status, headers: { 'content-type': 'text/html; charset=utf-8', [HEAD_HEADER]: '' } })
 }
-const squashed = (error: unknown) =>
-  error
-
 /** The minimum log level: `LOG_LEVEL` (`all`, `trace`, `debug`, `info`, `warn`, `error`, `fatal`, `off`), default `info`. */
 const logLevel = Layer.unwrap(
-  Effect.map(Effect.orDie(Config.withDefault(Config.logLevel('LOG_LEVEL'), LogLevel.Info)), Logger.minimumLogLevel),
+  Effect.gen(function* () {
+    const name = (yield* Effect.orDie(Config.withDefault(Config.String('LOG_LEVEL'), 'info'))).toLowerCase()
+    const level = LogLevel.values.find((l) => l.toLowerCase() === (name === 'off' ? 'none' : name))
+    if (!level) return yield* Effect.die(new Error(`LOG_LEVEL "${name}" is not a log level`))
+    return Layer.succeed(References.MinimumLogLevel, level)
+  }),
 )
 
 /** The status a request answered with: its `Response`'s, else 302 for a `Redirect`, 404 for a `NotFound`, else 500. */
@@ -296,7 +298,7 @@ export const start = <const T extends RouteTable, RP = never>(options: StartOpti
       if (e instanceof Redirect)
         return answer(services.finish(new Response(null, { status: 302, headers: { location: e.to } })))
       if (e instanceof NotFound) return answer(services.finish(new Response(null, { status: 404 })))
-      const shown = (request.headers.get('accept') ?? '').includes('text/html') ? devErrorPage(squashed(e)) : undefined
+      const shown = (request.headers.get('accept') ?? '').includes('text/html') ? devErrorPage(e) : undefined
       return answer(services.finish(shown ?? new Response(null, { status: 500 })))
     } finally {
       services.runAfter()

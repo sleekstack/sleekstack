@@ -1,4 +1,4 @@
-import { Effect, JSONSchema, type Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import type { ControllerEntry, ControllerMethodEntry } from './app'
 import { discover } from './start'
 
@@ -30,14 +30,17 @@ const pathOf = (pattern: string) => pattern.replace(/[:*](\w+)/g, '{$1}')
  * annotation) become `components/schemas`. A Schema JSON Schema cannot express is left open (`{}`).
  */
 export const openApiOf = (controllers: ReadonlyArray<ControllerEntry>, options: OpenApiOptions): OpenApiDocument => {
-  const schemas: Record<string, JSONSchema.JsonSchema7> = {}
+  const schemas: Record<string, unknown> = {}
+  // JSON Schema's local `$defs` refs as OpenAPI component refs.
+  const refs = (value: unknown): unknown =>
+    JSON.parse(JSON.stringify(value), (key, v) =>
+      key === '$ref' && typeof v === 'string' ? v.replace('#/$defs/', '#/components/schemas/') : v,
+    )
   const json = (schema: AnySchema): unknown => {
     try {
-      return JSONSchema.fromAST(schema.ast, {
-        definitions: schemas,
-        definitionPath: '#/components/schemas/',
-        target: 'openApi3.1',
-      })
+      const document = Schema.toJsonSchemaDocument(schema, { onExcessProperty: 'error' })
+      Object.assign(schemas, refs(document.definitions))
+      return refs(document.schema)
     } catch {
       return {}
     }

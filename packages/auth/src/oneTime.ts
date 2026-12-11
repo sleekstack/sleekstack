@@ -13,7 +13,7 @@ export interface OneTimeOptions {
    */
   readonly state: string
   /** How long the token is valid. Default 1 hour. */
-  readonly ttl?: Duration.DurationInput
+  readonly ttl?: Duration.Input
 }
 
 /** The options of `verifyOneTime`. */

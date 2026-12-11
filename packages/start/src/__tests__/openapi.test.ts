@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { ControllerEntry } from '../app'
 import { openApiOf } from '../openapi'
 
-const Article = Schema.Struct({ slug: Schema.String, title: Schema.String }).annotations({ identifier: 'Article' })
+const Article = Schema.Struct({ slug: Schema.String, title: Schema.String }).annotate({ identifier: 'Article' })
 
 const controllers: ReadonlyArray<ControllerEntry> = [
   {
@@ -14,7 +14,7 @@ const controllers: ReadonlyArray<ControllerEntry> = [
       GET: {
         run: () => Effect.void,
         params: Schema.Struct({ slug: Schema.String }),
-        query: Schema.Struct({ lang: Schema.optional(Schema.String) }),
+        query: Schema.Struct({ lang: Schema.optionalKey(Schema.String) }),
         success: Schema.Struct({ article: Article }),
       },
       PUT: {

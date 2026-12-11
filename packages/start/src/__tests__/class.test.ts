@@ -144,7 +144,7 @@ const viewer = (name: string) => Effect.provideService(Viewer, { name })
 const exec = (effect: Effect.Effect<unknown, unknown, unknown>) =>
   Effect.runPromiseExit(effect as Effect.Effect<unknown>)
 const value = async (effect: Effect.Effect<unknown, unknown, unknown>) =>
-  Exit.getOrElse(await exec(effect), () => undefined)
+  (await exec(effect)).pipe(Exit.match({ onSuccess: (a) => a, onFailure: () => undefined }))
 
 describe('Controller', () => {
   it('builds an instance per request from a Tag the surrounding Effect provides, with this bound', async () => {

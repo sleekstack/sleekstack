@@ -333,7 +333,7 @@ describe('request logs', () => {
       await call('/')
       await call('/nope')
       const lines = info.mock.calls.flat().map(String).join('\n')
-      expect(lines).toMatch(/level=INFO .*message="GET \/ 200" request=\d+ms/)
+      expect(lines).toMatch(/INFO .*request=\d+ms:\nGET \/ 200/)
       expect(lines).toContain('GET /nope 404')
     } finally {
       info.mockRestore()

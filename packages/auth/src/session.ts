@@ -4,7 +4,7 @@ import { Duration, Effect, Option } from 'effect'
 /** The options of `session`. */
 export interface SessionOptions {
   /** How long the browser keeps the cookie. Default 30 days; match the token's own lifetime. */
-  readonly maxAge?: Duration.DurationInput
+  readonly maxAge?: Duration.Input
 }
 
 /** A session cookie: the signed-in user's token, out of reach of scripts. */

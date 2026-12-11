@@ -1,5 +1,5 @@
 import { NotFound, notFound, Redirect, redirect } from '@sleekstack/router'
-import { Context, Data, Effect, Either, Schema } from 'effect'
+import { Context, Data, Effect, Result, Schema } from 'effect'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DecodeError, NetworkError, serverClients, type ServerServiceEntry, taggedError } from '../client'
 import { type DiscoveredApp, type GeneratedServiceShape, serviceLayer, start } from '../index'
@@ -59,7 +59,7 @@ describe('serverClients', () => {
   it('a method posts its encoded input to /_sleek/fn/<Tag>.<method> and decodes the success value', async () => {
     stubFetch()
     expect(await viaClient(Effect.flatMap(Profiles, (p) => p.rename({ name: 'ada' })))).toEqual(
-      Either.right({ name: 'ada' }),
+      Result.succeed({ name: 'ada' }),
     )
     expect(serve).toHaveBeenCalledWith(
       '/_sleek/fn/Profiles.rename',
@@ -69,30 +69,30 @@ describe('serverClients', () => {
 
   it('a zero-argument method posts an empty body', async () => {
     stubFetch()
-    expect(await viaClient(Effect.flatMap(Profiles, (p) => p.count()))).toEqual(Either.right(3))
+    expect(await viaClient(Effect.flatMap(Profiles, (p) => p.count()))).toEqual(Result.succeed(3))
     expect(serve).toHaveBeenCalledWith('/_sleek/fn/Profiles.count', expect.objectContaining({ body: undefined }))
   })
 
   it('a Failure envelope decodes into the declared error class', async () => {
     stubFetch()
     const result = await viaClient(Effect.flatMap(Profiles, (p) => p.rename({ name: 'taken' })))
-    expect(Either.isLeft(result) && result.left).toBeInstanceOf(NameTaken)
-    expect(result).toMatchObject({ left: { _tag: 'NameTaken', name: 'taken' } })
+    expect(Result.isFailure(result) && result.failure).toBeInstanceOf(NameTaken)
+    expect(result).toMatchObject({ failure: { _tag: 'NameTaken', name: 'taken' } })
   })
 
   it('the router’s own Redirect and NotFound cross the wire', async () => {
     stubFetch()
     expect(await viaClient(Effect.flatMap(Profiles, (p) => p.away()))).toEqual(
-      Either.left(new Redirect({ to: '/done' })),
+      Result.fail(new Redirect({ to: '/done' })),
     )
     const missing = await viaClient(Effect.flatMap(Profiles, (p) => p.gone()))
-    expect(Either.isLeft(missing) && missing.left).toBeInstanceOf(NotFound)
+    expect(Result.isFailure(missing) && missing.failure).toBeInstanceOf(NotFound)
   })
 
   it('input failing its Schema is a DecodeError before any request', async () => {
     stubFetch()
     const result = await viaClient(Effect.flatMap(Profiles, (p) => p.rename({ name: '' })))
-    expect(Either.isLeft(result) && result.left).toBeInstanceOf(DecodeError)
+    expect(Result.isFailure(result) && result.failure).toBeInstanceOf(DecodeError)
     expect(serve).not.toHaveBeenCalled()
   })
 
@@ -105,7 +105,7 @@ describe('serverClients', () => {
   ])('%s fails with the matching error', async (_, impl, type, status) => {
     stubFetch(impl)
     const result = await viaClient(Effect.flatMap(Profiles, (p) => p.count()))
-    expect(Either.isLeft(result) && result.left).toBeInstanceOf(type)
-    if (status) expect(result).toMatchObject({ left: { status } })
+    expect(Result.isFailure(result) && result.failure).toBeInstanceOf(type)
+    if (status) expect(result).toMatchObject({ failure: { status } })
   })
 })

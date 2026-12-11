@@ -1,4 +1,5 @@
-import { Config, ConfigProvider, Effect, Either, Layer, Option, Redacted, TestClock, TestContext } from 'effect'
+import { Config, ConfigProvider, Effect, Layer, Option, Redacted, Result } from 'effect'
+import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
 import {
   AuthSecret,
@@ -16,7 +17,7 @@ import {
 
 const secret = (value: string) => Layer.succeed(AuthSecret, Redacted.make(value))
 const run = <A, E>(effect: Effect.Effect<A, E, AuthSecret>, key = 's') =>
-  Effect.runPromise(Effect.provide(effect, Layer.merge(secret(key), TestContext.TestContext)))
+  Effect.runPromise(Effect.provide(effect, Layer.merge(secret(key), TestClock.layer())))
 const DAY = 24 * 60 * 60 * 1000
 
 describe('passwords', () => {
@@ -32,13 +33,13 @@ describe('passwords', () => {
 describe('tokens', () => {
   const verify = (token: string, key = 's') => run(Effect.result(verifyToken(token)), key)
   const rejected = (reason: string) => ({
-    _tag: 'Left',
-    left: expect.objectContaining({ _tag: 'InvalidToken', reason }),
+    _tag: 'Failure',
+    failure: expect.objectContaining({ _tag: 'InvalidToken', reason }),
   })
 
   it('names the subject it was signed for', async () => {
-    expect(await verify(await run(signToken(7)))).toMatchObject({ _tag: 'Right', right: 7 })
-    expect(await verify(await run(signToken('ada')))).toMatchObject({ _tag: 'Right', right: 'ada' })
+    expect(await verify(await run(signToken(7)))).toMatchObject({ _tag: 'Success', success: 7 })
+    expect(await verify(await run(signToken('ada')))).toMatchObject({ _tag: 'Success', success: 'ada' })
   })
 
   it('rejects a tampered payload, another secret and garbage', async () => {
@@ -61,7 +62,7 @@ describe('tokens', () => {
         return [fresh._tag, yield* Effect.flip(verifyToken(token))]
       }),
     )
-    expect(result).toEqual(['Right', expect.objectContaining({ reason: 'expired' })])
+    expect(result).toEqual(['Success', expect.objectContaining({ reason: 'expired' })])
   })
 })
 
@@ -69,8 +70,8 @@ describe('authSecret', () => {
   const read = (env: Record<string, string>, name?: string) =>
     Effect.runPromiseExit(
       Effect.map(AuthSecret, Redacted.value).pipe(
-        Effect.provide(authSecret(name ? Config.redacted(name) : undefined)),
-        Effect.withConfigProvider(ConfigProvider.fromMap(new Map(Object.entries(env)))),
+        Effect.provide(authSecret(name ? Config.Redacted(name) : undefined)),
+        Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromEnvRecord(env)),
       ),
     )
 
@@ -117,8 +118,8 @@ describe('one-time tokens', () => {
   const verify = (token: string, purpose = 'reset') =>
     verifyOneTime(token, { purpose, state: (sub) => Effect.succeed(Option.fromNullishOr(state.get(sub as number))) })
   const run = <A, E>(effect: Effect.Effect<A, E, AuthSecret>) =>
-    Effect.runPromise(Effect.result(effect).pipe(Effect.provide(Layer.merge(secret('s'), TestContext.TestContext))))
-  const outcome = <A>(e: Either.Either<A, { reason: string }>) => (Either.isRight(e) ? e.right : e.left.reason)
+    Effect.runPromise(Effect.result(effect).pipe(Effect.provide(Layer.merge(secret('s'), TestClock.layer()))))
+  const outcome = <A>(e: Result.Result<A, { reason: string }>) => (Result.isSuccess(e) ? e.success : e.failure.reason)
 
   it('names its subject while the state holds, for its purpose only', async () => {
     const results = await run(
@@ -127,7 +128,7 @@ describe('one-time tokens', () => {
         return [yield* Effect.result(verify(token)), yield* Effect.result(verify(token, 'verify'))]
       }),
     )
-    expect(Either.isRight(results) && results.right.map(outcome)).toEqual([1, 'malformed'])
+    expect(Result.isSuccess(results) && results.success.map(outcome)).toEqual([1, 'malformed'])
   })
 
   it('is spent once the state changes, and expires after its ttl', async () => {
@@ -142,6 +143,6 @@ describe('one-time tokens', () => {
         return [spent, yield* Effect.result(verify(expiring))]
       }),
     )
-    expect(Either.isRight(results) && results.right.map(outcome)).toEqual(['malformed', 'expired'])
+    expect(Result.isSuccess(results) && results.success.map(outcome)).toEqual(['malformed', 'expired'])
   })
 })

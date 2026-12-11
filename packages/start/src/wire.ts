@@ -1,5 +1,5 @@
 import { NotFound, Redirect } from '@sleekstack/router'
-import { Effect, ParseResult, Schema } from 'effect'
+import { Effect, Schema, SchemaIssue } from 'effect'
 import { allowedOrigin } from './origin'
 import type { AnySchema, ServerFn } from './serverFn'
 
@@ -19,11 +19,16 @@ export class DecodeError extends Schema.TaggedError<DecodeError>()('DecodeError'
   ),
 }) {}
 
-/** A `ParseError` as a `DecodeError`, one issue per field. */
+const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1()
+
+/** A `SchemaError` as a `DecodeError`, one issue per field. */
 export const decodeError = (error: Schema.SchemaError): DecodeError =>
   new DecodeError({
-    issues: ParseResult.ArrayFormatter.formatErrorSync(error).map((i) => ({
-      path: i.path.map((p) => (typeof p === 'number' ? p : String(p))),
+    issues: issuesOf(error.issue).issues.map((i) => ({
+      path: (i.path ?? []).map((p) => {
+        const key = typeof p === 'object' ? p.key : p
+        return typeof key === 'number' ? key : String(key)
+      }),
       message: i.message,
     })),
   })
@@ -34,8 +39,14 @@ const issue = (message: string): DecodeError => new DecodeError({ issues: [{ pat
  * A response body: `Success` / `Failure` (status 200), `Redirect` (302, no `Location`, so `fetch` hands it to the
  * caller instead of following it) and `NotFound` (404). A 400 body is an encoded `DecodeError`.
  */
-const Envelope = Schema.Union([// JSON drops an `undefined` value (a `Schema.Void` success), so the key may be absent.
-  Schema.Struct({ _tag: Schema.Literal('Success'), value: Schema.optional(Schema.Unknown) }), Schema.Struct({ _tag: Schema.Literal('Failure'), error: Schema.Unknown }), Schema.Struct({ _tag: Schema.Literal('Redirect'), to: Schema.String }), Schema.Struct({ _tag: Schema.Literal('NotFound') }), DecodeError])
+const Envelope = Schema.Union([
+  // JSON drops an `undefined` value (a `Schema.Void` success), so the key may be absent.
+  Schema.Struct({ _tag: Schema.Literal('Success'), value: Schema.optional(Schema.Unknown) }),
+  Schema.Struct({ _tag: Schema.Literal('Failure'), error: Schema.Unknown }),
+  Schema.Struct({ _tag: Schema.Literal('Redirect'), to: Schema.String }),
+  Schema.Struct({ _tag: Schema.Literal('NotFound') }),
+  DecodeError,
+])
 
 const json = (status: number, body: unknown) => Response.json(body, { status })
 const empty = (status: number, headers?: HeadersInit) => new Response(null, { status, headers })
@@ -132,7 +143,7 @@ export const decodeResult = (
       case 'DecodeError':
         return yield* envelope
     }
-  }).pipe(Effect.catchIf(ParseResult.isParseError, (e) => Effect.fail(decodeError(e))))
+  }).pipe(Effect.catchIf(Schema.isSchemaError, (e) => Effect.fail(decodeError(e))))
 
 /** `value`'s path and query when it is a URL on `origin`; never one starting `//`, which a browser reads as a host. */
 const localPath = (value: string | null | undefined, origin: string): string | undefined => {

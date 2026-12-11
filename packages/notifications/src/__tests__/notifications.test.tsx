@@ -1,7 +1,8 @@
 import { sqlite } from '@sleekstack/db'
 import { memoryMailer, SentMail } from '@sleekstack/mail'
 import { memoryRealtime, Realtime } from '@sleekstack/realtime'
-import { Chunk, Effect, Fiber, Layer, Stream, TestClock, TestContext } from 'effect'
+import { Effect, Fiber, Layer, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
 import { Notifications, notificationsChannel, notificationsLayer, notify } from '../index'
 
@@ -13,7 +14,7 @@ const run = <A,>(body: Effect.Effect<A, never, Notifications | SentMail | Realti
         Layer.provideMerge(
           Layer.mergeAll(sqlite({ filename: ':memory:' }), memoryMailer({ from: 'app@x.io' }), memoryRealtime),
         ),
-        Layer.merge(TestContext.TestContext),
+        Layer.merge(TestClock.layer()),
         Layer.orDie,
       ),
     ),
@@ -36,7 +37,7 @@ describe('notifications', () => {
         yield* notify(2, followed)
         yield* notify(1, followed)
         yield* Effect.flatMap(Notifications, (n) => n.markAllRead(1))
-        return Chunk.toArray(yield* Fiber.join(fiber))
+        return yield* Fiber.join(fiber)
       }),
     )
     expect(counts).toEqual(['1', '2', '0'])
