@@ -90,19 +90,19 @@ For 3.1, store the Draft by author and editor target (new article or article slu
 | 4.3 | Performance       | Rendering and request benchmarks, bundle size limits checked in CI. Done: `pnpm bench` runs `vitest bench` suites, run and reported in CI without a threshold: `@sleekstack/ui` renders 1000 rows to a string (about 4 ms here), mounts them (about 18 ms) and changes one through its atom; realworld times a cached page, an article page, a Server Service call and a REST call through `app.fetch`. The client's size budget (gzipped: entry 115 kB, any route chunk 20 kB, all chunks 175 kB; now 107, 15 and 158 kB) is a realworld build test, so CI fails past it. Not done: no regression threshold on the timings |
 | 4.4 | Docs completeness | Every package and every file convention on a guide page; an upgrade guide per breaking change. Done: every package is named on a guide page, which a docs test now checks (`@sleekstack/router`, `runtime` and `analyze` were missing); the folder structure page lists every `app` file convention, linking to Routing for each; an Upgrading page has a section per breaking change since the last release (Effect 3.22, Vite 8.1, cross-site writes on a CORS path, public variables, `Match.search`, the router's `reportError`, realworld's session tokens), and AGENTS.md asks for one with each new breaking change |
 
-## Decisions still needed
+## Decisions
 
-Each is asked when its item starts.
+Each was asked when its item started, and its answer is kept here.
 
 | For  | Question                                                                                                |
 | ---- | ------------------------------------------------------------------------------------------------------- |
-| 1.11 | SMTP through `nodemailer` (a dependency), or our own minimal SMTP client?                               |
-| 1.12 | Social login (OAuth / OpenID Connect, for example GitHub) in phase 1, or later?                         |
-| 1.14 | S3-compatible storage driver in phase 1, or disk only?                                                  |
-| 1.15 | Server-Sent Events only, or WebSockets too?                                                             |
-| 2.9  | Image resizing through `sharp` (a native dependency), or no resizing and only `srcset` of stored sizes? |
-| 2.15 | Which hosts get adapters after Node and Docker?                                                         |
-| 3.x  | Newer TanStack libraries (for example TanStack AI) are checked for overlap when phase 3 starts.         |
+| 1.11 | SMTP through `nodemailer` (a dependency), or our own minimal SMTP client? Decided: `nodemailer`. |
+| 1.12 | Social login (OAuth / OpenID Connect, for example GitHub) in phase 1, or later? Decided: later, not yet on the roadmap. |
+| 1.14 | S3-compatible storage driver in phase 1, or disk only? Decided: disk (and memory) only. |
+| 1.15 | Server-Sent Events only, or WebSockets too? Decided: Server-Sent Events only. |
+| 2.9  | Image resizing through `sharp` (a native dependency), or no resizing and only `srcset` of stored sizes? Decided: `sharp`. |
+| 2.15 | Which hosts get adapters after Node and Docker? Decided: none until asked. |
+| 3.x  | Newer TanStack libraries (for example TanStack AI) are checked for overlap when phase 3 starts. Decided: Form, Store and DB overlap ours, AI is out of scope; phase 3 stays four. |
 | 4.1  | When should the migration to Effect 4 ship? The SQLite and Postgres tests from 1.20 must still pass. Decided: as its own change after phases 2 to 4 are committed, verified in CI with Postgres. |
 
 ## Out of scope unless asked
