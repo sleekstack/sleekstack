@@ -106,7 +106,7 @@ const discovered: { app: DiscoveredApp } = {
         [
           { file: '_defaults.ts', wrap: mark('outer') },
           { file: 'wrapped/_defaults.ts', wrap: unprocessable },
-          { file: 'wrapped/[n].controller.ts', wrap: mark('own') },
+          { file: 'app/wrapped/[n]/route.ts', wrap: mark('own') },
         ],
       ),
       queryEntry('struct', Schema.Struct({ tag: Tags, q: Schema.optional(Schema.String) })),

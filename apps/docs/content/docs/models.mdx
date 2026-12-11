@@ -5,38 +5,39 @@ description: Records in an Identity Map, and how the app's modules are laid out.
 
 ## Modules
 
-`src/modules` has one folder per domain: `identity`, `articles` and `comments`. Each has the same layers, and dependencies point inward:
+`modules` has one folder per domain: `identity`, `articles` and `comments`. Each has the same layers, and dependencies point inward:
 
 - `domain`: the model (Schemas), Record Types and ports, as service Tags.
 - `application`: use cases and UI state over the domain.
 - `infrastructure`: the Layers that implement the ports.
 - `presentation`: the module's UI.
+- `services`: server code: the module's server services and its Layer Files. Only server code imports it.
 - `index.ts`: the module's public API, the only file another module or a page imports.
 
-`src/layers.ts` is the only importer of `infrastructure`. `test/architecture.test.ts` checks these rules on every import.
+`modules/shared` holds what the pages share, and in `shared/services` the services every module's server code uses (the database). `layers.ts` is the only importer of `infrastructure`. `test/architecture.test.ts` checks these rules on every import.
 
-<include>../../../realworld/src/modules/comments/index.ts</include>
+<include>../../../realworld/modules/comments/index.ts</include>
 
 ## Records
 
 A Record Type is defined with `defineRecord(name, { fields, adapter })`. Its records live in the Identity Map, one per id, in the app's Store: every page that shows the same comment reads the same record, so an edit shows everywhere.
 
-<include>../../../realworld/src/modules/comments/domain/record.ts</include>
+<include>../../../realworld/modules/comments/domain/record.ts</include>
 
 The adapter is a service Tag whose `find` reads one record. Comments have no single read, so its Layer never calls anything:
 
-<include>../../../realworld/src/modules/comments/infrastructure/index.ts</include>
+<include>../../../realworld/modules/comments/infrastructure/index.ts</include>
 
 ## Push and evict
 
 `Record.push(wire)` puts a loaded value in the map, and `Record.evict(id)` removes it. `Record.atom(id)` is the record as an `Option` atom, empty once evicted. The comments module pushes a page's comments once per list, and evicts them all when the viewer changes:
 
-<include>../../../realworld/src/modules/comments/application/record.ts</include>
+<include>../../../realworld/modules/comments/application/record.ts</include>
 
 ## A record with its own adapter
 
 The identity module reads profiles and the account through `IdentityApi`:
 
-<include>../../../realworld/src/modules/identity/domain/record.ts</include>
+<include>../../../realworld/modules/identity/domain/record.ts</include>
 
-<include>../../../realworld/src/modules/identity/infrastructure/index.ts</include>
+<include>../../../realworld/modules/identity/infrastructure/index.ts</include>

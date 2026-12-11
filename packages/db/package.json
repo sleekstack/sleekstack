@@ -1,0 +1,37 @@
+{
+  "name": "@sleekstack/db",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@effect/experimental": "^0.61.3",
+    "@effect/platform": "0.97.4",
+    "@effect/sql": "^0.52.2",
+    "@effect/sql-pg": "0.53.1"
+  },
+  "peerDependencies": {
+    "effect": "^3.22.6"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.1",
+    "effect": "^3.22.6",
+    "vitest": "^4.1.12"
+  }
+}

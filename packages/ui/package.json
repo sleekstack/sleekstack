@@ -26,18 +26,19 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "bench": "vitest bench --run"
   },
   "peerDependencies": {
-    "effect": "^3.15.0"
+    "effect": "^3.22.6"
   },
   "dependencies": {
     "@sleekstack/core": "workspace:*"
   },
   "devDependencies": {
     "jsdom": "^29.1.1",
-    "vitest": "^4.1.9",
-    "effect": "^3.15.0",
+    "vitest": "^4.1.12",
+    "effect": "^3.22.6",
     "@types/node": "^22.20.1"
   },
   "type": "module",

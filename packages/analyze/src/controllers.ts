@@ -1,7 +1,7 @@
 /**
  * packages/analyze/src/controllers.ts
  *
- * The Controller pass: every `*.controller.ts` file, its route (the one derivation the Vite plugin shares) and its
+ * The Controller pass: every `route.ts` under the app directory, its route (the one derivation the Vite plugin shares) and its
  * methods, read through the shared signature reader. The services a method requires must come from the request
  * services, a Layer File or a `wrap` above it, and so must those a `wrap`'s result requires, from a `wrap` above that
  * one.
@@ -13,7 +13,7 @@ import { analyzeError } from './errorCodes'
 import { libId, programOf, unwrap } from './extract'
 import { readLayerFiles } from './layerFiles'
 import type { AnalyzeCode, AnalyzeError, Location } from './model'
-import { locationOf, membersOf, programSourcesOf, readSignature, sourcesOf } from './serverServices'
+import { appDirsOf, locationOf, membersOf, programSourcesOf, readSignature, sourcesOf } from './serverServices'
 import { NotSerializable, type TypeSchema, Unreadable } from './typeSchema'
 
 export const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const
@@ -22,7 +22,8 @@ const isMethod = (name: string): name is ControllerMethodName => (METHODS as rea
 /** The methods that may declare a `body`. */
 const BODY: ReadonlySet<string> = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 const INPUT = ['params', 'query', 'body']
-export const CONTROLLER = /\.controller\.ts$/
+/** A Controller file is named `route.ts`, as in a Next.js app directory. */
+export const CONTROLLER = /(^|[\\/])route\.ts$/
 const DEFAULTS = '_defaults.ts'
 const EFFECT = 'effect/Effect#Effect'
 const CLASS_BASE = 'start/class#Controller'
@@ -33,7 +34,6 @@ const REQUEST_SERVICES: ReadonlySet<string> = new Set(
 
 const STATIC = /^[\w.~-]+$/
 const PARAM = /^\[(\w+)\]$/
-const OPTIONAL = /^\[\[(\w+)\]\]$/
 const SPLAT = /^\[\.\.\.(\w+)\]$/
 const GROUP = /^\([\w.~-]+\)$/
 
@@ -66,46 +66,40 @@ export const defaultClassOf = (sf: ts.SourceFile, checker: ts.TypeChecker) => {
 }
 
 export interface ControllerRoute {
-  /** The path under the Controllers directory without `.controller.ts`, such as `articles/[slug]` or `(admin)/index`. */
+  /** The Controller's folder from the app directory, such as `/api/articles/[slug]` or `/(admin)/users`. */
   readonly route: string
-  /** The URL pattern in route table syntax, such as `/articles/:slug`. */
+  /** The URL pattern in route table syntax, such as `/api/articles/:slug`. */
   readonly pattern: string
 }
 
 /**
- * The route of the Controller `file` under `controllersDir` (both absolute), in the file-route syntax: `[id]` is `:id`,
- * `[[id]]` is `:id?`, `[...rest]` is `*rest`, a `(group)` adds no segment, and an `index` file is its directory's path;
- * the route name keeps `(group)` and `index`. Undefined under a file or directory starting with `_` (not a route).
- * Throws naming the file when it is outside `controllersDir`, a segment has none of the forms, or an optional or splat
- * segment is not the last one.
+ * The route of the Controller `file` (a `route.ts`) under `appDir`, both absolute: its folder, where `[id]` is `:id`,
+ * `[...rest]` is `*rest` and a `(group)` adds no segment. Undefined under a `_` folder (private, not a route). Throws
+ * naming the file when it is outside `appDir`, a folder has none of the forms, or a splat folder is not the last one.
  */
-export const controllerRoute = (controllersDir: string, file: string): ControllerRoute | undefined => {
+export const controllerRoute = (appDir: string, file: string): ControllerRoute | undefined => {
   const invalid = (why: string): never => {
     throw new Error(`sleekstack: invalid Controller file ${file}: ${why}`)
   }
-  const rel = path.relative(controllersDir, file)
+  const rel = path.relative(appDir, file)
   if (path.isAbsolute(rel) || rel.split(/[\\/]/)[0] === '..')
-    return invalid(`it is outside the Controllers directory ${controllersDir}`)
-  const route = rel.split(/[\\/]/).join('/').replace(CONTROLLER, '')
-  const segments = route.split('/')
+    return invalid(`it is outside the app directory ${appDir}`)
+  if (!CONTROLLER.test(file)) return invalid('a Controller file is named route.ts')
+  const segments = rel.split(/[\\/]/).slice(0, -1)
   if (segments.some((s) => s.startsWith('_'))) return undefined
-  if (segments.at(-1) === 'index') segments.pop()
   const parts = segments
     .map((segment) => {
       const [, param] = PARAM.exec(segment) ?? []
       if (param) return `:${param}`
-      const [, optional] = OPTIONAL.exec(segment) ?? []
-      if (optional) return `:${optional}?`
       const [, splat] = SPLAT.exec(segment) ?? []
       if (splat) return `*${splat}`
       if (GROUP.test(segment)) return ''
       if (STATIC.test(segment)) return segment
-      return invalid(`segment "${segment}" is neither a name, a [param], a [[param]], a [...splat] nor a (group)`)
+      return invalid(`folder "${segment}" is neither a name, a [param], a [...splat] nor a (group)`)
     })
     .filter((s) => s !== '')
-  if (parts.slice(0, -1).some((s) => s.endsWith('?') || s.startsWith('*')))
-    return invalid('an optional or splat segment must be the last one')
-  return { route, pattern: `/${parts.join('/')}` }
+  if (parts.slice(0, -1).some((s) => s.startsWith('*'))) return invalid('a [...splat] folder must be the last one')
+  return { route: `/${segments.join('/')}`, pattern: `/${parts.join('/')}` }
 }
 
 export interface ControllerMethod {
@@ -146,18 +140,15 @@ export interface ControllerReport {
   readonly checker: ts.TypeChecker
 }
 
-/**
- * `serverDir` (default `server`) and `controllersDir` (default `<serverDir>/routes`) are relative to the tsconfig
- * directory.
- */
+/** `appDir` (default `app`) and `modulesDir` (default `modules`) are relative to the tsconfig directory. */
 export function analyzeControllers(opts: {
   readonly project: string
-  readonly serverDir?: string
-  readonly controllersDir?: string
+  readonly appDir?: string
+  readonly modulesDir?: string
 }): ControllerReport {
   const { root, program, checker } = programOf(opts.project)
-  const serverDir = path.resolve(root, opts.serverDir ?? 'server')
-  const controllersDir = opts.controllersDir ? path.resolve(root, opts.controllersDir) : path.join(serverDir, 'routes')
+  const appDirs = appDirsOf(root, opts)
+  const { appDir } = appDirs
   const errors: AnalyzeError[] = []
   const report = (code: AnalyzeCode, n: ts.Node, message: string) =>
     errors.push(analyzeError(code, message, locationOf(root, n)))
@@ -202,11 +193,11 @@ export function analyzeControllers(opts: {
   const defaults = new Map(
     sources.filter((sf) => path.basename(sf.fileName) === DEFAULTS).map((sf) => [path.dirname(sf.fileName), sf]),
   )
-  /** Every `wrap` around `sf`, outer first: each `_defaults.ts` from the server directory down, then its own. */
+  /** Every `wrap` around `sf`, outer first: each `_defaults.ts` from the app directory down, then its own. */
   const wraps = (sf: ts.SourceFile) => {
-    const dirs = under(serverDir, path.dirname(sf.fileName))
+    const dirs = under(appDir, path.dirname(sf.fileName))
     const chain = dirs
-      ? [serverDir, ...dirs.map((_, i) => path.join(serverDir, ...dirs.slice(0, i + 1)))].flatMap(
+      ? [appDir, ...dirs.map((_, i) => path.join(appDir, ...dirs.slice(0, i + 1)))].flatMap(
           (dir) => defaults.get(dir) ?? [],
         )
       : []
@@ -327,7 +318,7 @@ export function analyzeControllers(opts: {
     const label = `Controller "${route.route}" ${name}`
     const shape = (n: ts.Node, why: string) => void report('ControllerMethodShape', n, `${label} ${why}`)
     if (!sig) return shape(at, `is not written as a function; write \`export const ${name} = (input: { ... }) => ...\``)
-    const read = readSignature({ program, checker, root, serverDir }, sig, {
+    const read = readSignature({ program, checker, root, ...appDirs }, sig, {
       returns: 'optional',
       errors: 'any',
       input: inputRule(name),
@@ -441,10 +432,10 @@ export function analyzeControllers(opts: {
   const controllers: ControllerDecl[] = []
   /** A `_defaults.ts` wrap is checked for each Controller beneath it, and reported once per missing service. */
   const reportedWraps = new Set<string>()
-  for (const sf of sources.filter((s) => CONTROLLER.test(s.fileName))) {
+  for (const sf of sources.filter((s) => CONTROLLER.test(s.fileName) && under(appDir, s.fileName))) {
     let route: ControllerRoute | undefined
     try {
-      route = controllerRoute(controllersDir, sf.fileName)
+      route = controllerRoute(appDir, sf.fileName)
     } catch (e) {
       report('Unresolvable', sf, (e as Error).message)
       continue

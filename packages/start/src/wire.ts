@@ -6,6 +6,9 @@ import type { AnySchema, ServerFn } from './serverFn'
 /** Server Service methods are served at this prefix plus `<Tag id>.<method>`. */
 export const prefix = '/_sleek/fn/'
 
+/** A form posted without JavaScript calls a Server Service method at this prefix plus `<Tag id>.<method>`. */
+export const formPrefix = '/_sleek/form/'
+
 /** The largest request body, in bytes, of a Controller or a Server Service call; larger is 413. */
 export const BODY_LIMIT = 1024 * 1024
 
@@ -88,7 +91,7 @@ const run = <R>(fn: Fn<R>, input: unknown) =>
  * issues), all before the method runs.
  */
 export const endpoint =
-  <R>(functions: ReadonlyMap<string, Fn<R>>) =>
+  <R>(functions: ReadonlyMap<string, Fn<R>>, bodyLimit = BODY_LIMIT) =>
   (request: Request): Effect.Effect<Response | undefined, unknown, R> =>
     Effect.gen(function* () {
       const pathname = new URL(request.url).pathname
@@ -98,7 +101,7 @@ export const endpoint =
       const id = pathname.slice(prefix.length)
       const fn = functions.get(id)
       if (!fn) return empty(404)
-      const text = yield* Effect.promise(() => readBody(request, BODY_LIMIT))
+      const text = yield* Effect.promise(() => readBody(request, bodyLimit))
       if (text === undefined) return empty(413)
       let body: unknown
       try {
@@ -136,3 +139,71 @@ export const decodeResult = (
         return yield* envelope
     }
   }).pipe(Effect.catchIf(ParseResult.isParseError, (e) => Effect.fail(decodeError(e))))
+
+/** `value`'s path and query when it is a URL on `origin`; never one starting `//`, which a browser reads as a host. */
+const localPath = (value: string | null | undefined, origin: string): string | undefined => {
+  if (!value || !URL.canParse(value, origin)) return undefined
+  const url = new URL(value, origin)
+  return url.origin === origin && !url.pathname.startsWith('//') ? url.pathname + url.search : undefined
+}
+
+/** A form's fields as a method's input: `a[b]` nests, `_next` is left out, and no field at all is `undefined`. */
+const fieldsOf = (form: URLSearchParams): unknown => {
+  const input: Record<string, unknown> = {}
+  let any = false
+  for (const [name, value] of form) {
+    if (name === '_next') continue
+    any = true
+    const path = name.split(/\[|\]\[?/).filter(Boolean)
+    let at = input
+    for (const key of path.slice(0, -1)) {
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') break
+      at = (Object.hasOwn(at, key) ? at[key] : (at[key] = {})) as Record<string, unknown>
+    }
+    const last = path[path.length - 1]!
+    if (last !== '__proto__' && last !== 'constructor' && last !== 'prototype') at[last] = value
+  }
+  return any ? input : undefined
+}
+
+const seeOther = (location: string) => empty(303, { location })
+
+/** `back` with `error` as its `error` query parameter. */
+const withError = (back: string, error: string) => {
+  const url = new URL(back, 'http://x')
+  url.searchParams.set('error', error)
+  return url.pathname + url.search
+}
+
+/**
+ * The form stage: `undefined` outside `formPrefix`, else the answer to a form posted without JavaScript. Its fields
+ * (`application/x-www-form-urlencoded`) are the method's input, with the same checks as a call (405, 403, 404, 413).
+ * A success is a 303 to the form's `_next` field (a local path), else back; a declared failure or input that does not
+ * decode is a 303 back with the failure's tag as `?error=`. Back is the `Referer`'s path on this origin, else `/`.
+ */
+export const formEndpoint =
+  <R>(functions: ReadonlyMap<string, Fn<R>>, bodyLimit = BODY_LIMIT) =>
+  (request: Request): Effect.Effect<Response | undefined, unknown, R> =>
+    Effect.gen(function* () {
+      const url = new URL(request.url)
+      if (!url.pathname.startsWith(formPrefix)) return undefined
+      if (request.method.toUpperCase() !== 'POST') return empty(405, { allow: 'POST' })
+      if (!allowedOrigin(request)) return empty(403)
+      const fn = functions.get(url.pathname.slice(formPrefix.length))
+      if (!fn) return empty(404)
+      // shortcut: urlencoded fields only; a multipart form (a file input) needs JavaScript until a form needs files.
+      const text = yield* Effect.promise(() => readBody(request, bodyLimit))
+      if (text === undefined) return empty(413)
+      const form = new URLSearchParams(text)
+      const back = localPath(request.headers.get('referer'), url.origin) ?? '/'
+      const next = localPath(form.get('_next'), url.origin) ?? back
+      const input = yield* Effect.either(Schema.decodeUnknown(fn.input)(fieldsOf(form)))
+      if (input._tag === 'Left') return seeOther(withError(back, 'DecodeError'))
+      const result = yield* Effect.either(fn(input.right))
+      if (result._tag === 'Right') return seeOther(next)
+      const e = result.left
+      if (e instanceof Redirect) return seeOther(e.to)
+      if (e instanceof NotFound) return empty(404)
+      if (fn.error && Schema.is(fn.error)(e)) return seeOther(withError(back, (e as { _tag?: string })._tag ?? 'Error'))
+      return yield* Effect.fail(e)
+    })

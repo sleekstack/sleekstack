@@ -196,6 +196,19 @@ describe('startRouter', () => {
     expect([container().textContent, calls - before]).toEqual(['user 9', 2]) // the hydrated result is not reused
   })
 
+  it("reports a failure it cannot show through the browser's reportError, without an onError", async () => {
+    // jsdom has no `reportError`; a browser's logs the error and fires the window's `error` event.
+    const reportError = vi.fn()
+    vi.stubGlobal('reportError', reportError)
+    try {
+      await start('/')
+      await act(() => nav!.navigate('/loop/0'))
+      expect(reportError.mock.calls[0]?.[0]).toBeInstanceOf(RedirectLoop)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('leaves a fragment link of the shown page to the browser', async () => {
     await start('/')
     const a = container().querySelectorAll('a')[1]!
@@ -495,5 +508,53 @@ describe('startRouter', () => {
       await act(async () => void (nav = await started))
       expect([ev.defaultPrevented, location.pathname, container().textContent]).toEqual([false, '/code', 'otherran 1'])
     })
+  })
+})
+
+describe('a base path (a locale segment)', () => {
+  const based = router({
+    table: routes({ home: '/', user: '/users/:id', old: '/old' }),
+    pages: {
+      home: {
+        render: () =>
+          jsx('nav', {
+            children: [
+              jsx(Link, { table, href: '/users/7', children: 'seven' }),
+              jsx('a', { href: '/', hreflang: 'en', children: 'English' }),
+            ],
+          }),
+      },
+      user: { render: read(user), loaders: [user] },
+      old: { render: read(old), loaders: [old] },
+    },
+    notFound: () => Effect.succeed(el('h1', {}, 'not found')),
+  })
+  const at = (path: string) => handle(based, new Request(`http://x.test${path}`), { base: '/de' })
+
+  it('handle matches under the base and redirects back under it', async () => {
+    const res = await at('/de/users/7')
+    expect([res.status, await res.text()]).toEqual([200, expect.stringContaining('user 7')])
+    const moved = await at('/de/old')
+    expect([moved.status, moved.headers.get('location')]).toEqual([302, '/de/users/1'])
+    expect(await (await at('/de')).text()).toContain('href="/de/users/7"')
+  })
+
+  it('startRouter keeps the base in the address bar and leaves hreflang links to the browser', async () => {
+    const html = await (await at('/de')).text()
+    history.replaceState(null, '', '/de')
+    document.body.innerHTML = `<div>${html}</div>`
+    const container = document.body.firstElementChild!
+    const nav = await startRouter(based, { container, base: '/de' })
+    window.scrollTo = vi.fn() as never
+    container.querySelector<HTMLAnchorElement>('a[href="/de/users/7"]')!.click()
+    await new Promise((r) => setTimeout(r, 0))
+    expect([location.pathname, container.textContent]).toEqual(['/de/users/7', 'user 7'])
+    await nav.navigate('/old')
+    expect(location.pathname).toBe('/de/users/1')
+    await nav.navigate('/')
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 })
+    container.querySelector('a[hreflang]')!.dispatchEvent(click)
+    expect(click.defaultPrevented).toBe(false)
+    await nav.dispose()
   })
 })

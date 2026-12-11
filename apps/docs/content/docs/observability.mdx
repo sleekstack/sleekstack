@@ -1,0 +1,26 @@
+---
+title: Observability
+description: Request logs, log levels, a health route and OpenTelemetry tracing.
+---
+
+## Request logs
+
+`start` logs every request at `Info` on Effect's `Logger` when it ends: the method, the path, the status and how long it took (`message="GET /api/tags 200" request=4ms`). A defect is logged with its cause and answers an empty 500.
+
+`LOG_LEVEL` sets the minimum level (`trace`, `debug`, `info`, `warn`, `error`, `fatal`, `off`), read with [Config](/docs/config) when the server starts. The app turns the request logs off in its tests, which make thousands of requests:
+
+<include>../../../realworld/vite.config.ts</include>
+
+Code logs with `Effect.logInfo`, `Effect.logWarning` and the others; a log line inside a request carries its `request` span.
+
+## Health
+
+`health(checks)` from `@sleekstack/observability` runs each check at once and answers 200 with `{ status: 'ok', checks }` when all pass, else 503 naming the one that failed. A check fails when it fails, dies or takes longer than `timeout` (5 seconds); its cause is logged, never sent. The app's `/healthz` is a Controller that checks the database:
+
+<include>../../../realworld/app/healthz/route.ts</include>
+
+## Tracing
+
+Each request runs in a server span, `<METHOD> <path>`, and every `Effect.withSpan` inside it is a child span. Nothing leaves the process until the app adds `tracing({ serviceName })`, which exports the spans as OTLP over HTTP to `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` (Jaeger, Grafana Tempo, Honeycomb and the OpenTelemetry Collector all take it). With the variable unset it provides nothing, so the app keeps it in a Layer File:
+
+<include>../../../realworld/modules/shared/services/tracing.layer.ts</include>

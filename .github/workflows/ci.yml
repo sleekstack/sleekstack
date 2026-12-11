@@ -11,6 +11,21 @@ jobs:
   build:
     runs-on: ubuntu-latest
 
+    # The Postgres runs of the db package's and realworld's tests, each on its own database.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: conduit
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -27,6 +42,10 @@ jobs:
       - name: Install
         run: pnpm install
 
+      # Fails on a published advisory of moderate severity or worse in any dependency, dev tools included.
+      - name: Audit dependencies
+        run: pnpm audit --audit-level moderate
+
       - name: Format
         run: pnpm format:check
 
@@ -38,9 +57,16 @@ jobs:
 
       - name: Test
         run: pnpm test
+        env:
+          TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres
+          CONDUIT_TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/conduit
 
       - name: Build realworld
         run: pnpm --filter realworld build
+
+      # Reported, not gated: a runner's timings vary too much for a threshold. The size budget is gated, in realworld's tests.
+      - name: Benchmarks
+        run: pnpm bench
 
       - name: Build docs
         run: pnpm --filter docs build

@@ -1,0 +1,435 @@
+/**
+ * packages/cli/src/commands.ts
+ *
+ * The app commands. `make:*` writes a new file from a template into the app's folders and never overwrites one. The
+ * `db:*`, `jobs:work`, `schedule:list`, `routes:list` and `prerender` commands load the app the way its dev server does: the app's
+ * own Vite with its `vite.config.ts`, so the discovered Layer Files (`virtual:sleek/server-app`) and the page table
+ * (`virtual:sleekstack/routes`) are the ones the app runs with. Exit codes are those of `check.ts`.
+ */
+
+import * as fs from 'node:fs'
+import { createRequire } from 'node:module'
+import * as path from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+export interface Io {
+  readonly cwd: string
+  readonly out: (s: string) => void
+  readonly err: (s: string) => void
+  /** Resolves when the process is asked to stop (Ctrl-C), for `jobs:work`. */
+  readonly stopped?: Promise<void>
+}
+
+const stdio = (): Io => ({
+  cwd: process.cwd(),
+  out: (s) => process.stdout.write(s + '\n'),
+  err: (s) => process.stderr.write(s + '\n'),
+  stopped: new Promise((resolve) => {
+    process.once('SIGINT', resolve)
+    process.once('SIGTERM', resolve)
+  }),
+})
+
+export const USAGE = `Make (writes a file; never overwrites one):
+  make:page <path>                  app/<path>/page.tsx
+  make:route <path>                 app/<path>/route.ts, a Controller
+  make:rpc <name>                   server/<name>.rpc.ts, an RPC File
+  make:module <name>                modules/<name>/index.ts and domain/model.ts
+  make:migration <name> [--dir d]   <d>/<next id>_<name>.ts (d: modules/shared/services/migrations)
+  make:job <module>/<Name>          modules/<module>/services/<name>.ts and its .layer.ts handler
+  make:mail <module>/<Name>         modules/<module>/services/<name>.tsx
+  make:listener <module>/<name> <Event>   modules/<module>/services/<name>.layer.ts
+App (load the app through its Vite config):
+  db:migrate                        Runs the migrations not yet run
+  db:seed                           Runs the seeders server.ts exports as \`seeders\`, each once
+  db:fresh [--seed] [--force]       Drops every table, migrates (and seeds); refused in production without --force
+  jobs:work                         Runs the job worker and schedules until Ctrl-C
+  schedule:list                     The schedules and when each runs next
+  routes:list                       The pages and Controllers, in match order
+  prerender [origin]                Renders the pages' staticParams paths into server.ts's page cache
+Build:
+  build                             dist/client (the browser build) and dist/server/index.js, a standalone Node server
+                                    of server.ts: \`node dist/server/index.js\` listens on PORT (default 3000)`
+
+const kebab = (s: string) =>
+  s
+    .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
+    .replace(/[\s_]+/g, '-')
+    .toLowerCase()
+const pascal = (s: string) => kebab(s).replace(/(^|-)(\w)/g, (_, __, c: string) => c.toUpperCase())
+const camel = (s: string) => pascal(s).replace(/^\w/, (c) => c.toLowerCase())
+const words = (s: string) => kebab(s).replace(/-/g, ' ')
+
+/** Writes the files (path relative to `cwd`) unless one exists: 0, else 1 naming it. */
+const write = (io: Io, files: ReadonlyArray<readonly [string, string]>): number => {
+  const taken = files.find(([file]) => fs.existsSync(path.join(io.cwd, file)))
+  if (taken) {
+    io.err(`${taken[0]} already exists`)
+    return 1
+  }
+  for (const [file, content] of files) {
+    fs.mkdirSync(path.dirname(path.join(io.cwd, file)), { recursive: true })
+    fs.writeFileSync(path.join(io.cwd, file), content)
+    io.out(`created ${file}`)
+  }
+  return 0
+}
+
+/** `<module>/<name>`, split; undefined when malformed. */
+const inModule = (arg: string | undefined) => {
+  const m = /^([a-z][\w-]*)\/(\w[\w-]*)$/.exec(arg ?? '')
+  return m ? { module: m[1]!, name: m[2]! } : undefined
+}
+
+const routePath = (arg: string | undefined) => (arg ?? '').replace(/^\/+|\/+$/g, '')
+
+/** The `make:*` templates by command: the files to write, or a usage message. */
+const MAKE: Record<string, (args: readonly string[], io: Io) => ReadonlyArray<readonly [string, string]> | string> = {
+  'make:page': ([arg]) => {
+    const route = routePath(arg)
+    if (!route) return 'make:page <path>'
+    return [
+      [
+        `app/${route}/page.tsx`,
+        `/** @jsxImportSource @sleekstack/ui */
+
+/** The /${route} page. */
+const Page = () => (
+  <div class="container page">
+    <h1>${pascal(
+      route
+        .split('/')
+        .pop()!
+        .replace(/[[\]().]/g, ''),
+    )}</h1>
+  </div>
+)
+
+export default Page
+`,
+      ],
+    ]
+  },
+  'make:route': ([arg]) => {
+    const route = routePath(arg)
+    if (!route) return 'make:route <path>'
+    return [
+      [
+        `app/${route}/route.ts`,
+        `import { Effect } from 'effect'
+
+/** GET /${route}: answers JSON. Each exported method name (GET, POST, ...) is a handler. */
+export const GET = () => Effect.succeed({ ok: true })
+`,
+      ],
+    ]
+  },
+  'make:rpc': ([arg]) => {
+    if (!arg || !/^\w[\w-]*$/.test(arg)) return 'make:rpc <name>'
+    return [
+      [
+        `server/${kebab(arg)}.rpc.ts`,
+        `import { Effect } from 'effect'
+
+/** Each exported function is a method the browser calls through \`${pascal(arg)}\` from \`virtual:sleek/rpc\`. */
+export const hello = (input: { readonly name: string }): Effect.Effect<string> => Effect.succeed(\`Hello, \${input.name}\`)
+`,
+      ],
+    ]
+  },
+  'make:module': ([arg]) => {
+    if (!arg || !/^[a-z][\w-]*$/.test(arg)) return 'make:module <name>'
+    const name = pascal(arg)
+    return [
+      [
+        `modules/${arg}/index.ts`,
+        `/** The ${words(arg)} module: what other modules and the pages may import. */\nexport * from './domain/model'\n`,
+      ],
+      [
+        `modules/${arg}/domain/model.ts`,
+        `import { Schema } from 'effect'
+
+/** A ${words(arg)} record. */
+export const ${name} = Schema.Struct({ id: Schema.Number })
+export type ${name} = typeof ${name}.Type
+`,
+      ],
+    ]
+  },
+  'make:migration': (args, io) => {
+    const [arg] = args
+    if (!arg || !/^\w[\w-]*$/.test(arg)) return 'make:migration <name> [--dir <dir>]'
+    const at = args.indexOf('--dir')
+    const dir = at >= 0 && args[at + 1] ? args[at + 1]! : 'modules/shared/services/migrations'
+    const ids = fs.existsSync(path.join(io.cwd, dir))
+      ? fs
+          .readdirSync(path.join(io.cwd, dir))
+          .map((f) => Number.parseInt(f, 10))
+          .filter((n) => !Number.isNaN(n))
+      : []
+    const id = String(Math.max(0, ...ids) + 1).padStart(4, '0')
+    const migration = `${id}_${kebab(arg).replace(/-/g, '_')}`
+    return [
+      [
+        `${dir}/${migration}.ts`,
+        `import { Db } from '@sleekstack/db'
+import { Effect } from 'effect'
+
+/** ${words(arg)[0]!.toUpperCase() + words(arg).slice(1)}: runs once per database. Replace the failure with its statements. */
+export default Effect.flatMap(Db, (_sql) => Effect.dieMessage('${migration}: not written yet'))
+`,
+      ],
+    ]
+  },
+  'make:job': ([arg]) => {
+    const m = inModule(arg)
+    if (!m) return 'make:job <module>/<Name>'
+    const [Name, run, file] = [pascal(m.name), camel(m.name), kebab(m.name)]
+    return [
+      [
+        `modules/${m.module}/services/${file}.ts`,
+        `import { Effect, Schema } from 'effect'
+
+/** ${Name}: queued with \`dispatch(new ${Name}({}))\`; its fields are the job's input. */
+export class ${Name} extends Schema.TaggedClass<${Name}>()('${Name}', {}) {}
+
+/** Runs one \`${Name}\`. A failure is retried with backoff. */
+export const ${run} = (_job: ${Name}) => Effect.void
+`,
+      ],
+      [
+        `modules/${m.module}/services/${file}.layer.ts`,
+        `import { handle } from '@sleekstack/jobs'
+import { ${Name}, ${run} } from './${file}'
+
+/** The worker runs each queued \`${Name}\`. */
+export default handle(${Name}, ${run})
+`,
+      ],
+    ]
+  },
+  'make:mail': ([arg]) => {
+    const m = inModule(arg)
+    if (!m) return 'make:mail <module>/<Name>'
+    const Name = pascal(m.name)
+    return [
+      [
+        `modules/${m.module}/services/${kebab(m.name)}.tsx`,
+        `/** @jsxImportSource @sleekstack/ui */
+import { send } from '@sleekstack/mail'
+
+const ${Name} = (props: { readonly name: string }) => (
+  <div>
+    <p>Hello, {props.name}.</p>
+  </div>
+)
+
+/** Sends the ${words(m.name)} mail to \`to\`. */
+export const send${Name} = (to: string, name: string) =>
+  send({ to, subject: '${words(m.name)[0]!.toUpperCase() + words(m.name).slice(1)}', body: <${Name} name={name} /> })
+`,
+      ],
+    ]
+  },
+  'make:listener': ([arg, event]) => {
+    const m = inModule(arg)
+    if (!m || !event || !/^[A-Z]\w*$/.test(event)) return 'make:listener <module>/<name> <Event>'
+    return [
+      [
+        `modules/${m.module}/services/${kebab(m.name)}.layer.ts`,
+        `import { listen } from '@sleekstack/events'
+import { Effect } from 'effect'
+import { ${event} } from '..'
+
+/** On each \`${event}\`: runs in the publisher's request, so queue slow work with \`dispatch\`. */
+export default listen(${event}, (_event) => Effect.void)
+`,
+      ],
+    ]
+  },
+}
+
+/** The app's server, loaded through its own Vite: the Layer Files, and modules as the app resolves them. */
+interface App {
+  readonly load: (id: string) => Promise<any>
+  /** Builds the app's Layer Files, runs `use` with a runtime over them, then disposes it. */
+  readonly withRuntime: <A>(use: (run: (effect: unknown) => Promise<any>) => Promise<A>) => Promise<A>
+  readonly close: () => Promise<void>
+}
+
+const loadApp = async (cwd: string): Promise<App> => {
+  const require = createRequire(path.join(cwd, 'package.json'))
+  const vite = await import(pathToFileURL(require.resolve('vite')).href)
+  const server = await vite.createServer({
+    root: cwd,
+    logLevel: 'error',
+    appType: 'custom',
+    server: { middlewareMode: true, hmr: false, watch: null },
+  })
+  const load = (id: string) => server.ssrLoadModule(id)
+  return {
+    load,
+    withRuntime: async (use) => {
+      const { ManagedRuntime, Layer } = await load('effect')
+      const app = (await load('virtual:sleek/server-app')).default
+      const runtime = ManagedRuntime.make(app.layer ?? Layer.empty)
+      try {
+        return await use((effect) => runtime.runPromise(effect))
+      } finally {
+        await runtime.dispose()
+      }
+    },
+    close: () => server.close(),
+  }
+}
+
+/** The app commands' names: `main` takes these. */
+export const APP_COMMANDS = [
+  'db:migrate',
+  'db:seed',
+  'db:fresh',
+  'jobs:work',
+  'schedule:list',
+  'routes:list',
+  'prerender',
+]
+
+const runApp = async (command: string, args: readonly string[], io: Io): Promise<number> => {
+  // Only `jobs:work` runs the worker and the schedules; the other commands build the app without them.
+  process.env.SLEEK_JOBS_WORKER = command === 'jobs:work' ? 'true' : 'false'
+  if (command === 'db:fresh' && process.env.NODE_ENV === 'production' && !args.includes('--force')) {
+    io.err('db:fresh drops every table: refused with NODE_ENV=production unless --force is given')
+    return 1
+  }
+  const app = await loadApp(io.cwd)
+  try {
+    const { Effect } = await app.load('effect')
+    const db = () => app.load('@sleekstack/db')
+    const seed = async () => {
+      const { seeders } = await app.load('/server.ts')
+      if (!seeders) {
+        io.err('server.ts exports no `seeders`')
+        return 1
+      }
+      const { seed } = await db()
+      const ran: string[] = await app.withRuntime((run) => run(seed(seeders)))
+      io.out(ran.length ? `seeded ${ran.join(', ')}` : 'nothing to seed')
+      return 0
+    }
+    switch (command) {
+      case 'db:migrate':
+        await app.withRuntime(async () => undefined)
+        io.out('migrated')
+        return 0
+      case 'db:seed':
+        return await seed()
+      case 'db:fresh': {
+        const { dropAllTables } = await db()
+        await app.withRuntime((run) => run(dropAllTables))
+        await app.withRuntime(async () => undefined)
+        io.out('dropped every table and migrated')
+        return args.includes('--seed') ? await seed() : 0
+      }
+      case 'jobs:work':
+        await app.withRuntime(async () => {
+          io.out('working jobs and schedules: Ctrl-C to stop')
+          await (io.stopped ?? new Promise(() => {}))
+        })
+        return 0
+      case 'schedule:list': {
+        const { Jobs } = await app.load('@sleekstack/jobs')
+        const { Cron } = await app.load('effect')
+        const list: ReadonlyArray<{ name: string; cron: unknown; job: { _tag: string } }> = await app.withRuntime(
+          (run) => run(Effect.flatMap(Jobs, (jobs: any) => jobs.schedules)),
+        )
+        if (!list.length) io.out('no schedules')
+        for (const s of list) io.out(`${s.name}  next ${Cron.next(s.cron).toISOString()}`)
+        return 0
+      }
+      case 'prerender': {
+        const { app: server } = await app.load('/server.ts')
+        const paths: ReadonlyArray<string> = await server.prerender(args[0])
+        io.out(paths.length ? `prerendered ${paths.join(', ')}` : 'nothing to prerender')
+        return 0
+      }
+      case 'routes:list': {
+        const { table } = await app.load('virtual:sleekstack/routes')
+        const { controllers } = (await app.load('virtual:sleek/server-app')).default
+        for (const pattern of Object.values<string>(table ?? {})) io.out(`PAGE  ${pattern}`)
+        for (const c of controllers as ReadonlyArray<{ pattern: string; methods: object }>)
+          io.out(`${Object.keys(c.methods).join(',')}  ${c.pattern}`)
+        return 0
+      }
+    }
+    return 2
+  } finally {
+    await app.close()
+  }
+}
+
+const NODE_ENTRY = 'virtual:sleek/node-entry'
+
+/**
+ * The browser build into `dist/client`, then `server.ts` and everything it imports bundled into `dist/server/index.js`,
+ * which serves it with `serve` of `@sleekstack/start/node` over `dist/client`. The packages the app lists in
+ * `dependencies` stay imports, read from its `node_modules` at run time (native ones, like `sharp`, must be listed);
+ * the rest, its workspace packages and their dependencies included, is bundled.
+ */
+const build = async (io: Io): Promise<number> => {
+  const require = createRequire(path.join(io.cwd, 'package.json'))
+  const vite = await import(pathToFileURL(require.resolve('vite')).href)
+  const pkg = JSON.parse(fs.readFileSync(path.join(io.cwd, 'package.json'), 'utf8'))
+  const listed = Object.entries<string>(pkg.dependencies ?? {})
+    .filter(([, version]) => !version.startsWith('workspace:'))
+    .map(([name]) => name)
+  const dist = path.join(io.cwd, 'dist')
+  process.env.NODE_ENV = 'production'
+  await vite.build({ root: io.cwd, logLevel: 'warn', build: { outDir: path.join(dist, 'client'), emptyOutDir: true } })
+  const serverTs = JSON.stringify(path.join(io.cwd, 'server.ts'))
+  await vite.build({
+    root: io.cwd,
+    logLevel: 'warn',
+    plugins: [
+      {
+        name: 'sleekstack:node-entry',
+        resolveId: (id: string) => (id === NODE_ENTRY ? `\0${NODE_ENTRY}` : undefined),
+        load: (id: string) =>
+          id === `\0${NODE_ENTRY}`
+            ? `import { serve } from '@sleekstack/start/node'
+import { app } from ${serverTs}
+const server = serve(app, { client: new URL('../client/', import.meta.url) })
+server.on('listening', () => console.log('listening on', server.address()))
+`
+            : undefined,
+      },
+    ],
+    ssr: { noExternal: true, external: listed },
+    build: {
+      ssr: true,
+      copyPublicDir: false,
+      outDir: path.join(dist, 'server'),
+      emptyOutDir: true,
+      rollupOptions: { input: { index: NODE_ENTRY }, output: { entryFileNames: 'index.js' } },
+    },
+  })
+  io.out('built dist/client and dist/server: node dist/server/index.js')
+  return 0
+}
+
+/** Runs `argv` (a `make:*` or app command): the exit code. */
+export async function main(argv: readonly string[], io: Io = stdio()): Promise<number> {
+  const [command, ...args] = argv
+  const make = MAKE[command ?? '']
+  if (make) {
+    const files = make(args, io)
+    if (typeof files === 'string') {
+      io.err(`Usage: sleekstack ${files}`)
+      return 2
+    }
+    return write(io, files)
+  }
+  if (command && APP_COMMANDS.includes(command)) return runApp(command, args, io)
+  if (command === 'build') return build(io)
+  io.err(USAGE)
+  return 2
+}

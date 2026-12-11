@@ -1,0 +1,32 @@
+---
+title: Events
+description: Events declared with Schema, published on an in-process bus and handled by listeners in Layer Files, with @sleekstack/events.
+---
+
+An event says that something happened, so code that reacts to it (a welcome email, an audit line, a notification) stays out of the code that made it happen. `@sleekstack/events` holds the bus; the events are the app's own.
+
+## Declaring an event
+
+An event is a `Schema.TaggedClass`, so it is typed, and can be stored or sent as JSON once a listener runs in a queue. The app declares its events in each module's domain:
+
+<include>../../../realworld/modules/identity/domain/events.ts</include>
+
+<include>../../../realworld/modules/articles/domain/events.ts</include>
+
+## Publishing
+
+`publish(event)` runs the event's listeners one after another before it returns. A listener that fails or dies is logged and never fails the code that published. A Service takes `Events` among its dependencies and calls `this.events.publish`; elsewhere `publish` reads `Events` from the context. The app publishes after the write commits, so a listener never sees a write that was rolled back:
+
+<include>../../../realworld/modules/identity/services/identity.ts</include>
+
+## Listening
+
+The bus is a Layer File exporting `eventsLayer`:
+
+<include>../../../realworld/modules/shared/services/events.layer.ts</include>
+
+`listen(Event, handler)` is a Layer, so a listener is a Layer File too: it is built with the app's other services and its handler runs with them. The app's audit log listens to all three events:
+
+<include>../../../realworld/modules/shared/services/audit.layer.ts</include>
+
+Listeners run in the process that publishes, in the order they were built. A listener that is slow or must survive a restart belongs in a [job](/docs/jobs) instead.

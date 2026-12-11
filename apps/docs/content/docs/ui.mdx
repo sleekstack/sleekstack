@@ -17,16 +17,20 @@ The JSX is plain HTML: `class`, not `className`, and `onInput` and `onClick` han
 
 The home page shows a plain component, generator components and how each part handles a loader that failed:
 
-<include>../../../realworld/src/routes/_home.tsx</include>
+<include>../../../realworld/app/_home.tsx</include>
 
 ## Local state and actions
 
 `useLocal` keeps state for one component instance; call it at the top of the generator, before any early return. `useAction` wraps an Effect for a form's `action`: it returns the result atom and the action, and `useFormStatus` reads whether it is pending.
 
-<include>../../../realworld/src/routes/article/[slug].tsx</include>
+<include>../../../realworld/app/article/[slug]/page.tsx</include>
 
 ## Optimistic updates
 
 `useOptimistic` shows a value at once while the action that confirms it runs, and `useDerivedAtom` derives an atom from others for this component. The favorite button uses both:
 
-<include>../../../realworld/src/modules/articles/presentation/preview.tsx</include>
+<include>../../../realworld/modules/articles/presentation/preview.tsx</include>
+
+## Images and third-party scripts
+
+`Image` renders an `<img>` with its size reserved and lazy loading; see [Images](/docs/storage#images). `Script` adds a third-party script after the page: in the browser once the window has loaded, once per `src`, and never in a server render. It renders nothing, so neither the markup nor hydration waits for it.

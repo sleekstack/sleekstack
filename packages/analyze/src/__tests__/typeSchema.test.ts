@@ -93,6 +93,15 @@ describe('Type to Schema', () => {
         ],
       },
     ],
+    // A package's compiled class: imported from the .js beside its .d.ts.
+    [
+      'compiledErrors',
+      {
+        input: voidT,
+        success: voidT,
+        error: [{ kind: 'taggedError', name: 'Limited', file: 'compiled.js', fields: [], schema: true }],
+      },
+    ],
     [
       'records',
       io(

@@ -61,7 +61,7 @@ describe('route table', () => {
 
   it('reads the real docs order file', () => {
     const names = Object.keys(contentRouteTable(scanPages(docs)))
-    expect(names.slice(0, 4)).toEqual(['index', 'getting-started', 'routing', 'ui'])
+    expect(names.slice(0, 4)).toEqual(['index', 'getting-started', 'folder-structure', 'routing'])
   })
 })
 

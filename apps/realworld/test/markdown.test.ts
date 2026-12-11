@@ -2,7 +2,7 @@
 import { renderToString } from '@sleekstack/ui'
 import { Layer } from 'effect'
 import { describe, expect, it } from 'vitest'
-import { markdown } from '../src/modules/articles/presentation/markdown'
+import { markdown } from '../modules/articles/presentation/markdown'
 
 const html = (source: string) => renderToString(markdown(source), { layer: Layer.empty })
 /** The rendered body as a DOM, so tests read structure, not exact markup. */

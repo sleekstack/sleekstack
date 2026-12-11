@@ -1,20 +1,28 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import type { AnalyzeError, ControllerDecl, PropertySchema, TaggedErrorSchema, TypeSchema } from '@sleekstack/analyze'
-import { type Environment, normalizePath, type Plugin } from 'vite'
+import type {
+  AnalyzeError,
+  AppDirs,
+  ControllerDecl,
+  PropertySchema,
+  TaggedErrorSchema,
+  TypeSchema,
+} from '@sleekstack/analyze'
+import { type Environment, loadEnv, normalizePath, type Plugin } from 'vite'
+import { BROWSER_ERRORS, devOverlay } from './dev-overlay.js'
 import { matchOrder, type RoutesOptions, scan, sortKey } from './routes.js'
 
 /**
- * Where the Server Service modules' types go, and where the server code lives. `routesDir` is the page routes'
- * directory, which a Controller's path must not repeat.
+ * Where the Server Service modules' types go, and where the server code lives. `appDir` holds the Controllers
+ * (`route.ts`) beside the pages, whose paths a Controller must not repeat.
  */
 export interface ServerServicesOptions extends RoutesOptions {
-  /** The declaration of `virtual:sleek/server`, `virtual:sleek/server-registry`, `virtual:sleek/server-app` and `virtual:sleek/rpc`, relative to the Vite root. Default `src/server.gen.d.ts`. */
+  /** The declaration of `virtual:sleek/server`, `virtual:sleek/server-registry`, `virtual:sleek/server-app` and `virtual:sleek/rpc`, relative to the Vite root. Default `server.gen.d.ts`. */
   readonly serverDeclaration?: string
-  /** The server directory, relative to the Vite root; a `_defaults.ts` under it is server-only. Default `server`. */
+  /** The server directory, relative to the Vite root: the RPC Files (`*.rpc.ts`) and nothing else. Default `server`. */
   readonly serverDir?: string
-  /** The directory of the Controllers (`*.controller.ts`), relative to the Vite root. Default `<serverDir>/routes`. */
-  readonly controllersDir?: string
+  /** The modules directory, relative to the Vite root. A module's `services/` folder is server-only. Default `modules`. */
+  readonly modulesDir?: string
 }
 
 const CLIENT = 'virtual:sleek/server'
@@ -24,12 +32,12 @@ const RPC = 'virtual:sleek/rpc'
 const MODULES = [CLIENT, REGISTRY, RPC]
 /** The discovered app `start()` reads. */
 const SERVER_APP = 'virtual:sleek/server-app'
-const CONTROLLER = /\.controller\.ts$/
+const CONTROLLER = /\/route\.ts$/
 const DEFAULTS = '_defaults.ts'
 const RPC_FILE = /\.rpc\.ts$/
 /** A Layer File: found anywhere in the TypeScript program but tests, by the analyzer's Layer File pass. */
 const LAYER_FILE = /\.layer\.ts$/
-/** The server directory's files that the discovered app imports by name. */
+/** The app directory's files that the discovered app imports by name, beside the Controllers. */
 const RESERVED = new Set([DEFAULTS])
 const GROUP = /^\(.+\)$/
 const VIRTUAL = [...MODULES, SERVER_APP].join('|')
@@ -43,6 +51,30 @@ const STAND_IN = './discovered'
 /** Generated code imports it; ui-vite itself never does. */
 const START_CLIENT = '@sleekstack/start/client'
 const SOURCE = /\.[cm]?[jt]sx?$/
+/** The prefix of the variables the browser gets through `import.meta.env`, unless the config sets `envPrefix`. */
+export const PUBLIC_PREFIX = 'PUBLIC_'
+// What Vite itself puts in `import.meta.env`, and the one `process.env` read it replaces in a browser build.
+const BUILT_IN_ENV = new Set(['MODE', 'BASE_URL', 'PROD', 'DEV', 'SSR'])
+
+/**
+ * The first server variable `code` reads, with its line: an `import.meta.env.X` without one of the public `prefixes`,
+ * or any `process.env` read but `NODE_ENV`.
+ */
+export const serverEnvRead = (
+  code: string,
+  prefixes: ReadonlyArray<string>,
+): { readonly name: string; readonly line: number } | undefined => {
+  for (const m of code.matchAll(/\bimport\.meta\.env\.(\w+)|\bprocess\.env\b(?:\.(\w+))?/g)) {
+    const [, meta, proc] = m
+    const ok = meta ? BUILT_IN_ENV.has(meta) || prefixes.some((p) => meta.startsWith(p)) : proc === 'NODE_ENV'
+    if (!ok)
+      return {
+        name: meta ? `import.meta.env.${meta}` : `process.env${proc ? `.${proc}` : ''}`,
+        line: code.slice(0, m.index).split('\n').length,
+      }
+  }
+  return undefined
+}
 
 /** A Server Service as the generator needs it: its Tag (a `virtual:sleek/rpc` export) and its methods' Schemas. */
 interface Contract {
@@ -250,28 +282,29 @@ interface RpcService {
 /** The RPC Files' services and the code of `virtual:sleek/rpc`, or the error that fails every load. */
 type Rpcs = { readonly services: readonly RpcService[]; readonly code: string } | { readonly error: string }
 
-/** The `_defaults.ts` files among `files` from `serverDir` down to a file's directory, outer first; none outside it. */
-const defaultsChain = (serverDir: string, files: readonly string[]) => {
+/** The `_defaults.ts` files among `files` from `appDir` down to a file's directory, outer first; none outside it. */
+const defaultsChain = (appDir: string, files: readonly string[]) => {
   const defaults = new Set(files.filter((f) => path.posix.basename(f) === DEFAULTS))
   return (file: string) => {
-    const rel = path.posix.relative(serverDir, path.posix.dirname(file))
+    const rel = path.posix.relative(appDir, path.posix.dirname(file))
     if (rel.split('/')[0] === '..' || path.isAbsolute(rel)) return []
     const dirs = rel ? rel.split('/') : []
     return ['', ...dirs.map((_, i) => dirs.slice(0, i + 1).join('/'))]
-      .map((d) => path.posix.join(serverDir, d, DEFAULTS))
+      .map((d) => path.posix.join(appDir, d, DEFAULTS))
       .filter((f) => defaults.has(f))
   }
 }
 
 /**
- * The analyzer's RPC pass over the tsconfig at `project` (`root` is its directory), run only when a `*.rpc.ts` is under
- * `serverDir`. Throws naming an RPC File the analyzer did not read.
+ * The analyzer's RPC pass over the tsconfig at `project` (`root` is its directory), run only when a file is under
+ * `serverDir`, which holds nothing else. Throws naming an RPC File the analyzer did not read.
  */
-const readRpc = async (project: string, root: string, serverDir: string): Promise<Rpcs> => {
-  const sources = filesUnder(serverDir).filter((f) => RPC_FILE.test(f))
-  if (sources.length === 0) return { services: [], code: '' }
+const readRpc = async (project: string, root: string, serverDir: string, dirs: AppDirs): Promise<Rpcs> => {
+  const files = filesUnder(serverDir)
+  if (files.length === 0) return { services: [], code: '' }
+  const sources = files.filter((f) => RPC_FILE.test(f))
   const { analyzeRpc } = await analyzer()
-  const report = analyzeRpc({ project, serverDir })
+  const report = analyzeRpc({ project, serverDir: path.relative(root, serverDir), ...relativeDirs(root, dirs) })
   // Every code fails: a Schema or error class in a server-only file omits its method, leaving the client without it.
   if (report.errors.length) return { error: failed('RPC Files', report.errors, root) }
   const services = report.services.map(({ name, file: relative, methods }) => ({
@@ -315,32 +348,24 @@ const filesUnder = (dir: string) =>
   )
 
 /**
- * The Controllers under `controllersDir` in match order, with the route derivation of `@sleekstack/analyze`, each
- * with every `_defaults.ts` from `serverDir` down to its directory. Paths are absolute. Throws naming the file for a
- * Controller outside `controllersDir` (found there or under `serverDir`), an invalid segment, an optional or splat
- * segment that is not last, or a URL under the reserved `/_sleek/` (a `_sleek` directory, not a route otherwise); and
- * naming both files for two Controllers, or a Controller and a page route under `routesDir`, at one path.
+ * The Controllers (`route.ts`) under the app directory in match order, with the route derivation of
+ * `@sleekstack/analyze`, each with every `_defaults.ts` from `appDir` down to its folder. Paths are absolute. Throws
+ * naming the file for an invalid folder, a splat folder that is not last, or a URL under the reserved `/_sleek/` (a
+ * `_sleek` folder, private otherwise); and naming both files for two Controllers, or a Controller and a page, at one
+ * path.
  */
-export const discoverControllers = async ({
-  serverDir,
-  controllersDir,
-  routesDir,
-}: {
-  readonly serverDir: string
-  readonly controllersDir: string
-  readonly routesDir: string
-}): Promise<DiscoveredController[]> => {
-  const files = [...new Set([serverDir, controllersDir].flatMap(filesUnder))]
+export const discoverControllers = async ({ appDir }: { readonly appDir: string }): Promise<DiscoveredController[]> => {
+  const files = filesUnder(appDir)
   const sources = files.filter((f) => CONTROLLER.test(f))
   if (sources.length === 0) return []
   const { controllerRoute } = await analyzer()
-  const defaultsOf = defaultsChain(serverDir, files)
+  const defaultsOf = defaultsChain(appDir, files)
   const controllers = sources
     .flatMap((file) => {
-      const route = controllerRoute(controllersDir, file)
+      const route = controllerRoute(appDir, file)
       if (route) return [{ file, route: route.route, pattern: route.pattern, defaults: defaultsOf(file) }]
       const [top] = path.posix
-        .relative(controllersDir, file)
+        .relative(appDir, file)
         .split('/')
         .slice(0, -1)
         .filter((s) => !GROUP.test(s))
@@ -357,10 +382,9 @@ export const discoverControllers = async ({
     if (other) throw new Error(`sleekstack: Controller files ${other.file} and ${c.file} both give path ${c.pattern}`)
     byPath.set(sortKey(c.pattern), c)
   }
-  for (const page of scan(routesDir).found) {
+  for (const page of scan(appDir).found) {
     const c = byPath.get(sortKey(page.path))
-    if (c)
-      throw new Error(`sleekstack: Controller file ${c.file} and route file ${page.file} both give path ${c.pattern}`)
+    if (c) throw new Error(`sleekstack: Controller file ${c.file} and page ${page.file} both give path ${c.pattern}`)
   }
   return controllers
 }
@@ -374,10 +398,16 @@ interface ControllerRead {
   }>
 }
 
+/** `dirs` relative to `root`, as the analyzer's options take them. */
+const relativeDirs = (root: string, { appDir, modulesDir }: AppDirs) => ({
+  appDir: path.relative(root, appDir),
+  modulesDir: path.relative(root, modulesDir),
+})
+
 /** The analyzer's Controller pass over the tsconfig at `project`: each Controller by route name. */
-const readControllers = async (project: string, serverDir: string, controllersDir: string) => {
+const readControllers = async (project: string, root: string, dirs: AppDirs) => {
   const { analyzeControllers } = await analyzer()
-  const { controllers, errors } = analyzeControllers({ project, serverDir, controllersDir })
+  const { controllers, errors } = analyzeControllers({ project, ...relativeDirs(root, dirs) })
   const methods = new Map<string, ControllerRead>(
     controllers.map((c) => [
       c.route,
@@ -402,8 +432,9 @@ const defined = (t: TypeSchema): TypeSchema => {
  * Schemas from `read` and its `wrap` chain from the files' exports (a class Controller's `run` is its class's static
  * `run`, which builds the instance per request); each RPC File's service (`DiscoveredService`: its entry and its
  * implementation Layer from `serviceLayer` over the file's methods and `wrap`); the Layer Files' `layer`, each over the
- * ones before it (composition order); the page router over `virtual:sleekstack/routes` when `pages` is given; and
- * `isControllerPath`, the dev servers' forwarding predicate. Throws naming a Controller the analyzer did not read.
+ * ones before it (composition order); the page router over `virtual:sleekstack/routes` when `pages` is given; the
+ * root `middleware` file's default export when there is one; and `isControllerPath`, the dev servers' forwarding
+ * predicate. Throws naming a Controller the analyzer did not read.
  */
 const appCode = (
   controllers: readonly DiscoveredController[],
@@ -412,8 +443,9 @@ const appCode = (
   root: string,
   rpc: readonly RpcService[],
   layerFiles: readonly string[],
+  middleware: string | undefined,
 ): string => {
-  if (controllers.length === 0 && !pages && rpc.length === 0 && layerFiles.length === 0)
+  if (controllers.length === 0 && !pages && rpc.length === 0 && layerFiles.length === 0 && !middleware)
     return 'export default { controllers: [] }\nexport const isControllerPath = () => false\n'
   const { alias, imports } = importMap(root)
   const entries = controllers.map((c) => {
@@ -449,6 +481,7 @@ const appCode = (
     .map((f) => alias(f, 'default'))
     .reduce<string | undefined>((before, next) => (before ? `Layer.provideMerge(${next}, ${before})` : next), undefined)
   const notFound = pages?.notFound ? 'routes.notFound' : '() => jsx(Fragment, {})'
+  const run = middleware ? alias(middleware, 'default') : undefined
   return `import { ${layer ? 'Layer, ' : ''}Schema } from 'effect'
 import { bind, ${pages ? 'router, ' : ''}segments } from '@sleekstack/router'
 ${rpc.length ? `import { serviceLayer } from '@sleekstack/start'\nimport { taggedError } from '${START_CLIENT}'\n` : ''}${pages ? `import * as routes from 'virtual:sleekstack/routes'\n` : ''}${pages && !pages.notFound ? `import { Fragment, jsx } from '@sleekstack/ui/jsx-runtime'\n` : ''}${imports()}const options = (file, m) => ({ file, wrap: m.wrap })
@@ -456,7 +489,7 @@ const controllers = [
 ${entries.join('')}]
 ${pages ? 'let built\n' : ''}${rpc.length ? 'let services\n' : ''}${layer ? 'let layer\n' : ''}export default {
   controllers,
-${layer ? `  get layer() {\n    return (layer ??= ${layer})\n  },\n` : ''}${
+${run ? `  middleware: ${run},\n` : ''}${layer ? `  get layer() {\n    return (layer ??= ${layer})\n  },\n` : ''}${
     // Built on first read: `@sleekstack/start` is still evaluating while it imports this module.
     rpc.length ? `  get services() {\n    return (services ??= [\n${services.join('')}    ])\n  },\n` : ''
   }${pages ? `  get router() {\n    return (built ??= router({ table: routes.table, pages: routes.pages, notFound: ${notFound} }))\n  },\n` : ''}}
@@ -473,6 +506,10 @@ export const isControllerPath = (pathname) => {
 }
 `
 }
+
+/** The root `middleware.ts` (or `.tsx`), run by `start` before HTTP routing, when the app has one. */
+const middlewareFile = (root: string) =>
+  ['middleware.ts', 'middleware.tsx'].map((f) => normalizePath(path.join(root, f))).find((f) => fs.existsSync(f))
 
 /** The discovered Controllers and the module serving them, or the error that fails the discovered app's load. */
 type Discovered =
@@ -515,7 +552,7 @@ const controllersDeclaration = (
  * - `virtual:sleek/server` (default export: `serverClients(...)`, a Layer providing every RPC Tag over the wire) and
  *   `virtual:sleek/server-registry` (default export: the entries for `start({ services })`).
  * - `virtual:sleek/server-app`, the discovered app (`DiscoveredApp` of `@sleekstack/start`) that `start()` loads in place
- *   of its stand-in: the Controllers under `controllersDir` with their `_defaults.ts` chains, each RPC File's service
+ *   of its stand-in: the Controllers under `appDir` with their `_defaults.ts` chains, each RPC File's service
  *   Layer (`serviceLayer` over its methods and `wrap`), the Layer Files (`*.layer.ts`, tests excluded) composed by
  *   requirement, the page router from `virtual:sleekstack/routes` when the file-routes plugin is present, and
  *   `isControllerPath(pathname)` for dev servers.
@@ -525,13 +562,20 @@ const controllersDeclaration = (
  * A server-only file (`SERVER_ONLY` of `@sleekstack/analyze`) loaded in a client environment fails the build or the dev
  * load, naming the import chain, unless the chain starts at a test. In dev, a change that changes the generated code, or
  * an edit to a Controller, RPC File, `_defaults.ts` or Layer File, invalidates the modules and reloads the page.
+ *
+ * The `.env` files of the mode (`.env`, `.env.local`, `.env.<mode>`, `.env.<mode>.local`) fill `process.env` for the
+ * server code, all variables and not only public ones, never over one the environment already sets. The browser gets
+ * only `PUBLIC_` variables (`envPrefix`, unless the config sets its own) through `import.meta.env`: an app file in the
+ * client environment reading another (`import.meta.env.X`, or `process.env` but `NODE_ENV`) fails the build or the
+ * dev load, naming file:line. Tests are exempt.
  */
 export const serverServices = (options: ServerServicesOptions = {}): Plugin => {
   let project = ''
   let root = ''
+  let envPrefixes: ReadonlyArray<string> = [PUBLIC_PREFIX]
   let serverDir = ''
-  let controllersDir = ''
-  let routesDir = ''
+  let appDir = ''
+  let modulesDir = ''
   let declarationFile = ''
   /** Whether `virtual:sleekstack/routes` is served: the file-routes plugin is in the config. */
   let routed = false
@@ -539,27 +583,27 @@ export const serverServices = (options: ServerServicesOptions = {}): Plugin => {
   let discovered: Promise<Discovered> | undefined
   let rpcs: Promise<Rpcs> | undefined
   const rpcRead = () =>
-    (rpcs ??= readRpc(project, root, serverDir).catch((cause: unknown) => ({
+    (rpcs ??= readRpc(project, root, serverDir, { appDir, modulesDir }).catch((cause: unknown) => ({
       error: cause instanceof Error ? cause.message : String(cause),
     })))
   const discover = async (): Promise<Discovered> => {
     try {
-      const controllers = await discoverControllers({ serverDir, controllersDir, routesDir })
+      const controllers = await discoverControllers({ appDir })
       const { methods, errors } = controllers.length
-        ? await readControllers(project, serverDir, controllersDir)
+        ? await readControllers(project, root, { appDir, modulesDir })
         : { methods: new Map<string, ControllerRead>(), errors: [] }
       if (errors.length) return { error: failed('Controllers', errors, root) }
       const r = await rpcRead()
       if ('error' in r) return r
       const layerFiles = await readLayerFiles(project, root)
       if ('error' in layerFiles) return layerFiles
-      const pages = routed ? scan(routesDir) : undefined
+      const pages = routed ? scan(appDir) : undefined
       const found = pages?.found.length ? { notFound: !!pages.notFound } : undefined
       return {
         controllers,
         classes: [...methods].flatMap(([route, c]) => (c.kind === 'class' ? [route] : [])),
         layerFiles,
-        code: appCode(controllers, methods, found, root, r.services, layerFiles),
+        code: appCode(controllers, methods, found, root, r.services, layerFiles, middlewareFile(root)),
       }
     } catch (cause) {
       return { error: cause instanceof Error ? cause.message : String(cause) }
@@ -631,15 +675,20 @@ ${g.declaration}${controllersDeclaration(d.controllers, d.classes, dir)}`
   return {
     name: 'sleekstack:server-services',
     sharedDuringBuild: true,
+    // Only `PUBLIC_` variables reach the browser; an app's own `envPrefix` wins.
+    config: (config) => (config.envPrefix === undefined ? { envPrefix: PUBLIC_PREFIX } : undefined),
     configResolved(config) {
       root = config.root
+      envPrefixes = [config.envPrefix ?? PUBLIC_PREFIX].flat()
+      // Server code reads its settings from `process.env` (Effect's `Config`): fill it from the `.env` files of this mode,
+      // never over a variable the environment already sets.
+      if (config.envDir !== false)
+        for (const [name, value] of Object.entries(loadEnv(config.mode, config.envDir, ''))) process.env[name] ??= value
       project = path.join(root, 'tsconfig.json')
       serverDir = normalizePath(path.resolve(root, options.serverDir ?? 'server'))
-      controllersDir = options.controllersDir
-        ? normalizePath(path.resolve(root, options.controllersDir))
-        : `${serverDir}/routes`
-      routesDir = normalizePath(path.resolve(root, options.routesDir ?? 'src/routes'))
-      declarationFile = path.resolve(root, options.serverDeclaration ?? 'src/server.gen.d.ts')
+      appDir = normalizePath(path.resolve(root, options.appDir ?? 'app'))
+      modulesDir = normalizePath(path.resolve(root, options.modulesDir ?? 'modules'))
+      declarationFile = path.resolve(root, options.serverDeclaration ?? 'server.gen.d.ts')
       routed = config.plugins.some((p) => p.name === 'sleekstack:routes')
       generated = discovered = rpcs = undefined
     },
@@ -676,7 +725,7 @@ ${g.declaration}${controllersDeclaration(d.controllers, d.classes, dir)}`
         if (SOURCE.test(id)) {
           if (this.environment.config.consumer !== 'client') return null
           const { isServerOnly, TEST_FILE } = await analyzer()
-          if (!isServerOnly(id, serverDir)) return null
+          if (!isServerOnly(id, { appDir, modulesDir })) return null
           const chain = chainOf(this.environment, id).map(rel)
           if (!TEST_FILE.test(chain[0]!))
             this.error(
@@ -689,7 +738,31 @@ ${g.declaration}${controllersDeclaration(d.controllers, d.classes, dir)}`
         return id === `\0${CLIENT}` ? g.client : id === `\0${RPC}` ? g.rpc : g.registry
       },
     },
+    transform: {
+      // Before the TypeScript transform and the env replacement, so the source's own reads are what it sees.
+      order: 'pre',
+      filter: { id: SOURCE },
+      async handler(code, id) {
+        if (this.environment.config.consumer !== 'client' || id.includes('/node_modules/')) return null
+        if (!normalizePath(id).startsWith(`${normalizePath(root)}/`)) return null
+        const { TEST_FILE } = await analyzer()
+        if (TEST_FILE.test(rel(id))) return null
+        const read = serverEnvRead(code, envPrefixes)
+        if (read)
+          this.error(
+            `sleekstack: ${rel(id)}:${read.line} reads ${read.name} in the browser build; only ${envPrefixes.join(', ')} variables reach the browser. Read it on the server with \`Config\`, or rename it ${envPrefixes[0]}${read.name.split('.').pop()} if it is public.`,
+          )
+        return null
+      },
+    },
+    // In dev, an error the page reports opens Vite's overlay.
+    transformIndexHtml: (_html, ctx) =>
+      ctx.server
+        ? [{ tag: 'script', attrs: { type: 'module' }, children: BROWSER_ERRORS, injectTo: 'head' }]
+        : undefined,
     configureServer(server) {
+      const stopOverlay = devOverlay(server, root)
+      server.httpServer?.once('close', stopOverlay)
       /** A Layer File may sit anywhere in the TypeScript program, outside the Vite root too. */
       const watchLayerFiles = (d: Discovered) => {
         if (!('error' in d)) server.watcher.add(d.layerFiles.map((f) => path.dirname(f)))
@@ -709,8 +782,8 @@ ${g.declaration}${controllersDeclaration(d.controllers, d.classes, dir)}`
         // or Layer File (anywhere but a test, as the analyzer reads them).
         const { TEST_FILE } = await analyzer()
         const discoveryFile =
-          ([serverDir, controllersDir].some((dir) => file.startsWith(`${dir}/`)) &&
-            (CONTROLLER.test(file) || RPC_FILE.test(file) || RESERVED.has(path.posix.basename(file)))) ||
+          (file.startsWith(`${serverDir}/`) && RPC_FILE.test(file)) ||
+          (file.startsWith(`${appDir}/`) && (CONTROLLER.test(file) || RESERVED.has(path.posix.basename(file)))) ||
           (LAYER_FILE.test(file) && !TEST_FILE.test(path.relative(root, file)))
         const ids = [...(same(0) ? [] : MODULES), ...(same(1) && !discoveryFile ? [] : [SERVER_APP])]
         if (ids.length === 0) return
@@ -722,8 +795,8 @@ ${g.declaration}${controllersDeclaration(d.controllers, d.classes, dir)}`
         server.ws.send({ type: 'full-reload' })
       }
       const on = (file: string) => void changed(normalizePath(file))
-      // A server or Controllers directory outside the Vite root is not watched by default.
-      server.watcher.add([serverDir, controllersDir])
+      // A server or app directory outside the Vite root is not watched by default.
+      server.watcher.add([serverDir, appDir])
       void discovery().then(watchLayerFiles)
       server.watcher.on('add', on).on('change', on).on('unlink', on)
     },

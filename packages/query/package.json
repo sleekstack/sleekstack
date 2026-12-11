@@ -25,16 +25,16 @@
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
-    "effect": "^3.15.0",
+    "effect": "^3.22.6",
     "@tanstack/query-core": "^5.104.1",
     "@sleekstack/ui": "workspace:*",
     "@sleekstack/core": "workspace:*"
   },
   "devDependencies": {
-    "effect": "^3.15.0",
+    "effect": "^3.22.6",
     "@tanstack/query-core": "^5.104.1",
     "@types/node": "^22.20.1",
-    "vitest": "^4.1.9",
+    "vitest": "^4.1.12",
     "@sleekstack/ui": "workspace:*",
     "@sleekstack/core": "workspace:*",
     "jsdom": "^29.1.1"

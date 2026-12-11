@@ -48,9 +48,7 @@ describe('sleekstack check', () => {
   it('a server-only app: its Controllers are roots, a service nobody provides is MissingDependency, one a Layer File provides is not', () => {
     const text = run(fixture('controllers'))
     expect(text.code).toBe(1)
-    expect(text.err).toMatch(
-      /server\/routes\/index\.controller\.ts:7 MissingDependency: Controller "index" GET requires "Db", [^\n]*\n {4}fix: /,
-    )
+    expect(text.err).toMatch(/app\/route\.ts:7 MissingDependency: Controller "\/" GET requires "Db", [^\n]*\n {4}fix: /)
     const json = JSON.parse(run(fixture('controllers'), '--json').out)
     expect(json.controllerErrors.map((e: { code: string; line: number }) => [e.code, e.line])).toEqual([
       ['MissingDependency', 7],
@@ -65,7 +63,7 @@ describe('sleekstack check', () => {
     const text = run(fixture('layer-files/bad'))
     expect(text.code).toBe(1)
     expect(text.err).toMatch(
-      /server\/db\.layer\.ts:4 MissingDependency: Layer File "server\/db\.layer\.ts" requires "Config", [^\n]*\n {4}fix: /,
+      /modules\/app\/services\/db\.layer\.ts:4 MissingDependency: Layer File "modules\/app\/services\/db\.layer\.ts" requires "Config", [^\n]*\n {4}fix: /,
     )
     const json = JSON.parse(run(fixture('layer-files/bad'), '--json').out)
     expect(json.layerFileErrors.map((e: { code: string; line: number }) => [e.code, e.line])).toEqual([

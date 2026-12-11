@@ -1,0 +1,26 @@
+---
+title: Security
+description: Security headers, a Content Security Policy, CORS, cross-site write protection and body size limits in start.
+---
+
+`start` answers every request with the browser protections on. The app tunes them in its `start` options:
+
+<include>../../../realworld/server.ts</include>
+
+## Security headers
+
+Every answer carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY` and `Cross-Origin-Opener-Policy: same-origin`, and `Strict-Transport-Security` over https. A header the answer sets itself is kept.
+
+In production it also sends a `Content-Security-Policy`: `contentSecurityPolicy`, or by default `defaultContentSecurityPolicy`, which lets a page load only from its own origin, plus the one inline script a streamed page runs (allowed by its hash, `streamScriptHash`, which a custom policy adds to its `script-src`). `false` sends none. The app lists the stylesheets, fonts and images it loads from elsewhere. None is sent in dev, where Vite injects inline styles and an HMR socket.
+
+## Cross-site writes
+
+A browser can be made to send a `POST` to another site with that site's cookies (CSRF). `start` refuses, with 403 before anything runs, any write (`POST`, `PUT`, `PATCH`, `DELETE`) whose `Sec-Fetch-Site` is not `same-origin`, or, from a browser without it, whose `Origin` is another origin. A client that sends neither, such as `curl` or another server, is not a browser and passes. RPC calls are stricter: they must come from the page's own origin.
+
+## CORS
+
+`cors` opens the paths under a prefix to other origins: `start` answers their preflight and adds `Access-Control-Allow-Origin` to the answers. `origin` is `'*'` or a list of exact origins; `credentials` lets an allowed origin send cookies. On a CORS path, a cross-site write from an origin the options allow skips the cross-site write check; one from any other origin is refused as elsewhere. With `origin: '*'` every origin is allowed, so such a path must authenticate by token, never by cookie. The app opens its REST API at `/api/` to RealWorld clients on any origin.
+
+## Body size
+
+An RPC call or a Controller reads at most `bodyLimit` bytes of body (1 MiB by default). A longer one answers 413, or reaches a Controller's `wrap` as `BodyTooLarge`.

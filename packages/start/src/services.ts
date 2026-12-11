@@ -1,4 +1,4 @@
-import { Context, Data, Effect, Layer } from 'effect'
+import { Cause, Context, Data, Effect, Layer, Option, Runtime } from 'effect'
 
 /** The incoming request, read-only: method, url and headers. Its body belongs to the stage that answers it. */
 export class Request extends Context.Tag('@sleekstack/start/Request')<Request, globalThis.Request>() {}
@@ -48,8 +48,40 @@ export class ResponseStatus extends Effect.Tag('@sleekstack/start/ResponseStatus
   { readonly set: (status: number) => Effect.Effect<void> }
 >() {}
 
+/**
+ * The client's address: the last `X-Forwarded-For` entry, the one the server or the closest proxy adds (an earlier one
+ * is whatever the client sent). Undefined outside a request or without the header.
+ */
+export const clientAddress: Effect.Effect<string | undefined> = Effect.map(Effect.serviceOption(Request), (request) =>
+  Option.isSome(request)
+    ? request.value.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim() || undefined
+    : undefined,
+)
+
+/** The request's queue of work for after its response: what `after` adds to. */
+export class After extends Context.Tag('@sleekstack/start/After')<
+  After,
+  { readonly add: (run: () => void) => void }
+>() {}
+
+/**
+ * Runs `work` once the request's response is ready: the answer never waits for it, and a failure is logged, never the
+ * answer's. It keeps the services and log context it was called with. Outside a request it starts at once. Work that
+ * must survive a restart is a job (`@sleekstack/jobs`), which `work` may queue.
+ */
+export const after = <E, R>(work: Effect.Effect<void, E, R>): Effect.Effect<void, never, R> =>
+  Effect.flatMap(Effect.runtime<R>(), (runtime) => {
+    const run = () =>
+      void Runtime.runFork(runtime)(
+        Effect.catchAllCause(work, (cause) =>
+          Cause.isInterruptedOnly(cause) ? Effect.void : Effect.logError('after() failed', cause),
+        ),
+      )
+    return Effect.map(Effect.serviceOption(After), (queue) => (Option.isSome(queue) ? queue.value.add(run) : run()))
+  })
+
 /** The services `start` provides to every stage of a request. */
-export type RequestServices = Request | Cookies | ResponseStatus
+export type RequestServices = Request | Cookies | ResponseStatus | After
 
 const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
 const VALUE = /^(?:[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*|"[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*")$/
@@ -112,14 +144,21 @@ export const requestServices = (request: globalThis.Request) => {
     delete: (name, options = {}) => write(name, undefined, { ...options, maxAge: 0 }),
   }
   let status: number | undefined
+  const later: Array<() => void> = []
   const setStatus = (n: number) =>
     Number.isInteger(n) && n >= 200 && n <= 599
       ? Effect.sync(() => void (status = n))
       : Effect.die(new InvalidStatus({ status: n }))
   return {
     layer: Layer.succeedContext(
-      Context.make(Request, request).pipe(Context.add(Cookies, jar), Context.add(ResponseStatus, { set: setStatus })),
+      Context.make(Request, request).pipe(
+        Context.add(Cookies, jar),
+        Context.add(ResponseStatus, { set: setStatus }),
+        Context.add(After, { add: (run) => void later.push(run) }),
+      ),
     ),
+    /** Starts the `after` work, on a later turn than the one the response is returned on. */
+    runAfter: (): void => void (later.length && setTimeout(() => later.splice(0).forEach((run) => run()))),
     /** The status set through `ResponseStatus`, if any. */
     status: (): number | undefined => status,
     /** `response` with the `Set-Cookie` lines added. */

@@ -15,10 +15,10 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "effect": "^3.15.0"
+    "effect": "^3.22.6"
   },
   "devDependencies": {
     "@types/node": "^22.20.1",
-    "vitest": "^4.1.9"
+    "vitest": "^4.1.12"
   }
 }

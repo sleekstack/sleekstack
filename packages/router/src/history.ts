@@ -1,14 +1,30 @@
 import { hydrateMount, type Mounted, mount, type Node, type Store } from '@sleekstack/ui'
 import { Cause, Effect, Exit, Fiber, Layer, Option } from 'effect'
-import { match, routeLayer, type RouteTable } from './index'
+import { type Match, match, routeLayer, type RouteTable } from './index'
 import { type Held, isFor, Loaders, Navigating, withLoaders } from './loader'
-import { type AppLayer, controlOf, loadPage, NotFound, Redirect, resolve, type Router, view } from './resolve'
+import { Retry } from './boundary'
+import {
+  type AppLayer,
+  controlOf,
+  loadPage,
+  NotFound,
+  type PageCode,
+  Redirect,
+  resolve,
+  type Router,
+  view,
+} from './resolve'
+import { Base, stripBase, withBase } from './base'
+import { Slots } from './slots'
 
 /** `layer` is the app services for loaders and pages: required when the router's pages need any (`AppLayer`). */
 export type StartOptions<R = never> = AppLayer<R> & {
   /** The element the pages render into. Server-rendered content in it is hydrated. */
   readonly container: Element
-  /** Gets failures the router does not handle itself (a `RedirectLoop`, a page's unhandled error). */
+  /**
+   * Gets failures the router does not handle itself (a `RedirectLoop`, a page's unhandled error). Default: the
+   * browser's `reportError`, which logs it and fires the window's `error` event (the dev server's overlay shows it).
+   */
   readonly onError?: (cause: Cause.Cause<unknown>) => void
   /**
    * The Store every page mounts into, so records and kept-alive atoms outlive a navigation; hydration seeds it
@@ -16,6 +32,11 @@ export type StartOptions<R = never> = AppLayer<R> & {
    * gets a new Store, disposed when the page goes.
    */
   readonly store?: Store['Type']
+  /**
+   * The path the app's pages sit under (`/de`), `''` for none: routes match without it, the address bar shows it, and
+   * the pages read it as `Base`. A link outside it, or with `hreflang`, loads its document.
+   */
+  readonly base?: string
 }
 
 /** A started router: `navigate` pushes `href` once its loaders settle; the latest navigation wins. */
@@ -40,27 +61,52 @@ export const startRouter = async <T extends RouteTable, R>(
   // The layer check is the signature's; inside, pages run under the merged layers.
   const r: Router = router
   const { container, store } = opts
-  const base = opts.layer ?? Layer.empty
+  const prefix = opts.base ?? ''
+  const base = Layer.merge(opts.layer ?? Layer.empty, Layer.succeed(Base, prefix))
   const all = new Map<string, Held>()
-  const loaders = withLoaders(all).pipe(Layer.provideMerge(base))
+  // An error file's retry shows the current page again, its loaders run fresh.
+  const retry = Layer.succeed(
+    Retry,
+    Effect.promise(() => go(shown, 'replace')),
+  )
+  const loaders = Layer.merge(withLoaders(all).pipe(Layer.provideMerge(base)), retry)
   const scrolls = new Map<string, number>()
   const newKey = () => Math.random().toString(36).slice(2)
   let key: string = history.state?.key ?? newKey()
   history.replaceState({ ...history.state, key }, '')
   history.scrollRestoration = 'manual'
-  const here = (u: URL | Location) => u.pathname + u.search
+  // The app path of a URL on this origin (without the base), or `undefined` for one outside the base.
+  const local = (pathname: string) => stripBase(prefix, pathname)
+  const here = (u: URL | Location) => (local(u.pathname) ?? u.pathname) + u.search
   // The pathname and search of the page shown; a history step within it (a fragment) is not a navigation.
   let shown = here(location)
   let nav: Fiber.RuntimeFiber<void, unknown> | undefined
   // The latest navigation's record, which its loaders and the page it shows read through `Navigating`.
   let current: Navigating['Type'] | undefined
   let mounted: Mounted | undefined
+  // The routed page shown (not an intercepted one in a slot): what an intercepting route keeps on screen.
+  let page: { readonly code: PageCode; readonly match: Match } | undefined
+  // The intercepting route `href` takes from the page shown: a one-route router of its own, and the slot it fills.
+  const interceptOf = (href: string): { readonly router: Router; readonly slot: string } | undefined => {
+    if (!page) return undefined
+    const { pathname } = new URL(href, location.href)
+    const name = page.match.name
+    const i = (r.intercepts ?? []).find(
+      (x) =>
+        (x.under === '/' || name === x.under || name.startsWith(`${x.under}/`)) &&
+        Option.isSome(match({ [x.path]: x.path }, pathname)),
+    )
+    return (
+      i && { router: { table: { [i.path]: i.path }, pages: { [i.path]: i.page }, notFound: r.notFound }, slot: i.slot }
+    )
+  }
 
+  const report = opts.onError ?? ((cause: Cause.Cause<unknown>) => globalThis.reportError?.(Cause.squash(cause)))
   const onError = (cause: Cause.Cause<unknown>) => {
     const c = controlOf(cause)
     if (c instanceof Redirect) void go(c.to, 'push')
     else if (c instanceof NotFound) void show(r.notFound())
-    else opts.onError?.(cause)
+    else report(cause)
   }
   const show = async (app: Effect.Effect<Node, any, any>, route?: Layer.Layer<any>, navigating = {}) => {
     const layer = Layer.merge(loaders, Layer.succeed(Navigating, navigating))
@@ -77,21 +123,37 @@ export const startRouter = async <T extends RouteTable, R>(
     const stale = new Set([...all.values()].filter(settled))
     if (current) delete current.stale
     const rec: Navigating['Type'] = (current = { stale })
+    const intercept = interceptOf(href)
+    const under = page
     const run = Effect.gen(function* () {
       const exit = yield* Effect.exit(
         Effect.provide(
-          resolve(r, href, location.origin),
+          resolve(intercept?.router ?? r, href, location.origin),
           Layer.mergeAll(Layer.succeed(Loaders, all), Layer.succeed(Navigating, rec), base),
         ),
       )
       // A `RedirectLoop` or defect; a loader's error fails the page render.
-      if (Exit.isFailure(exit)) return opts.onError?.(exit.cause)
+      if (Exit.isFailure(exit)) return report(exit.cause)
       const res = exit.value
       if (res._tag === 'External') return location.assign(res.href)
-      if (mode === 'push') history.pushState({ key: (key = newKey()) }, '', res.href)
-      else if (mode === 'replace' || res.href !== href) history.replaceState({ key }, '', res.href)
+      const shownHref = withBase(prefix, res.href)
+      if (mode === 'push') history.pushState({ key: (key = newKey()) }, '', shownHref)
+      else if (mode === 'replace' || res.href !== href) history.replaceState({ key }, '', shownHref)
       const { pathname } = new URL(res.href, location.href)
-      const [app, route] = res._tag === 'NotFound' ? [r.notFound(), undefined] : [view(res.code), routeLayer(res.match)]
+      // Intercepted: the page shown stays, with the intercepting page (under its own route) in the slot.
+      const slotted =
+        intercept && under && res._tag === 'Page'
+          ? Effect.provideService(view(under.code), Slots, {
+              [intercept.slot]: Effect.provide(view(res.code), routeLayer(res.match)),
+            })
+          : undefined
+      const [app, route] = slotted
+        ? [slotted, routeLayer(under!.match)]
+        : res._tag === 'NotFound'
+          ? [r.notFound(), undefined]
+          : [view(res.code), routeLayer(res.match)]
+      if (!slotted) page = res._tag === 'Page' ? { code: res.code, match: res.match } : undefined
+      const kept = slotted ? under!.match.pathname : pathname
       shown = here(new URL(res.href, location.href))
       yield* Effect.promise(() => show(app, route, rec))
       // Shown, unless a newer navigation has started and owns the map: drop the stale results nothing replaced and those
@@ -99,7 +161,7 @@ export const startRouter = async <T extends RouteTable, R>(
       if (current === rec) {
         delete rec.stale
         for (const [k, h] of all)
-          if (stale.has(h) || (settled(h) && !isFor(k, pathname))) all.delete(k)
+          if (stale.has(h) || (settled(h) && !isFor(k, pathname) && !isFor(k, kept))) all.delete(k)
           else delete h.prior
       }
       scrollTo(0, mode === 'pop' ? (scrolls.get(key) ?? 0) : 0)
@@ -115,20 +177,22 @@ export const startRouter = async <T extends RouteTable, R>(
     if (!a || (a.target && a.target !== '_self') || a.hasAttribute('download')) return
     const url = new URL(a.href, location.href)
     // A fragment of the page shown is the browser's to scroll to.
-    if (url.origin !== location.origin || (url.hash && here(url) === shown)) return
+    // Outside the base, or another language's version of the page (`hreflang`), the browser loads the document.
+    const path = local(url.pathname)
+    if (url.origin !== location.origin || path === undefined || a.hasAttribute('hreflang')) return
+    if (url.hash && here(url) === shown) return
     ev.preventDefault()
-    void go(url.pathname + url.search + url.hash, 'push')
+    void go(path + url.search + url.hash, 'push')
   }
-  const onPop = () => here(location) !== shown && void go(location.pathname + location.search + location.hash, 'pop')
+  const onPop = () => here(location) !== shown && void go(here(location) + location.hash, 'pop')
   // Server markup is hydrated once its page's code is loaded, so the first render matches it. The router listens only
   // after that load: until then a link click is the browser's to follow, as before any script ran.
   const hydrate = container.hasChildNodes()
-  const first = match(r.table, location.pathname)
-  const app = !hydrate
-    ? undefined
-    : Option.isSome(first)
-      ? view(await Effect.runPromise(loadPage(r.pages[first.value.name]!)))
-      : r.notFound()
+  const first = match(r.table, local(location.pathname) ?? location.pathname, location.search)
+  const firstCode =
+    hydrate && Option.isSome(first) ? await Effect.runPromise(loadPage(r.pages[first.value.name]!)) : undefined
+  if (firstCode && Option.isSome(first)) page = { code: firstCode, match: first.value }
+  const app = !hydrate ? undefined : firstCode ? view(firstCode) : r.notFound()
   container.addEventListener('click', onClick)
   addEventListener('popstate', onPop)
 
@@ -136,7 +200,7 @@ export const startRouter = async <T extends RouteTable, R>(
     // The server already settled the loaders and sent their results: adopt its DOM without running them again.
     const layer = Option.isSome(first) ? Layer.merge(loaders, routeLayer(first.value)) : loaders
     mounted = await hydrateMount(app, { container, layer, onError, store })
-  } else await go(location.pathname + location.search + location.hash, 'replace')
+  } else await go(here(location) + location.hash, 'replace')
 
   return {
     navigate: (href) => go(href, 'push'),

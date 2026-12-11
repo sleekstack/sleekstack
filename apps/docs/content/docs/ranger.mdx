@@ -1,0 +1,34 @@
+---
+title: Ranger
+description: Range sliders in components, with TanStack Ranger bound to @sleekstack/ui by @sleekstack/ranger.
+---
+
+`@sleekstack/ranger` binds [TanStack Ranger](https://tanstack.com/ranger) to `@sleekstack/ui` components, the way `@sleekstack/virtual` binds Virtual. Ranger computes a slider's handles, steps and ticks; the markup and its accessibility are the component's.
+
+| Export               | What it does                                                                                                   |
+| -------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `useRanger(options)` | One `Ranger` per component instance, given each run's options; a drag re-runs the component as a handle moves |
+
+`options.getRangerElement` returns the track, usually a `useRef` passed as its `ref`. `onChange` gets the instance once a handle is released or moved by an arrow key, its values in `sortedValues`; keep them in state and pass them back as `values`.
+
+## A published range
+
+The Global Feed has a two-handle slider over the last year. Moving a handle narrows the feed to the days published between; a handle at an end leaves that end open. Each handle is a `role="slider"` button with its value as text, moved with the arrow keys:
+
+<include>../../../realworld/app/_published.tsx</include>
+
+The home page keeps the range and passes it to the Infinite feed. A narrower range starts the list again from its first page; opened again, it shows the server-rendered first page:
+
+<include>../../../realworld/app/_home.tsx</include>
+
+<include>../../../realworld/app/_feed.tsx</include>
+
+The list call takes the range as `since` and `until`, both `YYYY-MM-DD` days, checked where the call arrives:
+
+<include>../../../realworld/modules/articles/domain/model.ts</include>
+
+## Testing
+
+The feed test presses the arrow keys on a handle and reads the list and the label:
+
+<include>../../../realworld/test/feed.test.ts</include>

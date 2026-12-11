@@ -1,16 +1,16 @@
+import { authSecret } from '@sleekstack/auth'
 import { UnsupportedMediaType } from '@sleekstack/start'
 import { Effect, Layer, type ParseResult, Schema } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
-import { DbLive } from '../server/db'
-import { TokenSecretLive } from '../server/identity'
-import { wrap } from '../server/routes/api/_defaults'
+import { DbLive } from '../modules/shared/services/db'
+import { wrap } from '../app/api/_defaults'
 
-// One in-memory database for this file, set before `server/app` reads it.
+// One in-memory database for this file, set before `server.ts` reads it.
 vi.hoisted(() => {
   process.env.CONDUIT_DB = ':memory:'
 })
 
-const { app } = await import('../server/app')
+const { app } = await import('../server')
 
 /** `method path` on the REST facade, with a JSON (or raw string) body and `token` when given. */
 const api = async (method: string, path: string, options: { body?: unknown; token?: string; auth?: string } = {}) => {
@@ -194,6 +194,16 @@ describe('articles, favorites, comments and tags', () => {
       body: { errors: { limit: ['must be a number'] } },
     })
   })
+
+  it('since and until filter by published day; a day that does not exist is 422', async () => {
+    const all = (await api('GET', 'articles?limit=1')).body.articlesCount
+    expect((await api('GET', 'articles?until=1999-12-31')).body.articlesCount).toBe(0)
+    expect((await api('GET', 'articles?since=1999-12-31&limit=1')).body.articlesCount).toBe(all)
+    expect(await api('GET', 'articles?since=2026-02-30')).toEqual({
+      status: 422,
+      body: { errors: { since: ['must be a day, YYYY-MM-DD'] } },
+    })
+  })
 })
 
 describe('auth and request errors', () => {
@@ -318,7 +328,7 @@ describe('auth and request errors', () => {
     const answer = async (error: UnsupportedMediaType | ParseResult.ParseError) => {
       const request = new Request('http://conduit.test/api/x', { method: 'POST' })
       const response = await Effect.runPromise(
-        wrap(Effect.fail(error), request).pipe(Effect.provide(Layer.merge(DbLive(':memory:'), TokenSecretLive))),
+        wrap(Effect.fail(error), request).pipe(Effect.provide(Layer.merge(DbLive(':memory:'), authSecret()))),
       )
       return { status: response.status, body: await response.json() }
     }
@@ -339,5 +349,34 @@ describe('auth and request errors', () => {
       status: 422,
       body: { errors: { 'user.email': ['is missing'] } },
     })
+  })
+})
+
+describe('rate limits', () => {
+  const login = (email: string, address?: string) =>
+    app.fetch(
+      new Request('http://conduit.test/api/users/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(address && { 'x-forwarded-for': address }) },
+        body: JSON.stringify({ user: { email, password: 'wrong' } }),
+      }),
+    )
+
+  it('a sixth login for one email in a minute is 429 with Retry-After', async () => {
+    const statuses = []
+    for (let i = 0; i < 6; i++) statuses.push((await login('limited@x.io')).status)
+    const blocked = await login('limited@x.io')
+    expect(statuses).toEqual([403, 403, 403, 403, 403, 429])
+    expect([blocked.headers.get('retry-after'), await blocked.json()]).toEqual([
+      expect.stringMatching(/^\d+$/),
+      { errors: { body: ['too many attempts: try again later'] } },
+    ])
+  })
+
+  it('one address gets 20 logins a minute across emails; another address is not affected', async () => {
+    const statuses = []
+    for (let i = 0; i < 21; i++) statuses.push((await login(`spray${i}@x.io`, '6.6.6.6, 10.0.0.9')).status)
+    expect(statuses.slice(19)).toEqual([403, 429])
+    expect((await login('spray0@x.io', '10.0.0.10')).status).toBe(403)
   })
 })

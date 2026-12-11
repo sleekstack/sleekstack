@@ -1,4 +1,4 @@
-import { Cause, Context, Effect, Exit, Fiber, Scope } from 'effect'
+import { Cause, Context, Effect, Exit, Fiber, Option, Scope } from 'effect'
 import { type Child, Fragment } from './jsx-runtime'
 import type { Node } from './node'
 import {
@@ -15,6 +15,7 @@ import {
   useLocal,
   counted,
 } from './reactive'
+import { Streaming, streamedOf } from './streaming'
 
 /**
  * Resolved content: moved into the slot by the content fiber, emitted as is by later runs; its node owns the content scope.
@@ -66,9 +67,14 @@ const closeScope = (scope: Scope.CloseableScope) => Effect.runFork(Scope.close(s
 /**
  * `<Pending fallback={…}>…</Pending>`: renders `fallback` until `children` resolve, then the content in the same place.
  * Content runs in a fiber of its own, in a scope and frame the Pending owns; a re-run keeps resolved content on screen
- * until the replacement resolves.
+ * until the replacement resolves. With `stream`, a streaming server render (`renderToStream`) sends the fallback with
+ * the page and the content once it resolves; any other server render waits for the content.
  */
-export const Pending = (props: { fallback: Child; children?: Child }): Effect.Effect<Node, never, never> =>
+export const Pending = (props: {
+  fallback: Child
+  children?: Child
+  stream?: boolean
+}): Effect.Effect<Node, never, never> =>
   Effect.flatMap(RenderScope, (rs) =>
     // No `RenderScope` (renderToString): content runs inline and is awaited; the fallback is never emitted.
     // Hydrating: the server emitted no instance host for a Pending, so its reads are kept off the instance (a scratch
@@ -77,11 +83,25 @@ export const Pending = (props: { fallback: Child; children?: Child }): Effect.Ef
       ? Effect.flatMap(Hydrating, (h) =>
           h.on ? Effect.provideService(live(props), Collector, new Reads(props)) : live(props),
         )
-      : Effect.map(
-          Fragment({ children: props.children }),
-          (n) => (pendingOf.set(n, { fallback: props.fallback, content: props.children }), n),
+      : Effect.flatMap(Effect.serviceOption(Streaming), (s) =>
+          props.stream && Option.isSome(s)
+            ? streamed(props, s.value)
+            : Effect.map(
+                Fragment({ children: props.children }),
+                (n) => (pendingOf.set(n, { fallback: props.fallback, content: props.children }), n),
+              ),
         ),
   ) as Effect.Effect<Node, never, never>
+
+// The content runs in a fiber of its own, sent after the shell; the shell gets the fallback, marked with its id.
+const streamed = (props: { fallback: Child; children?: Child }, registry: Streaming['Type']) =>
+  Effect.suspend(() => {
+    const id = registry.reserve()
+    const content = Effect.provideService(Fragment({ children: props.children }), Streaming, registry.under(id))
+    return Effect.flatMap(Effect.forkDaemon(content), (fiber) =>
+      Effect.map(Fragment({ children: props.fallback }), (n) => (registry.set(id, fiber), streamedOf.set(n, id), n)),
+    )
+  })
 
 const live = (props: { fallback: Child; children?: Child }) =>
   Effect.flatMap(useLocal<Content | undefined>(undefined), ([content, set]) =>

@@ -17,6 +17,16 @@ These docs follow one app: `apps/realworld`, an implementation of the [RealWorld
 | `@sleekstack/model`    | Records in an Identity Map, and Drafts for forms                                                   |
 | `@sleekstack/query`    | TanStack Query with Effect query functions                                                         |
 | `@sleekstack/start`    | The server entry: RPC Files, Layer Files and Controllers                                           |
+| `@sleekstack/auth`     | Password hashes, signed tokens, the session cookie, policies, one-time links                                           |
+| `@sleekstack/db`       | The SQL database on `@effect/sql`: `Db`, SQLite over `node:sqlite` or Postgres, migrations, factories, seeders |
+| `@sleekstack/observability` | Health checks and OpenTelemetry tracing; request logs are in `start` |
+| `@sleekstack/cache` | `Cache` in memory or the database, TTL and tags; rate limits |
+| `@sleekstack/events` | Events as Schema classes, an in-process bus, listeners as Layer Files |
+| `@sleekstack/jobs` | A durable job queue in the database, a worker, retries, delays, unique jobs |
+| `@sleekstack/mail` | `Mailer` with JSX bodies; SMTP, log (with previews) and memory transports |
+| `@sleekstack/notifications` | Notifications to an inbox in the database and by mail, read and unread |
+| `@sleekstack/storage` | Files on disk, multipart uploads with size and type checks, signed URLs and served files |
+| `@sleekstack/realtime` | Channels, Server-Sent Events streams that follow them, and atoms that follow a stream in the browser |
 | `@sleekstack/runtime`  | The Effect runtime `start` runs every request on                                                   |
 | `@sleekstack/ui-vite`  | The Vite plugin: file routes and the server modules                                                |
 | `@sleekstack/testing`  | `flush`, to wait for rendering to settle in tests                                                  |
@@ -24,12 +34,13 @@ These docs follow one app: `apps/realworld`, an implementation of the [RealWorld
 
 ## How the app is laid out
 
-- `src/routes`: one file per page, plus layouts ([Routing](/docs/routing)).
-- `src/modules`: the domain, split into `domain`, `application` and `infrastructure` per module ([Models](/docs/models)).
-- `server/*.rpc.ts`: functions the browser calls ([Server](/docs/server#rpc-files)).
-- `server/*.layer.ts`: the server's services ([Server](/docs/server#layer-files)).
-- `server/routes`: the REST API as Controllers ([Controllers](/docs/controllers)).
-- `server/app.ts` and `src/main.tsx`: the two entries ([Getting started](/docs/getting-started)).
+- `app`: the app directory, as in Next.js: a `page.tsx` per route, `layout.tsx` files, and the REST API as `route.ts` Controllers under `app/api` ([Routing](/docs/routing), [Controllers](/docs/controllers)).
+- `modules`: the domain, split into `domain`, `application`, `infrastructure`, `presentation` and server-side `services` per module, with `modules/shared` for what they share ([Models](/docs/models)).
+- `server/*.rpc.ts`: functions the browser calls, and nothing else ([Server](/docs/server#rpc-files)).
+- `modules/*/services/*.layer.ts`: the server's services ([Server](/docs/server#layer-files)).
+- `server.ts` and `main.tsx`: the two entries ([Getting started](/docs/getting-started)).
+
+[Folder structure](/docs/folder-structure) has the whole layout and its import rules.
 
 ## Where to go next
 

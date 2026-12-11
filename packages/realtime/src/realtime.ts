@@ -1,0 +1,104 @@
+import { Context, type Duration, Effect, Layer, PubSub, type Scope, Schema, Stream } from 'effect'
+
+/** The app's live channels: what is published on a channel reaches every open stream that follows it. */
+export interface RealtimeService {
+  /** Sends `data`, as JSON, to every follower of `channel`. */
+  readonly publish: (channel: string, data: unknown) => Effect.Effect<void>
+  /** The JSON messages published on `channel` from now on, until the Scope closes. */
+  readonly subscribe: (channel: string) => Effect.Effect<Stream.Stream<string>, never, Scope.Scope>
+}
+
+/** The app's live channels: provided by `memoryRealtime`. */
+export class Realtime extends Context.Tag('@sleekstack/realtime/Realtime')<Realtime, RealtimeService>() {}
+
+/**
+ * `Realtime` in this process's memory.
+ *
+ * shortcut: one process only; a publish on one server never reaches a stream open on another. Several processes need a
+ * shared broker (Postgres `LISTEN`/`NOTIFY`, Redis) behind the same service.
+ */
+export const memoryRealtime: Layer.Layer<Realtime> = Layer.effect(
+  Realtime,
+  Effect.map(PubSub.unbounded<{ readonly channel: string; readonly json: string }>(), (pubsub) => ({
+    publish: (channel, data) => Effect.asVoid(PubSub.publish(pubsub, { channel, json: JSON.stringify(data) })),
+    subscribe: (channel) =>
+      Effect.map(PubSub.subscribe(pubsub), (queue) =>
+        Stream.fromQueue(queue).pipe(
+          Stream.filter((m) => m.channel === channel),
+          Stream.map((m) => m.json),
+        ),
+      ),
+  })),
+)
+
+/** Publishes `data` on `channel` with the app's `Realtime`. */
+export const publish = (channel: string, data: unknown): Effect.Effect<void, never, Realtime> =>
+  Effect.flatMap(Realtime, (r) => r.publish(channel, data))
+
+/** The options of `sse`. */
+export interface SseOptions {
+  /** How often a comment line keeps an idle stream open through proxies. Default 15 seconds. */
+  readonly heartbeat?: Duration.DurationInput
+}
+
+const encoder = new TextEncoder()
+
+/**
+ * A Server-Sent Events answer that follows `channel`: each message published on it is one `data:` event, until the
+ * client goes away. It subscribes before it answers, so nothing published after this call is missed. A Controller
+ * returns it, after checking that the caller may follow `channel`.
+ */
+export const sse = (channel: string, options: SseOptions = {}): Effect.Effect<Response, never, Realtime> =>
+  Effect.gen(function* () {
+    const realtime = yield* Realtime
+    const runtime = yield* Effect.runtime<never>()
+    // The subscription outlives this Effect: the body's Stream owns it and closes it when the client goes away.
+    const events = Stream.unwrapScoped(
+      Effect.map(realtime.subscribe(channel), (messages) =>
+        Stream.merge(
+          Stream.concat(
+            Stream.make(': open\n\n'),
+            Stream.map(messages, (json) => `data: ${json}\n\n`),
+          ),
+          Stream.map(Stream.tick(options.heartbeat ?? '15 seconds'), () => ': ping\n\n').pipe(Stream.drop(1)),
+          { haltStrategy: 'left' },
+        ),
+      ),
+    )
+    const body = Stream.toReadableStreamRuntime(
+      Stream.map(events, (s) => encoder.encode(s)),
+      runtime,
+    )
+    return new Response(body, {
+      headers: {
+        'content-type': 'text/event-stream; charset=utf-8',
+        'cache-control': 'no-store',
+        // Tells nginx not to buffer the stream.
+        'x-accel-buffering': 'no',
+      },
+    })
+  })
+
+/**
+ * The messages of the Server-Sent Events stream at `url` (an `sse` answer), decoded with `schema`: a Stream for
+ * `Atom.make`, so a component reads the latest one. The browser reconnects when the connection drops. Empty where
+ * there is no `EventSource` (on the server), so a server render shows what the page loaded.
+ */
+export const follow = <A, I>(url: string, schema: Schema.Schema<A, I>): Stream.Stream<A> => {
+  if (typeof EventSource === 'undefined') return Stream.empty
+  const decode = Schema.decodeUnknownOption(Schema.parseJson(schema))
+  return Stream.asyncPush<A>((emit) =>
+    Effect.acquireRelease(
+      Effect.sync(() => {
+        const source = new EventSource(url)
+        source.onmessage = (event) => {
+          // A message that does not decode is dropped: an older server may still be sending the old shape.
+          const value = decode(event.data)
+          if (value._tag === 'Some') emit.single(value.value)
+        }
+        return source
+      }),
+      (source) => Effect.sync(() => source.close()),
+    ),
+  )
+}

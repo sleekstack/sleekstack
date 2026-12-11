@@ -1,31 +1,45 @@
 ---
 title: Controllers
-description: HTTP handlers from files under server/routes.
+description: HTTP handlers from route.ts files in the app directory.
 ---
 
-A file under `server/routes` named `*.controller.ts` answers HTTP requests at its path. The names follow [Routing](/docs/routing#file-names): `articles/[slug].controller.ts` is `/articles/:slug` and `[...rest].controller.ts` matches the rest. The app serves the RealWorld REST API this way, under `/api/`.
+A `route.ts` in the app directory answers HTTP requests at its folder's path, as a Next.js route handler does. The folders follow [Routing](/docs/routing#file-names): `app/api/articles/[slug]/route.ts` is `/api/articles/:slug` and `app/api/[...rest]/route.ts` matches the rest. The app serves the RealWorld REST API this way, under `app/api`. A Controller is server code: the browser never imports it (see [Errors](/docs/errors#server-file-errors)).
 
 ## Function Controllers
 
 Export a function per HTTP method. It takes one object, `{ params, query, body }`, and returns an Effect of the JSON body. The method's input type is the contract: params, query and body are decoded to it, and a request that fails to decode never reaches the method.
 
-<include>../../../realworld/server/routes/api/profiles/[username].controller.ts</include>
+<include>../../../realworld/app/api/profiles/[username]/route.ts</include>
 
-<include>../../../realworld/server/routes/api/[...rest].controller.ts</include>
+<include>../../../realworld/app/api/[...rest]/route.ts</include>
 
 ## Class Controllers
 
 A class Controller takes its services once, in `Controller({ ... })`, and reads them as `this.<name>`. Its methods are generators, each with a written `Gen<A, E, R>`. `ResponseStatus.set` sets a status other than 200.
 
-<include>../../../realworld/server/routes/api/tags.controller.ts</include>
+<include>../../../realworld/app/api/tags/route.ts</include>
 
-<include>../../../realworld/server/routes/api/articles.controller.ts</include>
+<include>../../../realworld/app/api/articles/route.ts</include>
 
 ## Defaults
 
-A `_defaults.ts` runs its `wrap(next, request)` around every Controller in its folder and below. The app's provides the viewer from the `Authorization` header and maps every failure to a RealWorld error response:
+A `_defaults.ts` in the app directory runs its `wrap(next, request)` around every Controller in its folder and below. The app's provides the viewer from the `Authorization` header and maps every failure to a RealWorld error response:
 
-<include>../../../realworld/server/routes/api/_defaults.ts</include>
+<include>../../../realworld/app/api/_defaults.ts</include>
+
+## OpenAPI
+
+The build already turns each Controller Method's types into Schemas, to decode its input and encode its answer. `openApi(options)` from `@sleekstack/start` turns the same Schemas into an OpenAPI 3.1 document. Each Method is one operation, with its path parameters, query, JSON body and 200 answer, and a Schema named with an `identifier` annotation becomes a shared component. `prefix` keeps the Controllers under one path. `openApiJson` answers the document as JSON, and `openApiViewer` as a page rendered on the server, with no script.
+
+The REST API serves both, beside the Controllers they describe:
+
+<include>../../../realworld/app/api/_openapi.ts</include>
+
+<include>../../../realworld/app/api/openapi.json/route.ts</include>
+
+<include>../../../realworld/app/api/docs/route.ts</include>
+
+Error answers are the Controllers' own mapping (here `_defaults.ts`), so the document lists them only as `default`.
 
 ## Mounting
 

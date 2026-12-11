@@ -1,0 +1,34 @@
+---
+title: Deploy
+description: sleekstack build makes a standalone Node server of the app, and the realworld app ships it as a Docker image.
+---
+
+`sleekstack build` makes two folders. `dist/client` is the browser build. `dist/server/index.js` is `server.ts` and everything it imports in one file: `node dist/server/index.js` serves the app on `PORT` (default 3000). The app's own `dependencies` stay imports, read from its `node_modules` when it runs; everything else, the workspace packages and their dependencies included, is bundled. A native package (`sharp`, `@resvg/resvg-js`) cannot be bundled, so the app lists it.
+
+The server is `serve` from `@sleekstack/start/node`. A GET for a file of `dist/client` answers with it, and the files under `/assets/`, whose names carry their hash, are cached for a year. Every other request goes to `app.fetch`, and each page goes out inside the built `index.html`: its head tags in the document head, its `Content-Language` on `<html lang>`, its body streamed into `<div id="app">`. The dev server wraps pages the same way:
+
+<include>../../../realworld/dev.ts</include>
+
+The app's scripts build it and start it:
+
+<include>../../../realworld/package.json</include>
+
+## Docker
+
+The realworld image builds the workspace and runs the server, which also runs the job worker: one process, one container. The database and uploads live in the `/data` volume. `PUBLIC_CONDUIT_URL` is a build argument, because [public variables](/docs/config#public-variables) are written into the browser build:
+
+<include>../../../realworld/Dockerfile</include>
+
+## Testing
+
+The test builds the app, starts the server with `node`, and asks it for pages, an asset, the REST API and an Open Graph card, whose fonts are inlined in the bundle:
+
+<include>../../../realworld/test/build.test.ts</include>
+
+The same file holds the client's size budget: the entry chunk every page loads, any one route's chunk, and all chunks together, each gzipped. CI runs it, so a change that grows the bundle past the budget fails until that change raises it.
+
+## Benchmarks
+
+`pnpm bench` runs two `vitest bench` suites. `@sleekstack/ui` times a 1000-row list rendered to a string, mounted, and one row changed through its atom. Realworld times requests through the real app: a cached page, an article page, a Server Service call and a REST call. CI runs them on every change and reports the timings without a threshold, since a shared runner's timings vary too much for one:
+
+<include>../../../realworld/test/requests.bench.ts</include>

@@ -1,0 +1,35 @@
+---
+title: Pacer
+description: Debounced and throttled calls in components, with TanStack Pacer bound to @sleekstack/ui by @sleekstack/pacer.
+---
+
+`@sleekstack/pacer` binds [TanStack Pacer](https://tanstack.com/pacer) to `@sleekstack/ui` components, the way `@sleekstack/query` binds Query. Each hook keeps one Pacer instance for the component instance: every run gives it the run's function and options, and a call still pending when the component is removed runs then, so the last edit is never lost.
+
+| Export                           | What it does                                                                          |
+| -------------------------------- | ------------------------------------------------------------------------------------- |
+| `useDebouncer(fn, { wait })`     | `maybeExecute(...args)` calls `fn` once calls stop for `wait` ms                       |
+| `useThrottler(fn, { wait })`     | `maybeExecute(...args)` calls `fn` at most once per `wait` ms, the last call of a burst on the trailing edge |
+
+## Debounced search
+
+The home page's tag search filters the sidebar once typing pauses for 250 ms, not on every key:
+
+<include>../../../realworld/app/_home.tsx</include>
+
+## Throttled saves
+
+The editor saves the author's draft at most once a second while they type, and always saves the last edit. Only **Publish Article** sends the article; autosave writes the draft and nothing else. A reload opens the editor on the draft, which the server renders:
+
+<include>../../../realworld/app/(guarded)/editor/_editor.tsx</include>
+
+The draft is the author's alone: every read and write is keyed by the signed-in viewer and the editor's target, the edited article's slug or `''` for a new one. Publishing drops it:
+
+<include>../../../realworld/modules/articles/services/drafts.ts</include>
+
+<include>../../../realworld/server/drafts-api.rpc.ts</include>
+
+## Testing
+
+The editor tests type, wait out the throttle, and read the draft as its author and as another viewer:
+
+<include>../../../realworld/test/article.test.ts</include>

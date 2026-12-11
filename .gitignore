@@ -21,3 +21,8 @@ apps/realworld/data/
 # Scratch roots of aborted ui-vite test runs
 packages/ui-vite/.tmp-*/
 packages/ui-vite/src/__tests__/.tmp-*/
+
+# Environment files hold secrets; .env.example documents them
+.env
+.env.*
+!.env.example

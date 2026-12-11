@@ -241,7 +241,7 @@ export const accessors = <Self>(service: Context.Tag<Self, Self>): Accessors<Sel
 const controllers = new WeakMap<object, Generators>()
 
 /**
- * A base class for the default export of a `*.controller.ts` file: its generator methods named after HTTP methods are
+ * A base class for the default export of a Controller file (`route.ts`): its generator methods named after HTTP methods are
  * the Controller Methods, and the record names the Tags it needs, each on `this` under its name. The instance is built
  * per request, inside the `wrap` chain, so a declared Tag may be a per-request service such as the viewer; a missing
  * one fails the request as any missing service does. Each generator method is wrapped once per class (spanned as

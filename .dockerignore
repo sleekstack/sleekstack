@@ -1,0 +1,7 @@
+# The Docker build context is the repository: the image builds the workspace from its sources.
+**/node_modules
+**/dist
+**/.turbo
+**/data
+.git
+apps/sleek-codes

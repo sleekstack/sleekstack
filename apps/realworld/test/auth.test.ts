@@ -10,18 +10,19 @@ import { Effect, Layer, Option } from 'effect'
 const act = async <T>(f: () => T | Promise<T>): Promise<T> => await f()
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { builtinEnvironments } from 'vitest/environments'
+import { layOutRows } from './layout'
 
-// One in-memory database for this file, set before `server/app` reads it.
+// One in-memory database for this file, set before `server.ts` reads it.
 vi.hoisted(() => {
   process.env.CONDUIT_DB = ':memory:'
 })
 
-const { app, SESSION } = await import('../server/app')
-const { pages } = await import('../src/app')
-const { QueriesLive } = await import('../src/layers')
-const { AccountRecord, ProfileRecord, pushAccount } = await import('../src/modules/identity')
-const { ArticleRecord } = await import('../src/modules/articles')
-const { CommentRecord } = await import('../src/modules/comments')
+const { app, SESSION } = await import('../server')
+const { pages } = await import('../app')
+const { QueriesLive } = await import('../layers')
+const { AccountRecord, ProfileRecord, pushAccount } = await import('../modules/identity')
+const { ArticleRecord } = await import('../modules/articles')
+const { CommentRecord } = await import('../modules/comments')
 const { default: ServerServicesLive } = await import('virtual:sleek/server')
 
 /** The browser's cookie jar: the session cookie the app set, sent back on every request. */
@@ -32,6 +33,7 @@ const keepCookies = (response: Response) => {
 }
 
 const browser = await builtinEnvironments.jsdom.setup(globalThis, { jsdom: { url: 'http://conduit.test/' } })
+layOutRows()
 afterAll(() => browser.teardown(globalThis))
 
 const calls = vi.fn<(id: string) => void>()
@@ -116,7 +118,7 @@ const click = async (href: string) => {
 }
 
 const ANONYMOUS = ['Home', 'Sign in', 'Sign up']
-const signedInAs = (name: string) => ['Home', 'New Article', 'Settings', name]
+const signedInAs = (name: string) => ['Home', 'New Article', 'Notifications', 'Settings', name]
 
 describe('auth pages', () => {
   it('register, update settings, log out and log in; server errors show inline and the Draft keeps its edits', async () => {
@@ -134,7 +136,7 @@ describe('auth pages', () => {
     expect($('[placeholder="Email"]').value).toBe('ann@x.io')
     type('Short bio about you', 'I write.')
     type('Your Name', 'ann2')
-    await submit('.settings-page form button[type=submit]')
+    await submit('.settings-page .btn-primary')
     expect([location.pathname, nav_()]).toEqual(['/', signedInAs('ann2')])
     await click('/settings')
     expect($<HTMLTextAreaElement>('textarea').value).toBe('I write.')
@@ -218,7 +220,7 @@ describe('the Account record, with the app Store', () => {
 
     const before = account(store, 'fay')
     type('Email', 'ann@x.io') // ann registered in the first test
-    await submit('.settings-page form button[type=submit]')
+    await submit('.settings-page .btn-primary')
     expect(errors()).toEqual(['email has already been taken'])
     expect(account(store, 'fay')).toBe(before)
   })
@@ -229,7 +231,7 @@ describe('the Account record, with the app Store', () => {
     await open('/settings', store)
     expect(Option.isSome(account(store, 'gus'))).toBe(true)
     type('Your Name', 'gus2')
-    await submit('.settings-page form button[type=submit]')
+    await submit('.settings-page .btn-primary')
     expect([location.pathname, account(store, 'gus'), Option.map(account(store, 'gus2'), (a) => a.username)]).toEqual([
       '/',
       Option.none(),
@@ -377,7 +379,7 @@ describe('every record is evicted when the viewer changes, with the app Store', 
     const pushed = following(store, name)
     await click('/settings')
     type('Your Name', `${name}x`)
-    await submit('.settings-page form button[type=submit]')
+    await submit('.settings-page .btn-primary')
     const account = Option.isSome(store.get(AccountRecord.atom(`${name}x`)))
     expect([pushed, location.pathname, following(store, name), account]).toEqual([
       Option.some(false),

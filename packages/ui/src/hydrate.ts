@@ -1,3 +1,4 @@
+import { swapIn } from './stream'
 import { Cause, Data, Effect, type Layer, Option, type Scope } from 'effect'
 import type { AtomStore } from '@sleekstack/core'
 import { Transfer } from './transfer'
@@ -230,6 +231,8 @@ export const hydrateMount = async <E, A, LE = never>(
 ): Promise<Mounted> => {
   const { container, onError } = opts
   if (owned(container)) throw new HydrateConflict({ container })
+  // Streamed boundaries whose script did not run (no scripts, or a policy that blocks them) are put in place now.
+  container.querySelectorAll<HTMLTemplateElement>('template[data-sleek-swap]').forEach(swapIn)
   const p = readPayload(container, onError)
   if (p) app = Effect.zipRight(seed(p, onError), app) as typeof app
   let broken = false

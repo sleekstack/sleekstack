@@ -13,6 +13,7 @@ import { libId } from './extract'
 
 const TAGGED_ERROR = 'effect/Data#TaggedError'
 const SCHEMA_TAGGED_ERROR = 'effect/Schema#TaggedError'
+const SCHEMA_TAGGED_ERROR_CLASS = 'effect/Schema#TaggedErrorClass'
 const SCHEMA_TYPE = 'effect/Schema#Type'
 const EFFECT = 'effect/Effect#Effect'
 const GEN = 'start/class#Gen'
@@ -101,6 +102,14 @@ export const taggedErrorBase = (
   checker: ts.TypeChecker,
 ): { readonly schema: false; readonly fields: ts.TypeNode | undefined } | { readonly schema: true } | undefined => {
   const ext = c.heritageClauses?.find((h) => h.token === ts.SyntaxKind.ExtendsKeyword)?.types[0]
+  if (ext && ts.isIdentifier(ext.expression)) {
+    // A package's compiled class: `extends X_base`, declared `Schema.TaggedErrorClass<...>` in its .d.ts.
+    const base = checker.getSymbolAtLocation(ext.expression)?.valueDeclaration
+    const type = base && ts.isVariableDeclaration(base) ? base.type : undefined
+    const name = type && ts.isTypeReferenceNode(type) ? type.typeName : undefined
+    const id = name && libId(checker.getSymbolAtLocation(ts.isQualifiedName(name) ? name.right : name), checker)
+    return id === SCHEMA_TAGGED_ERROR_CLASS ? { schema: true } : undefined
+  }
   if (!ext || !ts.isCallExpression(ext.expression)) return undefined
   const callee = ext.expression.expression
   if (libId(checker.getSymbolAtLocation(callee), checker) === TAGGED_ERROR)
@@ -352,7 +361,8 @@ export const methodSchema = (
     const error = {
       kind: 'taggedError',
       name: sym.getName(),
-      file: path.relative(ctx.root, decl.getSourceFile().fileName),
+      // A compiled class is imported from the JavaScript beside its declaration.
+      file: path.relative(ctx.root, decl.getSourceFile().fileName.replace(/\.d\.ts$/, '.js')),
     } as const
     if (ctx.serverOnly(decl.getSourceFile().fileName))
       throw new ServerOnlyReference(

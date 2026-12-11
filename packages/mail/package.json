@@ -1,0 +1,37 @@
+{
+  "name": "@sleekstack/mail",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "nodemailer": "^10.6.6"
+  },
+  "peerDependencies": {
+    "effect": "^3.22.6",
+    "@sleekstack/ui": "workspace:*"
+  },
+  "devDependencies": {
+    "effect": "^3.22.6",
+    "@types/node": "^22.20.1",
+    "vitest": "^4.1.12",
+    "@sleekstack/ui": "workspace:*",
+    "@types/nodemailer": "^8.0.2"
+  }
+}

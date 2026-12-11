@@ -33,9 +33,11 @@ Fix: type the component explicitly, or render it directly.
 
 ### UnhandledError
 
-A component can fail with a tagged error nothing catches. The app reads every loader that can fail with `Effect.either` or `Effect.orElseSucceed` and shows a message instead; see [UI](/docs/ui#elements).
+A component can fail with a tagged error nothing catches. The app reads most loaders that can fail with `Effect.either` or `Effect.orElseSucceed` and shows a message instead; see [UI](/docs/ui#elements).
 
-Fix: handle the error in the component, or map it to `notFound` or `redirect` in the loader.
+An `error.tsx` in the page's folder or above handles every error of the page's render; a root `global-error.tsx` handles the layouts' too. Event handlers are not covered: their errors still need handling. See [Routing](/docs/routing#loading-and-error-pages).
+
+Fix: handle the error in the component, add an `error.tsx`, or map it to `notFound` or `redirect` in the loader.
 
 ### ConditionalSlot
 
@@ -67,9 +69,9 @@ Fix: name each `params` key after a path param.
 
 ### ServerFileInClientGraph
 
-A browser file imports a server file (`*.controller.ts`, `*.rpc.ts`, `*.layer.ts` or a `_defaults.ts` under `server/`) by value, directly or through another file. Or an RPC method's Schema or error class is declared in a server file, where the browser's client cannot import it.
+A browser file imports a server file (`*.rpc.ts`, `*.layer.ts`, a `route.ts` or `_defaults.ts` in the app directory, or a file in a module's `services/` folder) by value, directly or through another file. Or an RPC method's Schema or error class is declared in a server file, where the browser's client cannot import it.
 
-Fix: use `import type`, and declare Schemas and error classes in a file the browser may import, like the app's `src/errors.ts`; see [Server](/docs/server#rpc-files).
+Fix: use `import type`, and declare Schemas and error classes in a file the browser may import, like the app's `errors.ts`; see [Server](/docs/server#rpc-files).
 
 ### LayerFileCycle
 
@@ -85,9 +87,9 @@ Fix: remove one, or have one provide another Tag.
 
 ### ServerFileShape
 
-A `*.layer.ts` file's default export is not a Layer, or is typed `any`. Or an RPC File's name does not give a valid service name (`[A-Za-z][A-Za-z0-9]*` once the dashes are dropped).
+A `*.layer.ts` file's default export is not a Layer, or is typed `any`. Or an RPC File's name does not give a valid service name (`[A-Za-z][A-Za-z0-9]*` once the dashes are dropped). Or `server/` holds a file that is not an RPC File.
 
-Fix: export the Layer as the default export with its type written out, or rename the RPC File.
+Fix: export the Layer as the default export with its type written out, or rename the RPC File. Move any other file out of `server/`, into a module's `services/` folder; see [Folder structure](/docs/folder-structure).
 
 ## RPC errors
 

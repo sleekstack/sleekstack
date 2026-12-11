@@ -5,7 +5,32 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
-export const PACKAGES = ['core', 'runtime', 'query', 'ui', 'start']
+export const PACKAGES = [
+  'core',
+  'runtime',
+  'query',
+  'ui',
+  'start',
+  'db',
+  'auth',
+  'observability',
+  'cache',
+  'events',
+  'jobs',
+  ,
+  'mail',
+  ,
+  'notifications',
+  ,
+  'storage',
+  ,
+  'realtime',
+  'i18n',
+  'pacer',
+  'virtual',
+  'table',
+  'ranger',
+]
 
 /** @returns {{ pkg: string, name: string, entry: string, file: string, route: string }[]} */
 export function resolveEntryPoints() {

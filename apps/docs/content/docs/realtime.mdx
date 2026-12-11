@@ -1,0 +1,34 @@
+---
+title: Realtime
+description: Channels the server publishes on, Server-Sent Events streams that follow them, and atoms that follow a stream in the browser, with @sleekstack/realtime.
+---
+
+`@sleekstack/realtime` pushes changes to open pages. The server publishes a message on a channel, a named topic such as `notifications:42`. Every open Server-Sent Events stream that follows that channel sends it to its browser at once, over plain HTTP, while the stream stays open.
+
+`memoryRealtime` keeps the channels in this process's memory, so it serves one server process. Several processes need a shared broker behind the same `Realtime` service. The app provides it from a Layer File:
+
+<include>../../../realworld/modules/shared/services/realtime.layer.ts</include>
+
+## Publishing
+
+`publish(channel, data)` sends `data` as JSON to every stream following `channel`; with none open it is dropped. A message is a nudge, not a record: what must survive a closed tab belongs in the database. [Notifications](/docs/notifications) publish a recipient's unread count on `notificationsChannel(recipient)` whenever it changes.
+
+## Following a channel
+
+`sse(channel)` is a Controller's answer: a `text/event-stream` with one `data:` event per message, and a comment line every 15 seconds so proxies keep it open. It subscribes before it answers, and it lets go of the channel when the client leaves. The Controller decides who may follow which channel. The app streams the session viewer's own channel and answers 401 to anyone signed out, which also stops the browser from reconnecting:
+
+<include>../../../realworld/app/live/notifications/route.ts</include>
+
+The [dev server](/docs/vite) and any Node adapter must forward the answer chunk by chunk, not buffer it.
+
+## In the browser
+
+`follow(url, schema)` is a Stream of the messages at `url`, decoded with `schema`, over the browser's `EventSource`. The browser reconnects by itself after a dropped connection. `Atom.make(follow(...))` turns it into an atom holding the latest message as a `Result`. On the server there is no `EventSource`, so the Stream is empty and a server render shows what the page loaded.
+
+The app keeps one stream per viewer:
+
+<include>../../../realworld/modules/shared/live.ts</include>
+
+The header's bell shows the loaded count until the first live one arrives:
+
+<include>../../../realworld/app/layout.tsx</include>

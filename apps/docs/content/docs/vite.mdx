@@ -9,11 +9,11 @@ description: The Vite plugins and the modules they generate.
 
 ## Routes
 
-`sleekstack:routes` reads `src/routes` and serves `virtual:sleekstack/routes`: the route `table`, the `pages` (each its own chunk in the browser) and `notFound`. It writes `routes.gen.d.ts` beside the routes so they are typed. See [Routing](/docs/routing).
+`sleekstack:routes` reads the `app` directory (the `appDir` option) and serves `virtual:sleekstack/routes`: the route `table`, the `pages` (each its own chunk in the browser) and `notFound`. It writes `app/routes.gen.d.ts` so they are typed. See [Routing](/docs/routing).
 
 ## Server modules
 
-`serverServices()` reads `server/` and serves:
+`serverServices()` reads the RPC Files in `server/`, the Layer Files and the Controllers in `app`, and serves:
 
 | Module                          | What it is                                                                     |
 | ------------------------------- | ------------------------------------------------------------------------------ |
@@ -22,10 +22,28 @@ description: The Vite plugins and the modules they generate.
 | `virtual:sleek/server-registry` | The RPC Files for `start`, with the Layer Files composed under them            |
 | `virtual:sleek/server-app`      | The Controllers, and `isControllerPath` for the dev server                     |
 
-It writes `src/server.gen.d.ts` so these modules are typed, and it fails the build when a browser file imports a server file. See [Server](/docs/server).
+It loads the `.env` files of the mode into `process.env` for the server code (see [Config](/docs/config)). It writes their types to `server.gen.d.ts` at the root (the `serverDeclaration` option). It fails the build when a browser file imports a server file, including anything in a module's `services/` folder (the `modulesDir` option, default `modules`), and when `server/` holds a file that is not an RPC File. See [Folder structure](/docs/folder-structure).
+
+## Fonts
+
+`fonts(families)` self-hosts font files from the public directory. It serves one stylesheet at `/_sleek/fonts.css`, linked from `index.html` after the page's own stylesheets. The stylesheet has an `@font-face` for each file with `font-display: swap`. Each family also gets a fallback face: an installed font, Arial or Times New Roman, scaled to the family's average glyph width, ascent, descent and line gap. They are read from the first file's own tables, WOFF2 included. A family's `selector` sets its elements to the font and then its fallback, so the text keeps its place when the font arrives. A file marked `preload` is fetched with the document.
+
+The app's `vite.config.ts` above self-hosts Conduit's four families. Its test runs the app's own Vite config:
+
+<include>../../../realworld/test/fonts.test.ts</include>
 
 ## The dev server
 
-The app mounts `server/app.ts` on Vite's dev server through `server/dev.ts`. Pages and RPC calls are served by the app, loaded with `ssrLoadModule`, so an edit to the server applies on the next request:
+The app mounts `server.ts` on Vite's dev server through `dev.ts`. Pages and RPC calls are served by the app, loaded with `ssrLoadModule`, so an edit to the server applies on the next request. A page is sent inside Vite's `index.html`; any other answer is forwarded chunk by chunk as the app writes it, so a [Server-Sent Events](/docs/realtime) stream stays open:
 
-<include>../../../realworld/server/dev.ts</include>
+<include>../../../realworld/dev.ts</include>
+
+## Errors in the browser
+
+In dev, `serverServices()` shows errors in Vite's overlay, each linked to its file and line:
+
+- A page render that fails with nothing to show answers its error as the overlay, its stack mapped back to the source, in place of an empty 500. So does a Controller's defect on a browser navigation.
+- An error the page reports opens the overlay: an uncaught one, a rejected promise, and whatever `startRouter` cannot show itself, which it hands to the browser's `reportError` unless given its own `onError`.
+- When the app has the `sleekstack` CLI, `sleekstack check` runs in the background at start and after each edit, and its first error opens the overlay, a page loaded later included. The [errors page](/docs/errors) explains each code.
+
+The overlay goes with the next update; a production build has none of this.

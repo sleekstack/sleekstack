@@ -1,8 +1,9 @@
-import { type Node, renderToString } from '@sleekstack/ui'
-import { Cause, Effect, Exit, Layer, Runtime } from 'effect'
-import { routeLayer, type RouteTable } from './index'
+import { type Node, renderToStream, renderToString } from '@sleekstack/ui'
+import { Cause, Effect, Exit, Layer, Option, Runtime } from 'effect'
+import { Base, stripBase, withBase } from './base'
+import { fill, match, routeLayer, type RouteTable } from './index'
 import { type Held, Loaders, withLoaders } from './loader'
-import { controlOf, isControl, type NotFound, Redirect, resolve, type Router, view } from './resolve'
+import { controlOf, isControl, loadPage, type NotFound, Redirect, resolve, type Router, view } from './resolve'
 
 /** How `handle` runs a page. */
 export interface HandleOptions {
@@ -13,11 +14,20 @@ export interface HandleOptions {
    * request fiber's `Effect.runtime()`). Default: Effect's own.
    */
   readonly runtime?: Runtime.Runtime<never>
+  /**
+   * The path the request's page sits under (`/de`): matched without it, its redirects put back under it, and read as
+   * `Base` by the render. Default `''`.
+   */
+  readonly base?: string
 }
 
-const redirectTo = (location: string) => new Response(null, { status: 302, headers: { location } })
-
 const HTML = { 'content-type': 'text/html; charset=utf-8' }
+/**
+ * The response header carrying the page's `Head` markup (percent-encoded) for whatever wraps the page in its document;
+ * the wrapper puts it in the document head and drops the header. Every page answer carries it (empty without head
+ * tags), so it also tells a page from a Controller's own HTML.
+ */
+export const HEAD_HEADER = 'x-sleek-head'
 
 // A loader error with a numeric `status` (an HTTP error, say) sets the response status; any other is a 500.
 const statusOf = (e: unknown): number => {
@@ -28,7 +38,8 @@ const statusOf = (e: unknown): number => {
 /**
  * Turns a request into a response. It runs the page's declared loaders first, so a redirect is a 302 to where the
  * redirects end, a not-found is a 404 with the router's not-found page, and a loader failure renders the page with the
- * error's status. Loader results ride the hydration payload.
+ * error's status. Loader results ride the hydration payload. A page with `deferred` loaders is streamed: its shell is
+ * sent without waiting for them, and each `<Pending stream>` boundary follows as they resolve.
  */
 export const handle = async <T extends RouteTable>(
   router: Router<T, any>,
@@ -37,22 +48,26 @@ export const handle = async <T extends RouteTable>(
 ): Promise<Response> => {
   const r: Router = router
   const url = new URL(request.url)
-  const href = url.pathname + url.search
+  const base = opts.base ?? ''
+  const redirectTo = (to: string) => new Response(null, { status: 302, headers: { location: withBase(base, to) } })
+  const href = (stripBase(base, url.pathname) ?? url.pathname) + url.search
   const all = new Map<string, Held>()
   const runtime = opts.runtime ?? Runtime.defaultRuntime
+  const based = Layer.succeed(Base, base)
   const exit = await Runtime.runPromiseExit(runtime)(
-    Effect.provide(resolve(r, href, url.origin), Layer.succeed(Loaders, all)),
+    Effect.provide(resolve(r, href, url.origin, true), Layer.merge(Layer.succeed(Loaders, all), based)),
   )
   const fail = (cause: Cause.Cause<unknown>) => (opts.onError?.(cause), new Response(null, { status: 500 }))
   if (Exit.isFailure(exit)) return fail(exit.cause)
   const res = exit.value
   if (res.href !== href) return redirectTo(res.href)
-  const loaders = withLoaders(all)
+  const loaders = Layer.merge(withLoaders(all), based)
   const notFoundPage = (): Promise<Response> => render(r.notFound(), loaders, 404)
   const render = async (
     page: Effect.Effect<Node, any, any>,
     layer: Layer.Layer<any, any>,
     status: number,
+    stream = false,
   ): Promise<Response> => {
     // A loader the page reads without declaring it on its route can still redirect or not-find: the string render
     // answers it like a declared one.
@@ -62,9 +77,18 @@ export const handle = async <T extends RouteTable>(
       if (c) ctl ??= c
       else opts.onError?.(cause)
     }
-    let html = ''
+    let html: string | ReadableStream<string> = ''
+    let head = ''
+    const onHead = (h: string) => void (head = h)
     try {
-      html = await renderToString(page, { layer, onError, runtime })
+      // A streamed boundary's redirect, once the shell is sent, is the browser's to follow.
+      const navigateOn = (cause: Cause.Cause<unknown>) => {
+        const c = controlOf(cause)
+        return c instanceof Redirect ? withBase(base, c.to) : undefined
+      }
+      html = stream
+        ? await renderToStream(page, { layer, onError, runtime, navigateOn, onHead })
+        : await renderToString(page, { layer, onError, runtime, onHead })
     } catch (error) {
       const e = Runtime.isFiberFailure(error) ? Cause.squash(error[Runtime.FiberFailureCauseId]) : error
       if (!isControl(e)) return fail(Cause.die(error))
@@ -72,9 +96,38 @@ export const handle = async <T extends RouteTable>(
     }
     if (ctl instanceof Redirect) return redirectTo(ctl.to)
     if (ctl && status !== 404) return notFoundPage()
-    return new Response(html, { status, headers: HTML })
+    // A loader's server error an `error` file rendered is still reported.
+    if (status >= 500 && 'error' in res) opts.onError?.(Cause.fail(res.error))
+    const body = typeof html === 'string' ? html : html.pipeThrough(new TextEncoderStream())
+    // Every page carries the header, empty when it has no head tags: it marks a page for the document wrapper.
+    return new Response(body, { status, headers: { ...HTML, [HEAD_HEADER]: encodeURIComponent(head) } })
   }
   if (res._tag !== 'Page') return notFoundPage()
   const status = 'error' in res ? statusOf(res.error) : 200
-  return render(view(res.code), Layer.merge(loaders, routeLayer(res.match)), status)
+  const stream = (res.code.deferred?.length ?? 0) > 0
+  return render(view(res.code), Layer.merge(loaders, routeLayer(res.match)), status, stream)
 }
+
+/**
+ * How long the page at `pathname` may be shared between signed-out visitors: its `revalidate` in seconds, `false`
+ * (until revalidated), or `undefined` (never shared, and for a path no page matches).
+ */
+export const revalidateOf = (router: Router<any, any>, pathname: string): Effect.Effect<number | false | undefined> =>
+  Option.match(match(router.table, pathname), {
+    onNone: () => Effect.succeed(undefined),
+    onSome: (m) =>
+      Effect.map(loadPage(router.pages[m.name]!), (code) => code.revalidate ?? (code.staticParams ? false : undefined)),
+  })
+
+/** The paths of every page with `staticParams`, each filled with its params: what a prerender renders. */
+export const staticPaths = <R>(router: Router<any, R>): Effect.Effect<ReadonlyArray<string>, unknown, R> =>
+  Effect.map(
+    Effect.forEach(Object.entries<string>(router.table), ([name, pattern]) =>
+      Effect.flatMap(loadPage(router.pages[name]!), (code) =>
+        code.staticParams
+          ? Effect.map(code.staticParams, (all) => all.map((params) => fill(pattern, params)))
+          : Effect.succeed([]),
+      ),
+    ),
+    (paths) => paths.flat(),
+  )
