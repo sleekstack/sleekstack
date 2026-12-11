@@ -2,6 +2,7 @@ import type { Events } from '@sleekstack/events'
 import type { Jobs } from '@sleekstack/jobs'
 import type { AuthSecret } from '@sleekstack/auth'
 import type { Cache, TooManyRequests } from '@sleekstack/cache'
+import type { Storage } from '@sleekstack/storage'
 import { Cookies, type Request, type RpcWrap } from '@sleekstack/start'
 import { Effect, type Schema } from 'effect'
 import type { Forbidden, NotFound, Unauthorized, ValidationError } from '../errors'
@@ -62,7 +63,7 @@ export const update = (
 ): Effect.Effect<
   Schema.Schema.Type<typeof Account>,
   ValidationError | Unauthorized,
-  Db | AuthSecret | Viewer | Cookies | Request
+  Db | AuthSecret | Viewer | Cookies | Request | Storage
 > => Effect.tap(updateUser(input), (account) => conduitSession.start(account.token))
 
 /** `username`'s profile as the viewer sees it. */

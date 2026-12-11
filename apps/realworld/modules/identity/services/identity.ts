@@ -3,6 +3,7 @@ import { type AuthSecret, hashPassword, signToken, verifyPassword, verifyToken }
 import { rateLimit } from '@sleekstack/cache'
 import { publish } from '@sleekstack/events'
 import { clientAddress } from '@sleekstack/start'
+import { Storage } from '@sleekstack/storage'
 import { Effect, Layer, Option } from 'effect'
 import { Forbidden, NotFound, requireFields, Unauthorized, ValidationError } from '../../../errors'
 import {
@@ -149,6 +150,18 @@ export const currentUser = Effect.map(viewerRow, ({ row, token }) => toUser(row,
  * Updates the signed-in user's given fields; an absent field or an empty password stays as it is. A new password ends
  * every other session: the answer carries a new token for this one.
  */
+/**
+ * Deletes a replaced profile picture when it was this user's upload (`uploadAvatar`'s key starts with their id), so
+ * pointing `image` at another user's picture and replacing it deletes nothing of theirs.
+ */
+const dropAvatar = (id: number, previous: string | null) =>
+  Effect.flatMap(Storage, (storage) => {
+    const root = storage.url('')
+    return previous?.startsWith(storage.url(`avatars/${id}-`))
+      ? Effect.ignore(storage.delete(previous.slice(root.length)))
+      : Effect.void
+  })
+
 export const updateUser = (input: UpdateUser) =>
   Effect.gen(function* () {
     const { row, token } = yield* viewerRow
@@ -175,6 +188,7 @@ export const updateUser = (input: UpdateUser) =>
       const sql = yield* Db
       yield* write(sql`UPDATE users SET ${sql.update(changes)} WHERE id = ${row.id}`)
     }
+    if (input.image !== undefined && input.image !== row.image) yield* dropAvatar(row.id, row.image)
     const updated = (yield* byId(row.id))!
     return toUser(updated, updated.session_epoch === row.session_epoch ? token : yield* signed(updated))
   })

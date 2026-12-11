@@ -1,4 +1,5 @@
 import type { AuthSecret } from '@sleekstack/auth'
+import type { Storage } from '@sleekstack/storage'
 import { Effect, type Schema } from 'effect'
 import type { Unauthorized, ValidationError } from '../../../errors'
 import type { UpdateUser, User, Viewer } from '../../../modules/identity'
@@ -13,5 +14,5 @@ export const GET = (): Effect.Effect<Answer, Unauthorized, Db | Viewer> => Effec
 /** Updates the signed-in user's given fields; a new password ends the other sessions and answers with a new token. */
 export const PUT = (input: {
   readonly body: { readonly user: Schema.Schema.Type<typeof UpdateUser> }
-}): Effect.Effect<Answer, Unauthorized | ValidationError, Db | Viewer | AuthSecret> =>
+}): Effect.Effect<Answer, Unauthorized | ValidationError, Db | Viewer | AuthSecret | Storage> =>
   Effect.map(updateUser(input.body.user), (user) => ({ user }))

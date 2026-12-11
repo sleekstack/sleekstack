@@ -345,6 +345,22 @@ describe('uploads', () => {
     expect(statuses).toEqual([...Array(10).fill(200), 429])
   })
 
+  it("saving a new picture deletes the replaced upload, never another user's picture", async () => {
+    const [mine, theirs] = [
+      pair((await call('IdentityApi.register', user('swap'))).setCookie),
+      pair((await call('IdentityApi.register', user('kept'))).setCookie),
+    ]
+    const upload = async (cookie: string) =>
+      ((await (await post(new Blob([PNG]), cookie)).json()) as { url: string }).url
+    const status = async (url: string) => (await app.fetch(new Request(`${ORIGIN}${url}`))).status
+    const [first, second, other] = [await upload(mine), await upload(mine), await upload(theirs)]
+    await call('IdentityApi.update', { image: first }, mine)
+    await call('IdentityApi.update', { image: second }, mine)
+    await call('IdentityApi.update', { image: other }, mine) // their picture, then replaced: still theirs
+    await call('IdentityApi.update', { image: null }, mine)
+    expect([await status(first), await status(second), await status(other)]).toEqual([404, 404, 200])
+  })
+
   it('a picture is served resized for ?w=, and pages ask for its 1x and 2x sizes', async () => {
     // A 120 px square PNG.
     const photo = Uint8Array.from(

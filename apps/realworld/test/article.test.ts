@@ -33,6 +33,8 @@ let cookie = ''
 const calls = vi.fn<(id: string) => void>()
 /** When set, a browser call waits for it before reaching the server. */
 let gate: Promise<void> | undefined
+/** When set, a draft autosave waits for it before reaching the server. */
+let saveGate: Promise<void> | undefined
 /** Function ids whose next browser call fails as a server error. */
 const failing = new Set<string>()
 
@@ -46,6 +48,7 @@ beforeAll(() => {
     const id = url.pathname.replace('/_sleek/fn/', '')
     calls(id)
     await gate
+    if (id === 'DraftsApi.save') await saveGate
     if (failing.delete(id)) return new Response('down', { status: 503 })
     return app.fetch(new Request(url, { ...init, headers }))
   })
@@ -86,6 +89,7 @@ let container: HTMLElement
 const onError = vi.fn()
 afterEach(async () => {
   gate = undefined
+  saveGate = undefined
   await act(() => nav?.dispose())
   nav = undefined
   container?.remove()
@@ -342,6 +346,21 @@ describe('editor', () => {
     expect(await draftOf('', writer.session)).toBeNull()
   })
 
+  it('Publish waits for an autosave already on its way, so the dropped draft stays dropped', async () => {
+    const writer = await user()
+    cookie = writer.session
+    await open('/editor')
+    let release!: () => void
+    saveGate = new Promise((r) => (release = r))
+    await type('input[placeholder="Article Title"]', 'Racing') // the first edit is saved at once: held on its way
+    await type(`input[placeholder="What's this article about?"]`, 'd')
+    await type('textarea', 'b')
+    await act(async () => $<HTMLFormElement>('.editor-page form')!.requestSubmit()) // no flush: Publish waits
+    await settle(release)
+    await vi.waitFor(() => expect(location.pathname).toBe('/article/racing'))
+    expect(await draftOf('', writer.session)).toBeNull()
+  })
+
   it("an edit's autosave never changes the published article", async () => {
     const writer = await user()
     const slug = await post(writer.session, 'Kept', 'published body')
@@ -500,5 +519,13 @@ describe('my articles in settings', () => {
       (await call('ArticlesApi.get', { slug: bravo }, writer.session)).result._tag,
       (await call('ArticlesApi.get', { slug: alpha }, writer.session)).result._tag,
     ]).toEqual(['Failure', 'Success'])
+  })
+
+  it('lists every article past the first hundred', async () => {
+    const writer = await user()
+    for (let i = 1; i <= 101; i++) await post(writer.session, `Many ${i}`)
+    cookie = writer.session
+    await open('/settings')
+    expect([titles().length, titles().at(-1)]).toEqual([101, 'Many 1'])
   })
 })

@@ -127,7 +127,14 @@ const ruleOf = (mod: string): Rule | undefined => {
   if (mod.startsWith('app/api/'))
     return {
       local: ['app/api/', 'modules/shared/services/', 'errors'],
-      packages: ['effect', '@sleekstack/start', '@sleekstack/auth', '@sleekstack/cache', '@sleekstack/events'],
+      packages: [
+        'effect',
+        '@sleekstack/start',
+        '@sleekstack/auth',
+        '@sleekstack/cache',
+        '@sleekstack/events',
+        '@sleekstack/storage',
+      ],
     }
   // A Controller outside /api/ (the health check) is server code too.
   if (/^app\/(.+\/)?route$/.test(mod)) return { local: ['modules/shared/services/'], packages: SERVER_PACKAGES }

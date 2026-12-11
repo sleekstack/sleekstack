@@ -47,13 +47,22 @@ export const signedIn = loader(
   Effect.flatMap(useLoader(viewer), (user) => (user ? Effect.succeed(user) : redirect('/login'))),
 )
 
-/** The signed-in user's own articles, newest first (at most 100), for the table on their settings page. */
+/** The signed-in user's own articles, newest first, every one, for the table on their settings page. */
 export const myArticles = loader(
   'myArticles',
   ArticleList,
-  Effect.flatMap(Effect.zip(ArticlesApi, useLoader(signedIn)), ([api, user]) =>
-    api.list({ author: user.username, limit: 100, offset: 0 }),
-  ),
+  Effect.flatMap(Effect.zip(ArticlesApi, useLoader(signedIn)), ([api, user]) => {
+    // shortcut: one call per 100 articles, all held by the table; page the table on the server once authors have thousands.
+    type Listed = ReturnType<typeof api.list>
+    const from = (got: ArticleList['articles']): Effect.Effect<ArticleList, Effect.Effect.Error<Listed>> =>
+      Effect.flatMap(api.list({ author: user.username, limit: 100, offset: got.length }), (page) => {
+        const articles = [...got, ...page.articles]
+        return page.articles.length === 0 || articles.length >= page.articlesCount
+          ? Effect.succeed({ articles, articlesCount: page.articlesCount })
+          : from(articles)
+      })
+    return from([])
+  }),
 )
 
 /** A target route's loaders (its layouts' and its own) for a page-body `Link`, so hover and focus prefetch them. */

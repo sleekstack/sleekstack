@@ -2,8 +2,8 @@
 import { type DraftSpec, useDraft } from '@sleekstack/model'
 import { useThrottler } from '@sleekstack/pacer'
 import { useLoader } from '@sleekstack/router'
-import { useAction, useAtomValue, useEffect, useFormStatus, useSetAtom } from '@sleekstack/ui'
-import { Effect, Option, Runtime, Schema } from 'effect'
+import { useAction, useAtomValue, useEffect, useFormStatus, useRef, useSetAtom } from '@sleekstack/ui'
+import { Effect, Fiber, Option, Runtime, Schema } from 'effect'
 import { ArticlesApi, DraftsApi } from 'virtual:sleek/rpc'
 import {
   type Article,
@@ -59,8 +59,12 @@ const Editor = function* ({ article, saved }: { article: Article | null; saved: 
   const runtime = yield* Effect.runtime<never>()
   const target = article?.slug ?? ''
   const draft = yield* useDraft(EditorDraft, Option.fromNullable(saved ?? article))
+  // The last save sent, which Publish waits for.
+  const saving = yield* useRef<Fiber.RuntimeFiber<void>>(null)
   const autosave = yield* useThrottler(
-    (fields: ArticleDraft) => Runtime.runFork(runtime)(Effect.ignore(drafts.save({ target, draft: fields }))),
+    (fields: ArticleDraft) => {
+      saving.current = Runtime.runFork(runtime)(Effect.ignore(drafts.save({ target, draft: fields })))
+    },
     { wait: AUTOSAVE_MS },
   )
   // Follows every field: an edit (not the seed) is saved, never published.
@@ -78,9 +82,11 @@ const Editor = function* ({ article, saved }: { article: Article | null; saved: 
   const tagList = yield* useAtomValue(draft.field('tagList'))
   const setTags = yield* useSetAtom(draft.field('tagList'))
   // The answer is pushed; a new title gives a new slug, a new id, so the old one is evicted.
-  // Publishing drops the draft on the server: a save still waiting must not bring it back.
+  // Publishing drops the draft on the server: a save still waiting must not bring it back, and one already sent lands
+  // first.
+  const settled = Effect.suspend(() => (saving.current ? Fiber.await(saving.current) : Effect.void))
   const [published, publish] = yield* useAction(() =>
-    Effect.flatMap(Effect.zipRight(Effect.sync(autosave.cancel), draft.toDto()), (dto) =>
+    Effect.flatMap(Effect.zipRight(Effect.zipRight(Effect.sync(autosave.cancel), settled), draft.toDto()), (dto) =>
       article
         ? Effect.tap(api.update({ slug: article.slug, article: dto }), (a) =>
             Effect.zipRight(pushWritten(a), a.slug === article.slug ? Effect.void : ArticleRecord.evict(article.slug)),

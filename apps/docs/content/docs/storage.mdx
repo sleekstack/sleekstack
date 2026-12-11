@@ -21,7 +21,7 @@ Its Controller sits outside `/api/`, so it runs as the session cookie's viewer a
 
 <include>../../../realworld/app/uploads/route.ts</include>
 
-The settings page posts its file input's form to it, and puts the answer's URL into the form, saved with the rest:
+The settings page posts its file input's form to it, and puts the answer's URL into the form, saved with the rest. Saving another picture deletes the replaced one when it was the user's own upload:
 
 <include>../../../realworld/modules/shared/upload.ts</include>
 
