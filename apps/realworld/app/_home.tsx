@@ -17,7 +17,7 @@ import {
   viewer,
 } from '../modules/shared/loaders'
 import { InfiniteFeed } from './_feed'
-import { type Published, PublishedRange } from './_published'
+import { type Published, PublishedRange, publishedOf, searchOf } from './_published'
 import { code, previewTargets } from './_links'
 import { shell } from './_messages'
 
@@ -173,7 +173,13 @@ const TabLink = ({
 /** The banner (signed-out only), the feed tabs, the list and the tag sidebar. Your Feed is offered to a signed-in viewer. */
 const Home = function* ({ tab, source }: { tab: Tab; source: ArticleSource }) {
   const user = yield* Effect.orElseSucceed(useLoader(viewer), () => null)
-  const [published, setPublished] = yield* useLocal<Published>({})
+  const { search } = yield* Route
+  const [published, setPublished] = yield* useLocal<Published>(publishedOf(search))
+  // In the URL, so a reload and Back show the same range; a replace, so picking a range adds no history step.
+  const pick = (range: Published) => {
+    history.replaceState(history.state, '', location.pathname + searchOf(range))
+    setPublished(range)
+  }
   const { t } = yield* shell.use
   return (
     <div class="home-page">
@@ -207,7 +213,7 @@ const Home = function* ({ tab, source }: { tab: Tab; source: ArticleSource }) {
             </div>
             {tab.kind === 'global' ? (
               <>
-                <PublishedRange onChange={setPublished} />
+                <PublishedRange value={published} onChange={pick} />
                 <InfiniteFeed source={source} published={published} />
               </>
             ) : (

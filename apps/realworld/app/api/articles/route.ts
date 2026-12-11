@@ -6,7 +6,10 @@ import type { Viewer } from '../../../modules/identity'
 import { Articles } from '../../../modules/articles/services/articles'
 
 export default class extends Controller({ articles: Articles }) {
-  /** Articles filtered by tag, author and favoriting user, newest first; a non-numeric `limit` or `offset` is 422. */
+  /**
+   * Articles filtered by tag, author, favoriting user and published days (`since`, `until`: `YYYY-MM-DD`, both included),
+   * newest first; a non-numeric `limit` or `offset`, or a malformed day, is 422.
+   */
   *GET(input: {
     readonly query: {
       readonly limit?: string
@@ -14,6 +17,8 @@ export default class extends Controller({ articles: Articles }) {
       readonly tag?: string
       readonly author?: string
       readonly favorited?: string
+      readonly since?: string
+      readonly until?: string
     }
   }): Gen<Schema.Schema.Type<typeof ArticleList>, ValidationError, Viewer> {
     return yield* this.articles.list(input.query)

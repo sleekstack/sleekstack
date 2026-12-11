@@ -80,6 +80,15 @@ const param = (name: 'limit' | 'offset', value: string | number | undefined, fal
     return Math.floor(n)
   })
 
+/** A published-day filter: `YYYY-MM-DD` naming a real day (not `2026-02-30`), else it fails for its field. */
+const day = (name: 'since' | 'until', value: string | undefined) => {
+  if (value === undefined) return Effect.succeed(undefined)
+  const ms = /^\d{4}-\d{2}-\d{2}$/.test(value) ? Date.parse(value) : Number.NaN
+  return !Number.isNaN(ms) && new Date(ms).toISOString().startsWith(value)
+    ? Effect.succeed(value)
+    : new ValidationError({ errors: { [name]: ['must be a day, YYYY-MM-DD'] } })
+}
+
 /** `limit` (default 20, clamped to [1, 100]) and `offset` (default 0, clamped to [0, a SQLite integer]); non-numeric fails per field. */
 const paging = (page: Page) =>
   Effect.all({ limit: param('limit', page.limit, 20), offset: param('offset', page.offset, 0) }).pipe(
@@ -212,8 +221,9 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
       where.push(sql`EXISTS (SELECT 1 FROM favorites f JOIN users fu ON fu.id = f.user_id
         WHERE f.article_id = a.id AND fu.username = ${query.favorited})`)
     // `created_at` is an ISO 8601 instant: a day compares below every instant of that day.
-    if (query.since !== undefined) where.push(sql`a.created_at >= ${query.since}`)
-    if (query.until !== undefined) where.push(sql`a.created_at < ${nextDay(query.until)}`)
+    const [since, until] = yield* Effect.all([day('since', query.since), day('until', query.until)])
+    if (since !== undefined) where.push(sql`a.created_at >= ${since}`)
+    if (until !== undefined) where.push(sql`a.created_at < ${nextDay(until)}`)
     return yield* this.page(where, query)
   }
 

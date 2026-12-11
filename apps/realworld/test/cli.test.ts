@@ -16,7 +16,8 @@ const cli = async (...argv: string[]) => {
   return { code, out }
 }
 
-it('migrates, seeds once, starts fresh, and lists the schedules and routes', { timeout: 60_000 }, async () => {
+// Six app loads through Vite: about 13 s here, over 60 s on a CI runner busy with the other packages' tests.
+it('migrates, seeds once, starts fresh, and lists the schedules and routes', { timeout: 240_000 }, async () => {
   expect(await cli('db:migrate')).toEqual({ code: 0, out: ['migrated'] })
   expect(await cli('db:seed')).toEqual({ code: 0, out: ['seeded 0001_demo'] })
   expect(await cli('db:seed')).toEqual({ code: 0, out: ['nothing to seed'] })

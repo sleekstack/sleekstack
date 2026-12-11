@@ -194,6 +194,16 @@ describe('articles, favorites, comments and tags', () => {
       body: { errors: { limit: ['must be a number'] } },
     })
   })
+
+  it('since and until filter by published day; a day that does not exist is 422', async () => {
+    const all = (await api('GET', 'articles?limit=1')).body.articlesCount
+    expect((await api('GET', 'articles?until=1999-12-31')).body.articlesCount).toBe(0)
+    expect((await api('GET', 'articles?since=1999-12-31&limit=1')).body.articlesCount).toBe(all)
+    expect(await api('GET', 'articles?since=2026-02-30')).toEqual({
+      status: 422,
+      body: { errors: { since: ['must be a day, YYYY-MM-DD'] } },
+    })
+  })
 })
 
 describe('auth and request errors', () => {

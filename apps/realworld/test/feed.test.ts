@@ -30,6 +30,8 @@ let cookie = ''
 const calls = vi.fn<(id: string) => void>()
 /** When set, a browser call waits for it before reaching the server. */
 let gate: Promise<void> | undefined
+/** A Server Service method the server is down for: its browser calls answer 503. */
+let down: string | undefined
 
 beforeAll(() => {
   window.scrollTo = vi.fn() as never
@@ -40,6 +42,7 @@ beforeAll(() => {
     const url = new URL(input, location.href)
     calls(url.pathname.replace('/_sleek/fn/', ''))
     await gate
+    if (url.pathname.endsWith(`/${down}`)) return new Response('down', { status: 503 })
     return app.fetch(new Request(url, { ...init, headers }))
   })
 })
@@ -365,6 +368,14 @@ describe('one Article record behind every list and page, with the app Store', ()
       [`Published any time to ${yesterday}`],
     ])
     expect(calls).toHaveBeenCalledWith('ArticlesApi.list')
+    // The range is in the URL: a reload shows it again.
+    const until = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)
+    expect(location.search).toBe(`?until=${until}`)
+    await act(() => nav!.dispose())
+    container.remove()
+    await open(`/?until=${until}`)
+    await settled()
+    expect([titles(), all('.published-label')]).toEqual([[], [`Published any time to ${yesterday}`]])
     await press(39) // ArrowRight: open again, the server-rendered first page and the pages after it
     await settled()
     expect([titles()[0], all('.published-label')]).toEqual(['Ranged today', ['Published any time to today']])
@@ -384,7 +395,7 @@ describe('one Article record behind every list and page, with the app Store', ()
     for (let i = 1; i <= 23; i++) await post(a.session, `Endless ${i}`)
     const { articlesCount } = (await fn('ArticlesApi.list', { limit: 1, offset: 0 }, a.session)).value
     calls.mockClear()
-    await open('/')
+    await open('/', makeAtomStore())
     // jsdom lays nothing out, so every preview is in view: the pages load one after another, each once.
     await act(() => new Promise((r) => setTimeout(r, 300)))
     await flush()
@@ -395,6 +406,37 @@ describe('one Article record behind every list and page, with the app Store', ()
       [],
       Math.ceil(articlesCount / 10) - 1,
     ])
+    // Back from an article finds the pages loaded: only the first, the route's loader, is fetched again.
+    const slug = container.querySelector('.article-preview a.preview-link')!.getAttribute('href')!
+    await click(`.article-preview a.preview-link[href="${slug}"]`)
+    await vi.waitFor(() => expect(location.pathname).toBe(slug))
+    calls.mockClear()
+    history.back()
+    await vi.waitFor(() => expect(location.pathname).toBe('/'))
+    await act(() => new Promise((r) => setTimeout(r, 300)))
+    await flush()
+    expect([titles().length, calls.mock.calls.filter(([id]) => id === 'ArticlesApi.list').length]).toEqual([
+      articlesCount,
+      1,
+    ])
+  })
+
+  it('a next page that fails waits for Try again, then the feed goes on', async () => {
+    const a = await user()
+    for (let i = 1; i <= 11; i++) await post(a.session, `Flaky ${i}`)
+    const { articlesCount } = (await fn('ArticlesApi.list', { limit: 1, offset: 0 }, a.session)).value
+    down = 'ArticlesApi.list'
+    await open('/')
+    await act(() => new Promise((r) => setTimeout(r, 100)))
+    await flush()
+    expect([titles().length, all('.infinite-feed ~ .article-preview button')]).toEqual([10, ['Try again']])
+    down = undefined
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('.infinite-feed ~ .article-preview button')!.click(),
+    )
+    await act(() => new Promise((r) => setTimeout(r, 300)))
+    await flush()
+    expect([titles().length, all('.infinite-feed ~ .article-preview button')]).toEqual([articlesCount, []])
   })
 })
 
