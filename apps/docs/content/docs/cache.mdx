@@ -24,6 +24,28 @@ The app caches the tag list for an hour, and drops it whenever an article is pub
 
 A Service takes the `Cache` among its dependencies and calls `this.cache.cached`; elsewhere `cached(options)` and `invalidate(...tags)` read the `Cache` from the context.
 
+## Shared pages
+
+A page that exports `revalidate` (seconds) is a shared page: signed-out visitors get one render of it from the `Cache`, rendered again once it expires. `revalidate = false` keeps it until something revalidates it. `start` turns this on with `pageCache`: the `Cache` Tag and the session cookies.
+
+- A request carrying a session cookie never reads or writes a shared page. It gets its own render, sent with `Cache-Control: private, no-store`.
+- A shared page is rendered with no cookies at all, and only a 200 that sets no cookie is kept. Its HTML and the loader data inside it are the same for every visitor.
+- `revalidatePath(...paths)` drops the shared pages at those paths, so the next signed-out visitor gets a fresh render. Every shared page carries the tag `page`, so `invalidate('page')` drops them all.
+
+The app shares the home page for a minute:
+
+<include>../../../realworld/app/(home)/page.tsx</include>
+
+and each tag page. A page's `staticParams` lists the params to render ahead of any visitor: `sleekstack prerender` renders those paths into the cache, and `start`'s `prerender()` does the same in code. A page with `staticParams` and no `revalidate` is kept until revalidated.
+
+<include>../../../realworld/app/(home)/tag/[tag]/page.tsx</include>
+
+<include>../../../realworld/server.ts</include>
+
+Publishing an article revalidates the home page and the article's tag pages, in the `create` method of the articles service above. The test signs in two readers with different favorites beside a signed-out visitor, and checks what each one sees before and after a revalidation:
+
+<include>../../../realworld/test/page-cache.test.ts</include>
+
 ## Rate limits
 
 `rateLimit({ key, limit, window })` counts one hit on `key` in a fixed window that its first hit opens. Past `limit` it fails with `TooManyRequests`, whose `retryAfter` is the seconds until the window ends. `clientAddress` from `@sleekstack/start` is the client's address: the last `X-Forwarded-For` entry, the one the closest proxy adds (the dev server adds the socket's).

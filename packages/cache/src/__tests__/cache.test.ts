@@ -1,7 +1,7 @@
 import { sqlite } from '@sleekstack/db'
-import { Duration, Effect, Layer, Schema, TestClock, TestContext } from 'effect'
+import { Duration, Effect, Layer, Option, Schema, TestClock, TestContext } from 'effect'
 import { describe, expect, it } from 'vitest'
-import { Cache, cached, databaseCache, invalidate, memoryCache, rateLimit } from '../index'
+import { Cache, cached, databaseCache, invalidate, memoryCache, rateLimit, revalidatePath } from '../index'
 
 const stores = [
   ['memory', memoryCache],
@@ -44,6 +44,22 @@ describe.each(stores)('%s cache', (_, layer) => {
         }),
       ),
     ).toEqual([3, 2])
+  })
+
+  it("revalidatePath drops the shared pages at those paths, every query string included (start's page tags)", async () => {
+    expect(
+      await run(
+        Effect.gen(function* () {
+          const cache = yield* Cache
+          const keep = (key: string, path: string) => cache.set(key, key, Duration.minutes(1), ['page', `page:${path}`])
+          yield* keep('page:/', '/')
+          yield* keep('page:/?p=2', '/')
+          yield* keep('page:/tag/a', '/tag/a')
+          yield* revalidatePath('/')
+          return yield* Effect.forEach(['page:/', 'page:/?p=2', 'page:/tag/a'], cache.get)
+        }),
+      ),
+    ).toEqual([Option.none(), Option.none(), Option.some('page:/tag/a')])
   })
 
   it('an entry keeps its value type through the schema', async () => {

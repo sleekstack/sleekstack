@@ -9,6 +9,7 @@ import { Effect, Layer, Option } from 'effect'
 const act = async <T>(f: () => T | Promise<T>): Promise<T> => await f()
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { builtinEnvironments } from 'vitest/environments'
+import { layOutRows } from './layout'
 
 vi.hoisted(() => {
   process.env.CONDUIT_DB = ':memory:'
@@ -23,6 +24,7 @@ const { ArticleRecord, pushWritten } = await import('../modules/articles')
 const { default: ServerServicesLive } = await import('virtual:sleek/server')
 
 const browser = await builtinEnvironments.jsdom.setup(globalThis, { jsdom: { url: 'http://conduit.test/' } })
+layOutRows()
 afterAll(() => browser.teardown(globalThis))
 
 /** This browser's session cookie. */
@@ -31,6 +33,8 @@ let cookie = ''
 const calls = vi.fn<(id: string) => void>()
 /** When set, a browser call waits for it before reaching the server. */
 let gate: Promise<void> | undefined
+/** Function ids whose next browser call fails as a server error. */
+const failing = new Set<string>()
 
 beforeAll(() => {
   window.scrollTo = vi.fn() as never
@@ -39,8 +43,10 @@ beforeAll(() => {
     headers.set('origin', location.origin)
     if (cookie) headers.set('cookie', cookie)
     const url = new URL(input, location.href)
-    calls(url.pathname.replace('/_sleek/fn/', ''))
+    const id = url.pathname.replace('/_sleek/fn/', '')
+    calls(id)
     await gate
+    if (failing.delete(id)) return new Response('down', { status: 503 })
     return app.fetch(new Request(url, { ...init, headers }))
   })
 })
@@ -151,6 +157,20 @@ describe('article page', () => {
     expect([$('.comment-form'), $('.mod-options'), $('.delete-article')]).toEqual([null, null, null])
     expect(all('.col-md-8 p:not(.card-text)')).toEqual(['Sign in or sign up to add comments on this article.'])
     expect(calls).not.toHaveBeenCalled()
+  })
+
+  it('a failed load shows the error page in the layout, and Try again loads the article', async () => {
+    const writer = await user()
+    const slug = await post(writer.session, 'Flaky')
+    await open('/')
+    failing.add('ArticlesApi.get')
+    await click(`a.preview-link[href="/article/${slug}"]`)
+    expect([all('.article-error h1'), all('.navbar-brand')]).toEqual([
+      ['This article could not be loaded'],
+      ['conduit'],
+    ])
+    await click('.article-error button')
+    expect(all('.banner h1')).toEqual(['Flaky'])
   })
 
   it('another user: Follow and Favorite, a comment posted first, and delete only on their own comment', async () => {
@@ -284,6 +304,56 @@ describe('the byline, the profile header and the comments from the map, with the
 })
 
 describe('editor', () => {
+  /** Waits out the editor's autosave throttle (1 s), so the last edit is saved. */
+  const autosaved = async () => {
+    await act(() => new Promise((resolve) => setTimeout(resolve, 1100)))
+    await flush()
+  }
+  const draftOf = async (target: string, session: string) => (await fn('DraftsApi.get', { target }, session)).value
+
+  it("autosaves the author's draft: a reload restores it, nobody else reads it, and only Publish publishes", async () => {
+    const [writer, other] = [await user(), await user()]
+    cookie = writer.session
+    await open('/editor')
+    await type('input[placeholder="Article Title"]', 'Half done')
+    await type('textarea', 'draft body')
+    await type('.tag-input', 'wip')
+    await enter('.tag-input')
+    await autosaved()
+    const draft = { title: 'Half done', description: '', body: 'draft body', tagList: ['wip'] }
+    expect(await draftOf('', writer.session)).toEqual(draft)
+    expect(await draftOf('', other.session)).toBeNull()
+    const published = await fn('ArticlesApi.list', { author: writer.name }, writer.session)
+    expect(published.value.articlesCount).toBe(0)
+
+    // A reload: the server renders the draft, and the editor hydrates on it.
+    await act(() => nav?.dispose())
+    container.remove()
+    await open('/editor')
+    expect([
+      $<HTMLInputElement>('input[placeholder="Article Title"]')!.value,
+      $<HTMLTextAreaElement>('textarea')!.value,
+      all('.tag-list .tag-pill'),
+    ]).toEqual(['Half done', 'draft body', ['wip']])
+
+    await type(`input[placeholder="What's this article about?"]`, 'soon')
+    await submit('button[type="submit"]')
+    expect(location.pathname).toBe('/article/half-done')
+    expect(await draftOf('', writer.session)).toBeNull()
+  })
+
+  it("an edit's autosave never changes the published article", async () => {
+    const writer = await user()
+    const slug = await post(writer.session, 'Kept', 'published body')
+    cookie = writer.session
+    await open(`/editor/${slug}`)
+    await type('textarea', 'unpublished body')
+    await autosaved()
+    expect((await fn('ArticlesApi.get', { slug }, writer.session)).value.body).toBe('published body')
+    expect((await draftOf(slug, writer.session)).body).toBe('unpublished body')
+    expect(await (await serve(`/editor/${slug}`)).text()).toContain('>unpublished body</textarea>')
+  })
+
   it('creates an article with tags added by Enter, and lands on it', async () => {
     const writer = await user()
     cookie = writer.session
@@ -395,5 +465,40 @@ describe('editor', () => {
     await open('/')
     await settle(() => nav!.navigate(`/editor/${slug}`))
     expect([location.pathname, all('.banner h1')]).toEqual([`/article/${slug}`, ['Not yours']])
+  })
+})
+
+describe('my articles in settings', () => {
+  const titles = () => all('.my-articles tbody td:nth-child(2)')
+
+  it('sorts, filters by title, and deletes the selected rows together', async () => {
+    const [writer, other] = [await user(), await user()]
+    const [bravo, alpha] = [await post(writer.session, 'Bravo'), await post(writer.session, 'Alpha')]
+    await post(writer.session, 'Charlie')
+    await post(other.session, 'Not mine')
+    cookie = writer.session
+    await open('/settings')
+    expect(titles()).toEqual(['Charlie', 'Alpha', 'Bravo']) // server-rendered, newest first
+    expect(calls).not.toHaveBeenCalled()
+
+    await click('.my-articles th:nth-child(2) .sort')
+    expect([titles(), all('.my-articles th[aria-sort=ascending]')]).toEqual([
+      ['Alpha', 'Bravo', 'Charlie'],
+      ['Title ▲'],
+    ])
+    await type('.title-filter', 'r')
+    expect(titles()).toEqual(['Bravo', 'Charlie'])
+
+    await click('.my-articles thead input[type=checkbox]') // selects the rows shown, not the filtered-out one
+    expect(all('.my-articles form button')).toEqual(['Delete selected (2)'])
+    await click('.my-articles input[aria-label="Select Charlie"]')
+    await submit('.my-articles form button')
+    expect([titles(), all('.my-articles form button')]).toEqual([['Charlie'], ['Delete selected (0)']])
+    await type('.title-filter', '')
+    expect(titles()).toEqual(['Alpha', 'Charlie'])
+    expect([
+      (await call('ArticlesApi.get', { slug: bravo }, writer.session)).result._tag,
+      (await call('ArticlesApi.get', { slug: alpha }, writer.session)).result._tag,
+    ]).toEqual(['Failure', 'Success'])
   })
 })

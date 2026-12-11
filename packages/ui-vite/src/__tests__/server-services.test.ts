@@ -272,8 +272,9 @@ const serve = async (extra: Record<string, string> = {}, plugins: Plugin[] = [se
   })
   await server.pluginContainer.buildStart({})
   const load = async (id: string) => {
-    const code = (await server!.pluginContainer.load(`\0${id}`)) as string
-    return code.replaceAll(root, '<root>')
+    // A string, or since Vite 8.4 the load result `{ code }`.
+    const loaded = (await server!.pluginContainer.load(`\0${id}`)) as string | { code: string }
+    return (typeof loaded === 'string' ? loaded : loaded.code).replaceAll(root, '<root>')
   }
   return { server, root, src, load, declaration: path.join(root, 'server.gen.d.ts') }
 }
@@ -322,6 +323,18 @@ describe('server boundary', () => {
     await expect(client(root)).rejects.toThrow(
       'the server-only "src/profiles.layer.ts" is in the browser build: index.html -> src/main.ts -> src/page.ts -> src/profiles.layer.ts',
     )
+    await expect(ssr(root)).resolves.toBeDefined()
+  })
+
+  it('gives the browser only PUBLIC_ variables, and fails its build on a server one, naming file and line', async () => {
+    const root = app(`export const page = import.meta.env.PUBLIC_SITE\n`)
+    fs.writeFileSync(path.join(root, '.env'), 'PUBLIC_SITE=https://site.test\nSECRET_KEY=s3cret\n')
+    const out = JSON.stringify(await client(root))
+    expect([out.includes('https://site.test'), out.includes('s3cret')]).toEqual([true, false])
+    for (const read of ['import.meta.env.SECRET_KEY', 'process.env.SECRET_KEY']) {
+      fs.writeFileSync(path.join(root, 'src/page.ts'), `// the key\nexport const page = ${read}\n`)
+      await expect(client(root)).rejects.toThrow(`src/page.ts:2 reads ${read} in the browser build`)
+    }
     await expect(ssr(root)).resolves.toBeDefined()
   })
 

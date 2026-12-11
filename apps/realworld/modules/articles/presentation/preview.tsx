@@ -5,6 +5,8 @@ import { Effect, Option } from 'effect'
 import { pushWritten, useArticleRecord } from '../application/record'
 import type { Article } from '../domain/model'
 import { ArticleRecord } from '../domain/record'
+import { Avatar } from '../../identity'
+import { previewMessages } from './messages'
 
 /** Favorites or unfavorites `article` on the server, and returns it as the viewer now sees it. */
 export type Toggle = (article: Article) => Effect.Effect<Article, unknown>
@@ -88,7 +90,8 @@ export const FavoriteButton = (props: { article: Article; toggle: Toggle | null;
   <Favorite {...props} />
 )
 
-const ArticlePreview = function* ({
+/** One article's preview: its author, date, heart button, title, description and tags, from its record. */
+export const ArticlePreview = function* ({
   article: listed,
   toggle,
   links,
@@ -98,17 +101,18 @@ const ArticlePreview = function* ({
   links: PreviewLinks
 }) {
   const article = yield* useArticleRecord(listed)
+  const t = yield* previewMessages.use
   return (
     <div class="article-preview">
       <div class="article-meta">
         <Link table={links.table} {...links.profile} href={profileHref(article.author.username)}>
-          {article.author.image && <img src={article.author.image} alt="" />}
+          {article.author.image && <Avatar src={article.author.image} size={32} />}
         </Link>
         <div class="info">
           <Link table={links.table} {...links.profile} href={profileHref(article.author.username)} class="author">
             {article.author.username}
           </Link>
-          <span class="date">{formatDate(article.createdAt)}</span>
+          <span class="date">{t.date(article.createdAt)}</span>
         </div>
         <FavoriteButton article={article} toggle={toggle} links={links} />
       </div>
@@ -120,7 +124,7 @@ const ArticlePreview = function* ({
       >
         <h1>{article.title}</h1>
         <p>{article.description}</p>
-        <span>Read more...</span>
+        <span>{t.t('readMore')}</span>
         <ul class="tag-list">
           {article.tagList.map((t) => (
             <li key={t} class="tag-default tag-pill tag-outline">
@@ -131,6 +135,11 @@ const ArticlePreview = function* ({
       </Link>
     </div>
   )
+}
+
+const NoArticles = function* () {
+  const { t } = yield* previewMessages.use
+  return <div class="article-preview">{t('empty')}</div>
 }
 
 /** One page of previews, or the empty state. `toggle` is `null` for a signed-out viewer; `links` are its link targets. */
@@ -144,7 +153,7 @@ export const ArticlePreviews = ({
   links: PreviewLinks
 }) =>
   articles.length === 0 ? (
-    <div class="article-preview">No articles are here... yet.</div>
+    <NoArticles />
   ) : (
     <>
       {articles.map((a) => (

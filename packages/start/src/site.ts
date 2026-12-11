@@ -1,0 +1,73 @@
+/** One page of a sitemap: its absolute URL, and when it last changed. */
+export interface SitemapEntry {
+  readonly url: string
+  readonly lastModified?: string | Date
+  readonly changeFrequency?: 'always' | 'hourly' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'never'
+  /** From 0 to 1; the default is 0.5. */
+  readonly priority?: number
+}
+
+const ESCAPES: Readonly<Record<string, string>> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&apos;',
+}
+const xml = (s: string) => s.replace(/[&<>"']/g, (c) => ESCAPES[c]!)
+
+/** A sitemap (`application/xml`) of `entries`, for a Controller at `/sitemap.xml`. */
+export const sitemap = (entries: ReadonlyArray<SitemapEntry>): Response => {
+  const url = (e: SitemapEntry) => {
+    const modified = e.lastModified === undefined ? undefined : new Date(e.lastModified).toISOString()
+    return `<url><loc>${xml(e.url)}</loc>${modified ? `<lastmod>${modified}</lastmod>` : ''}${
+      e.changeFrequency ? `<changefreq>${e.changeFrequency}</changefreq>` : ''
+    }${e.priority === undefined ? '' : `<priority>${e.priority}</priority>`}</url>`
+  }
+  return new Response(
+    `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries.map(url).join('\n')}\n</urlset>\n`,
+    { headers: { 'content-type': 'application/xml; charset=utf-8' } },
+  )
+}
+
+type OneOrMany = string | ReadonlyArray<string>
+
+/** A group of `robots.txt` rules: the crawlers it is for (default every one) and the paths they may or may not crawl. */
+export interface RobotsRule {
+  readonly userAgent?: OneOrMany
+  readonly allow?: OneOrMany
+  readonly disallow?: OneOrMany
+}
+
+/** What `robots` writes: its rule groups, and the sitemaps' absolute URLs. */
+export interface Robots {
+  readonly rules: RobotsRule | ReadonlyArray<RobotsRule>
+  readonly sitemap?: OneOrMany
+}
+
+const many = (v: OneOrMany | undefined): ReadonlyArray<string> =>
+  v === undefined ? [] : typeof v === 'string' ? [v] : v
+
+/** A `robots.txt` (`text/plain`) of `robots`, for a Controller at `/robots.txt`. A line break in a value is dropped. */
+export const robots = ({ rules, sitemap: maps }: Robots): Response => {
+  const line = (name: string, value: string) => `${name}: ${value.replace(/[\r\n]/g, '')}`
+  const group = (r: RobotsRule) =>
+    [
+      ...(many(r.userAgent).length ? many(r.userAgent) : ['*']).map((a) => line('User-agent', a)),
+      ...many(r.allow).map((p) => line('Allow', p)),
+      ...many(r.disallow).map((p) => line('Disallow', p)),
+    ].join('\n')
+  const groups = (Array.isArray(rules) ? rules : [rules]) as ReadonlyArray<RobotsRule>
+  const text = [...groups.map(group), ...many(maps).map((m) => line('Sitemap', m))].join('\n\n')
+  return new Response(`${text}\n`, { headers: { 'content-type': 'text/plain; charset=utf-8' } })
+}
+
+/** A web app manifest's members, as the browser reads them (`name`, `start_url`, `icons`, ...). */
+export interface WebManifest {
+  readonly name: string
+  readonly [member: string]: unknown
+}
+
+/** The web app manifest (`application/manifest+json`), for a Controller at `/manifest.webmanifest`. */
+export const manifest = (members: WebManifest): Response =>
+  new Response(JSON.stringify(members), { headers: { 'content-type': 'application/manifest+json' } })

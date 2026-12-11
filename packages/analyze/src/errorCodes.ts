@@ -62,7 +62,10 @@ export const ERROR_CODES: Readonly<Record<AnalyzeCode, ErrorHelp>> = {
   },
   UnhandledError: {
     rule: 'Every tagged error a component can fail with is caught before mount.',
-    fix: ['Handle the error inside the component (`Effect.catchTag`)', 'Map it to a router error or a fallback node'],
+    fix: [
+      'Handle the error inside the component (`Effect.catchTag`)',
+      "Add an `error.tsx` to the page's folder, or map the error to a router error or a fallback node",
+    ],
     docs: UI,
   },
   ConditionalSlot: {

@@ -21,11 +21,14 @@
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
-    "effect": "^3.21.2"
+    "effect": "^3.22.6"
   },
   "devDependencies": {
-    "effect": "^3.21.2",
     "@types/node": "^22.20.1",
-    "vitest": "^4.1.9"
+    "effect": "^3.22.6",
+    "vitest": "^4.1.12"
+  },
+  "dependencies": {
+    "sharp": "^0.35.6"
   }
 }

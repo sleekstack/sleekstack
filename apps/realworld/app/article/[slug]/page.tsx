@@ -2,13 +2,14 @@
 import { type DraftSpec, useDraft } from '@sleekstack/model'
 import { Link, useLoader } from '@sleekstack/router'
 import { useAction, useAtomValue, useFormStatus, useLocal, useSetAtom } from '@sleekstack/ui'
+import { formPost } from '@sleekstack/start/client'
 import { Effect, Either, Option } from 'effect'
 import { table } from 'virtual:sleekstack/routes'
 import { Article, FavoriteButton, formatDate, markdown, type Toggle, useArticle } from '../../../modules/articles'
 import { ArticlesApi, CommentsApi } from 'virtual:sleek/rpc'
 import { type Comment, CommentRecord, enterComments, NewComment, pushComment } from '../../../modules/comments'
-import { type Account, enterProfiles, useProfileRecord } from '../../../modules/identity'
-import { ErrorList, errorsOf, toHome } from '../../../modules/shared/form'
+import { type Account, Avatar, enterProfiles, useProfileRecord } from '../../../modules/identity'
+import { ErrorList, errorsOf, postedErrors, toHome } from '../../../modules/shared/form'
 import { article, authLoaders, comments, editLoaders, profileLoaders, viewer } from '../../../modules/shared/loaders'
 import { code, previewTargets } from '../../_links'
 import { FollowButton } from '../../profile/_profile'
@@ -57,7 +58,7 @@ const ArticleMeta = function* ({ article, me }: { article: Article; me: Account 
         code={code('/profile/[username]')}
         href={profileHref(author.username)}
       >
-        {author.image && <img src={author.image} alt="" />}
+        {author.image && <Avatar src={author.image} size={32} />}
       </Link>
       <div class="info">
         <Link
@@ -107,23 +108,26 @@ const CommentForm = function* ({ slug, me, onAdded }: { slug: string; me: Accoun
   )
   const { pending } = yield* useFormStatus(added)
   const outcome = yield* useAtomValue(added)
+  const posted = yield* postedErrors
   return (
     <>
-      <ErrorList errors={errorsOf(outcome)} />
+      <ErrorList errors={[...posted, ...errorsOf(outcome)]} />
       <form class="card comment-form" action={add}>
+        <input type="hidden" name="slug" value={slug} />
         {/* Read-only while posting: a success clears the Draft, which would drop text typed meanwhile. */}
         <fieldset class="card-block" disabled={pending}>
           <textarea
             class="form-control"
             placeholder="Write a comment..."
             rows={3}
+            name="comment[body]"
             value={draft.field('body')}
             onInput={(e) => setBody(e.currentTarget.value)}
           ></textarea>
         </fieldset>
         <div class="card-footer">
-          {me.image && <img src={me.image} class="comment-author-img" alt="" />}
-          <button class="btn btn-sm btn-primary" type="submit" disabled={pending}>
+          {me.image && <Avatar src={me.image} class="comment-author-img" size={20} />}
+          <button class="btn btn-sm btn-primary" type="submit" disabled={pending} {...formPost(CommentsApi, 'add')}>
             Post Comment
           </button>
         </div>
@@ -157,7 +161,7 @@ const CommentCard = function* ({ slug, id, me }: { slug: string; id: string; me:
           href={profileHref(author.username)}
           class="comment-author"
         >
-          {author.image && <img src={author.image} class="comment-author-img" alt="" />}
+          {author.image && <Avatar src={author.image} class="comment-author-img" size={20} />}
         </Link>{' '}
         <Link
           table={table}
@@ -228,14 +232,14 @@ const Comments = function* ({
 }
 
 const ArticleView = function* () {
-  const shown = yield* Effect.either(useLoader(article))
+  // A failed load renders this folder's error file, which can try again.
+  const loaded = yield* useLoader(article)
   const me = yield* Effect.orElseSucceed(useLoader(viewer), () => null)
-  if (shown._tag === 'Left') return <div class="container page">The article could not be loaded: try again.</div>
-  const a = yield* useArticle(shown.right)
+  const a = yield* useArticle(loaded)
   const listed = yield* Effect.either(useLoader(comments))
   // The byline's and the comments' authors in one entry: the article's load orders them against follows.
   const commenters = Either.getOrElse(listed, () => []).map((c) => c.author)
-  yield* enterProfiles(shown.right, [shown.right.author, ...commenters])
+  yield* enterProfiles(loaded, [loaded.author, ...commenters])
   return (
     <div class="article-page">
       <div class="banner">
@@ -271,3 +275,5 @@ const ArticleView = function* () {
 export default ArticleView
 
 export const loaders = [article, comments]
+
+export { metadata } from './_metadata'

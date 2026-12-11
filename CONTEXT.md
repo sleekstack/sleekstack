@@ -15,12 +15,104 @@ _Avoid_: Provider, factory
 ## Pages
 
 **App Directory**:
-The `app` folder at the project root, laid out as a Next.js app directory: each folder is a URL segment (`[param]`, `[...splat]`, `(group)` adds none), and a `_` file or folder is private. Its special files are `page.tsx`, `layout.tsx`, `not-found.tsx` (root only), `route.ts` (a Controller) and `_defaults.ts`.
+The `app` folder at the project root, laid out as a Next.js app directory: each folder is a URL segment (`[param]`, `[...splat]`, `(group)` adds none), and a `_` file or folder is private. Its special files are `page.tsx`, `layout.tsx`, `loading.tsx`, `error.tsx`, `not-found.tsx` and `global-error.tsx` (root only), `route.ts` (a Controller) and `_defaults.ts`.
 _Avoid_: Routes folder, pages folder
 
 **Page**:
 A `page.tsx` in the App Directory: its default export renders the route at its folder's path, inside the `layout.tsx` files above it. Its route name is its folder, `/article/[slug]`.
 _Avoid_: Route file, view
+
+**Error page**:
+An `error.tsx` in the App Directory: shown inside its folder's layout, with `{ error, retry }`, when a Page in its folder or below fails. `global-error.tsx` at the root catches the root layout too. A redirect or not-found is not an error.
+_Avoid_: Error boundary (the component behind it, `ErrorBoundary`), crash page
+
+**Loading page**:
+A `loading.tsx` in the App Directory: shown inside its folder's layout while a Page below waits on data its route did not load first.
+_Avoid_: Spinner, skeleton route
+
+**Streamed page**:
+A page the server sends in parts: the layout shell first, with its Loading page in place, then each boundary as its Deferred loaders resolve. A page under a `loading.tsx` is streamed; its status is 200 once the shell is sent.
+_Avoid_: Progressive render, chunked page
+
+**Deferred loader**:
+A Page's own Loader when a `loading.tsx` is above it: the server does not wait for it before sending the shell. The browser still runs it before showing the page on navigation.
+_Avoid_: Lazy loader, async loader
+
+**Metadata**:
+A layout's or Page's `metadata` export: its title, description, canonical URL and Open Graph tags, or an Effect that reads them from Loaders. The server puts it in the document head; a Page's tags replace its layouts'.
+_Avoid_: SEO tags, head config
+
+**Middleware**:
+The root `middleware.ts`: an Effect run on the server before every request is routed. It answers the request, rewrites its path, or adds headers to the answer. Browser navigations never reach it, so Loaders still guard them.
+_Avoid_: Interceptor, filter, hook
+
+**Form fallback**:
+`formPost(Service, method)` on a form's submit button: with no script running, the browser posts the form's named fields to that Server Service method, and `start` answers with a redirect to `_next` or back with `?error=<tag>`. Once the script runs, the form's `action` handles the submit.
+_Avoid_: Progressive enhancement layer, no-JS mode
+
+**Site file**:
+A Controller at a name crawlers or browsers ask for: `sitemap.xml`, `robots.txt`, `manifest.webmanifest`, or a page's `opengraph-image.png`.
+_Avoid_: Metadata route, special file
+
+**Fallback face**:
+The `@font-face` `fonts()` writes for each self-hosted family: an installed font scaled to the family's metrics, shown while the family loads so the text does not move.
+_Avoid_: Font stack, system font
+
+**Image size**:
+A stored image served at a width (`?w=`), rounded up to one of `imageWidths`, made once and kept beside the file.
+_Avoid_: Thumbnail, variant, rendition
+
+**After-work**:
+An Effect handed to `after()` in a request: it runs once the response is ready, with the services it was called with, and its failure is only logged. Lost in a crash, unlike a job.
+_Avoid_: Background task, waitUntil, deferred work
+
+**Saved draft**:
+An author's editor Draft kept on the server, one per editor target (an article's slug, `''` for a new article), read only by its author; autosave writes it and publishing drops it.
+_Avoid_: Unpublished article, private article, autosave copy
+
+**Infinite feed**:
+The Global Feed's list: no page links; the next page loads when the last article comes into view, and only the previews near the window are rendered.
+_Avoid_: Endless scroll, lazy list, virtual list (for the feed itself)
+
+**My articles**:
+The table of the viewer's own articles on their settings page: sorted, filtered by title, rows selected and deleted together.
+_Avoid_: Article manager, dashboard, admin list
+
+**Published range**:
+The days the Global Feed is narrowed to, picked with a two-handle slider over the last year; an end at the slider's edge is open.
+_Avoid_: Date filter, time window
+
+**Error overlay**:
+Vite's dev overlay, opened by a failed server render, an error the page reports, or the first `sleekstack check` diagnostic after an edit; it links to the file and line.
+_Avoid_: Red screen, error modal, crash page
+
+**Standalone server**:
+`dist/server/index.js` from `sleekstack build`: `server.ts` bundled with everything but the app's own dependencies, serving the client build and the pages inside its `index.html` with `serve` of `@sleekstack/start/node`.
+_Avoid_: Production build, SSR bundle, output server
+
+**Public variable**:
+An environment variable named `PUBLIC_…`: the browser build gets it through `import.meta.env`, written in when the build runs. Every other variable is server-only, and a browser file reading one fails the build.
+_Avoid_: Client env, VITE_ variable, exposed secret
+
+**Locale segment**:
+The path prefix a language's pages sit under (`/de`): `start`'s `bases` and `startRouter`'s `base` route without it, and pages read it as the router's `Base`, which picks the `Translator` their catalogs give.
+_Avoid_: Locale prefix, i18n route, language folder
+
+**Catalog**:
+A locale's messages by key, text with `{name}` variables or a plural; a translation is decoded against the source catalog's Schema when its module loads.
+_Avoid_: Dictionary, translation file, resource bundle
+
+**Shared page**:
+A Page that exports `revalidate` (or `staticParams`): `start` keeps its signed-out render in the `Cache` and serves it to every signed-out visitor until it expires or `revalidatePath` drops it. A request with a session never reads or writes it.
+_Avoid_: ISR, static page, page cache entry
+
+**Slot**:
+A `@name` folder beside a `layout.tsx`: the layout's `name` prop, showing the slot's `default.tsx` until an Intercepting route fills it.
+_Avoid_: Parallel route (Next.js's name for the same folder), outlet
+
+**Intercepting route**:
+A `page.tsx` in a Slot under a `(.)`, `(..)` or `(...)` folder: on a navigation in the browser from a page under the Slot's layout, it renders in the Slot while the page shown stays. A request for its URL renders the route's own page.
+_Avoid_: Modal route, overlay route
 
 **Loader**:
 `loader(key, schema, effect)`: a named Effect a Page or layout declares in `loaders`. The server runs it and sends its encoded result with the page; the browser runs it on navigation. Read with `useLoader`.

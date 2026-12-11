@@ -72,3 +72,11 @@ export const cached =
 /** Drops every entry of the app's `Cache` tagged with one of `tags`. */
 export const invalidate = (...tags: ReadonlyArray<string>): Effect.Effect<void, never, Cache> =>
   Effect.flatMap(Cache, (cache) => Effect.forEach(tags, cache.invalidate, { discard: true }))
+
+/**
+ * Drops the pages `start`'s page cache shares at each of `paths` (every query string), so the next visitor gets a fresh
+ * render. Revalidating a tag is `invalidate`: every shared page carries the tag `page`.
+ */
+export const revalidatePath = (...paths: ReadonlyArray<string>): Effect.Effect<void, never, Cache> =>
+  // `start` tags each shared page `page:<pathname>` (its `pageTag`).
+  invalidate(...paths.map((path) => `page:${path}`))

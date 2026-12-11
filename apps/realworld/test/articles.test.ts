@@ -109,13 +109,16 @@ describe('create, get and update', () => {
 type Ops = Effect.Effect.Success<typeof people>
 
 describe('list and feed', () => {
-  /** Alice writes a (tag x) then c (tags x, y); Bob writes b (tag x) between them; Bob favorites c. */
+  /**
+   * Alice writes a (tag x) then c (tags x, y); Bob writes b (tag x) between them; Bob favorites c. A day apart, from
+   * 1970-01-01 (the test clock's start).
+   */
   const seeded = Effect.gen(function* () {
     const ops = yield* people
     yield* ops.alice(articles.create(draft('a', ['x'])))
-    yield* TestClock.adjust(1000)
+    yield* TestClock.adjust('1 day')
     yield* ops.bob(articles.create(draft('b', ['x'])))
-    yield* TestClock.adjust(1000)
+    yield* TestClock.adjust('1 day')
     yield* ops.alice(articles.create(draft('c', ['x', 'y'])))
     yield* ops.bob(articles.favorite('c'))
     return ops
@@ -137,6 +140,9 @@ describe('list and feed', () => {
     ['a huge limit, clamped to 100', { limit: '100000' }, [['c', 'b', 'a'], 3]],
     ['a negative offset, clamped to 0', { limit: 1, offset: -5 }, [['c'], 3]],
     ['limit and offset paging', { limit: '1', offset: '1' }, [['b'], 3]],
+    ['published since a day', { since: '1970-01-02' }, [['c', 'b'], 2]],
+    ['published until a day, that day included', { until: '1970-01-02' }, [['b', 'a'], 2]],
+    ['published on one day', { since: '1970-01-02', until: '1970-01-02' }, [['b'], 1]],
   ])('lists %s', async (_, query, expected) => {
     expect(slugsOf(await run(Effect.zipRight(seeded, anon(articles.list(query)))))).toEqual(expected)
   })

@@ -7,6 +7,7 @@ export {
   type Hits,
   invalidate,
   makeCache,
+  revalidatePath,
   type Ttl,
 } from './cache.js'
 export { databaseCache, databaseStore } from './database.js'

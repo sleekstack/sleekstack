@@ -1,13 +1,21 @@
 /** @jsxImportSource @sleekstack/ui */
 import { type DraftSpec, useDraft } from '@sleekstack/model'
+import { useThrottler } from '@sleekstack/pacer'
 import { useLoader } from '@sleekstack/router'
-import { useAction, useAtomValue, useFormStatus, useSetAtom } from '@sleekstack/ui'
-import { Effect, Option, Schema } from 'effect'
-import { ArticlesApi } from 'virtual:sleek/rpc'
-import { Article, ArticleRecord, type NewArticle, pushWritten, useArticle } from '../../../modules/articles'
+import { useAction, useAtomValue, useEffect, useFormStatus, useSetAtom } from '@sleekstack/ui'
+import { Effect, Option, Runtime, Schema } from 'effect'
+import { ArticlesApi, DraftsApi } from 'virtual:sleek/rpc'
+import {
+  type Article,
+  type ArticleDraft,
+  ArticleRecord,
+  type NewArticle,
+  pushWritten,
+  useArticle,
+} from '../../../modules/articles'
 import { Field } from '../../../modules/shared/field'
 import { ErrorList, errorsOf, toPage } from '../../../modules/shared/form'
-import { editable } from '../../../modules/shared/loaders'
+import { editable, savedDraft } from '../../../modules/shared/loaders'
 
 const articleHref = (slug: string) => `/article/${encodeURIComponent(slug)}`
 
@@ -21,11 +29,11 @@ const EditorForm = Schema.Struct({
 })
 type EditorForm = typeof EditorForm.Type
 
-// Seeded from the Article record of an edit, blank for a new article (`None`).
+// Seeded from the author's saved draft, else the article being edited, else blank (`None`).
 const EditorDraft = {
   schema: () => EditorForm,
-  create: (record) => {
-    const a = Option.getOrNull(record)
+  create: (seed) => {
+    const a = Option.getOrNull(seed)
     return {
       title: a?.title ?? '',
       description: a?.description ?? '',
@@ -35,19 +43,44 @@ const EditorDraft = {
     }
   },
   toDto: ({ title, description, body, tagList }) => Effect.succeed({ title, description, body, tagList }),
-} satisfies DraftSpec<EditorForm, NewArticle, Option.Option<Article>>
+} satisfies DraftSpec<EditorForm, NewArticle, Option.Option<ArticleDraft>>
 
-/** A new article (`article` null) or an edit of `article`; a save lands on the saved article. */
-const Editor = function* ({ article }: { article: Article | null }) {
+// Autosave: at most one save a second while the author types, the last edit always saved.
+const AUTOSAVE_MS = 1000
+
+/**
+ * A new article (`article` null) or an edit of `article`, opened on the author's saved draft when there is one. Each
+ * edit is autosaved to that draft, which only the author reads; only Publish Article sends the article, and a publish
+ * lands on the saved article.
+ */
+const Editor = function* ({ article, saved }: { article: Article | null; saved: ArticleDraft | null }) {
   const api = yield* ArticlesApi
-  const draft = yield* useDraft(EditorDraft, article ? ArticleRecord.atom(article.slug) : Option.none())
+  const drafts = yield* DraftsApi
+  const runtime = yield* Effect.runtime<never>()
+  const target = article?.slug ?? ''
+  const draft = yield* useDraft(EditorDraft, Option.fromNullable(saved ?? article))
+  const autosave = yield* useThrottler(
+    (fields: ArticleDraft) => Runtime.runFork(runtime)(Effect.ignore(drafts.save({ target, draft: fields }))),
+    { wait: AUTOSAVE_MS },
+  )
+  // Follows every field: an edit (not the seed) is saved, never published.
+  yield* useEffect(function* () {
+    const fields = {
+      title: yield* useAtomValue(draft.field('title')),
+      description: yield* useAtomValue(draft.field('description')),
+      body: yield* useAtomValue(draft.field('body')),
+      tagList: yield* useAtomValue(draft.field('tagList')),
+    }
+    if (yield* useAtomValue(draft.dirty)) autosave.maybeExecute(fields)
+  })
   const setBody = yield* useSetAtom(draft.field('body'))
   const setTag = yield* useSetAtom(draft.field('tag'))
   const tagList = yield* useAtomValue(draft.field('tagList'))
   const setTags = yield* useSetAtom(draft.field('tagList'))
   // The answer is pushed; a new title gives a new slug, a new id, so the old one is evicted.
-  const [saved, save] = yield* useAction(() =>
-    Effect.flatMap(draft.toDto(), (dto) =>
+  // Publishing drops the draft on the server: a save still waiting must not bring it back.
+  const [published, publish] = yield* useAction(() =>
+    Effect.flatMap(Effect.zipRight(Effect.sync(autosave.cancel), draft.toDto()), (dto) =>
       article
         ? Effect.tap(api.update({ slug: article.slug, article: dto }), (a) =>
             Effect.zipRight(pushWritten(a), a.slug === article.slug ? Effect.void : ArticleRecord.evict(article.slug)),
@@ -55,15 +88,15 @@ const Editor = function* ({ article }: { article: Article | null }) {
         : Effect.tap(api.create(dto), pushWritten),
     ),
   )
-  const { pending } = yield* useFormStatus(saved)
-  const outcome = yield* useAtomValue(saved)
+  const { pending } = yield* useFormStatus(published)
+  const outcome = yield* useAtomValue(published)
   return (
     <div class="editor-page">
       <div class="container page">
         <div class="row">
           <div class="col-md-10 offset-md-1 col-xs-12">
             <ErrorList errors={errorsOf(outcome)} />
-            <form action={toPage(saved, save, (a) => articleHref(a.slug))}>
+            <form action={toPage(published, publish, (a) => articleHref(a.slug))}>
               <fieldset disabled={pending}>
                 <Field value={draft.field('title')} placeholder="Article Title" />
                 <Field value={draft.field('description')} placeholder="What's this article about?" />
@@ -118,10 +151,15 @@ const Editor = function* ({ article }: { article: Article | null }) {
   )
 }
 
-export const NewArticlePage = () => <Editor article={null} />
+// A draft that could not be loaded opens the editor without it.
+const useSaved = Effect.orElseSucceed(useLoader(savedDraft), () => null)
+
+export const NewArticlePage = function* () {
+  return <Editor article={null} saved={yield* useSaved} />
+}
 
 export const EditArticlePage = function* () {
   const a = yield* Effect.either(useLoader(editable))
   if (a._tag === 'Left') return <div class="container page">The article could not be loaded: try again.</div>
-  return <Editor article={yield* useArticle(a.right)} />
+  return <Editor article={yield* useArticle(a.right)} saved={yield* useSaved} />
 }

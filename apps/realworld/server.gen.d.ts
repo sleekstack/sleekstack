@@ -1,10 +1,10 @@
 // Written by @sleekstack/ui-vite from the Controllers, the RPC Files, and the Layer Files; do not edit.
 declare module 'virtual:sleek/server' {
-  const layer: import('effect').Layer.Layer<import('virtual:sleek/rpc').ArticlesApi | import('virtual:sleek/rpc').CommentsApi | import('virtual:sleek/rpc').IdentityApi | import('virtual:sleek/rpc').NotificationsApi>
+  const layer: import('effect').Layer.Layer<import('virtual:sleek/rpc').ArticlesApi | import('virtual:sleek/rpc').CommentsApi | import('virtual:sleek/rpc').DraftsApi | import('virtual:sleek/rpc').IdentityApi | import('virtual:sleek/rpc').NotificationsApi>
   export default layer
 }
 declare module 'virtual:sleek/server-registry' {
-  const services: ReadonlyArray<import('@sleekstack/start/client').ServerServiceEntryOf<typeof import('virtual:sleek/rpc').ArticlesApi | typeof import('virtual:sleek/rpc').CommentsApi | typeof import('virtual:sleek/rpc').IdentityApi | typeof import('virtual:sleek/rpc').NotificationsApi>>
+  const services: ReadonlyArray<import('@sleekstack/start/client').ServerServiceEntryOf<typeof import('virtual:sleek/rpc').ArticlesApi | typeof import('virtual:sleek/rpc').CommentsApi | typeof import('virtual:sleek/rpc').DraftsApi | typeof import('virtual:sleek/rpc').IdentityApi | typeof import('virtual:sleek/rpc').NotificationsApi>>
   export default services
 }
 declare module 'virtual:sleek/rpc' {
@@ -16,6 +16,10 @@ declare module 'virtual:sleek/rpc' {
     readonly 'virtual:sleek/rpc': "CommentsApi"
   }
   export const CommentsApi: import('effect').Context.Tag<CommentsApi, import('@sleekstack/start').GeneratedServiceShape<Pick<typeof import("./server/comments-api.rpc"), "add" | "delete" | "list">>>
+  export interface DraftsApi {
+    readonly 'virtual:sleek/rpc': "DraftsApi"
+  }
+  export const DraftsApi: import('effect').Context.Tag<DraftsApi, import('@sleekstack/start').GeneratedServiceShape<Pick<typeof import("./server/drafts-api.rpc"), "get" | "save">>>
   export interface IdentityApi {
     readonly 'virtual:sleek/rpc': "IdentityApi"
   }
@@ -30,6 +34,7 @@ declare module 'virtual:sleek/server-app' {
   export interface GeneratedServices {
     readonly ArticlesApi: import('virtual:sleek/rpc').ArticlesApi
     readonly CommentsApi: import('virtual:sleek/rpc').CommentsApi
+    readonly DraftsApi: import('virtual:sleek/rpc').DraftsApi
     readonly IdentityApi: import('virtual:sleek/rpc').IdentityApi
     readonly NotificationsApi: import('virtual:sleek/rpc').NotificationsApi
   }
@@ -53,8 +58,12 @@ declare module 'virtual:sleek/server-app' {
     readonly "/api/users": "/api/users"
     readonly "/api/users/login": "/api/users/login"
     readonly "/api/[...rest]": "/api/*rest"
+    readonly "/article/[slug]/opengraph-image.png": "/article/:slug/opengraph-image.png"
     readonly "/healthz": "/healthz"
     readonly "/live/notifications": "/live/notifications"
+    readonly "/manifest.webmanifest": "/manifest.webmanifest"
+    readonly "/robots.txt": "/robots.txt"
+    readonly "/sitemap.xml": "/sitemap.xml"
     readonly "/uploads": "/uploads"
     readonly "/uploads/[...key]": "/uploads/*key"
   }
@@ -76,8 +85,12 @@ declare module 'virtual:sleek/server-app' {
     readonly "/api/users": typeof import("./app/api/users/route")
     readonly "/api/users/login": typeof import("./app/api/users/login/route")
     readonly "/api/[...rest]": typeof import("./app/api/[...rest]/route")
+    readonly "/article/[slug]/opengraph-image.png": typeof import("./app/article/[slug]/opengraph-image.png/route")
     readonly "/healthz": typeof import("./app/healthz/route")
     readonly "/live/notifications": typeof import("./app/live/notifications/route")
+    readonly "/manifest.webmanifest": typeof import("./app/manifest.webmanifest/route")
+    readonly "/robots.txt": typeof import("./app/robots.txt/route")
+    readonly "/sitemap.xml": typeof import("./app/sitemap.xml/route")
     readonly "/uploads": typeof import("./app/uploads/route")
     readonly "/uploads/[...key]": typeof import("./app/uploads/[...key]/route")
   }

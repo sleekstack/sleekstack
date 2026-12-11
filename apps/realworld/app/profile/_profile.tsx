@@ -1,10 +1,11 @@
 /** @jsxImportSource @sleekstack/ui */
 import { Link, useLoader } from '@sleekstack/router'
 import { useAction, useFormStatus } from '@sleekstack/ui'
+import { formPost } from '@sleekstack/start/client'
 import { Effect } from 'effect'
 import { table } from 'virtual:sleekstack/routes'
 import { IdentityApi } from 'virtual:sleek/rpc'
-import { enterProfiles, type Profile, pushFollowed, useProfileRecord } from '../../modules/identity'
+import { Avatar, enterProfiles, type Profile, pushFollowed, useProfileRecord } from '../../modules/identity'
 import {
   type ArticleSource,
   authLoaders,
@@ -46,7 +47,13 @@ const Follow = function* ({ user, signedIn }: { user: Profile; signedIn: boolean
     )
   return (
     <form class="follow" action={run}>
-      <button class={style} type="submit" disabled={pending}>
+      <input type="hidden" name="username" value={user.username} />
+      <button
+        class={style}
+        type="submit"
+        disabled={pending}
+        {...formPost(IdentityApi, user.following ? 'unfollow' : 'follow')}
+      >
         {label}
       </button>
     </form>
@@ -69,7 +76,7 @@ const ProfileView = function* ({ favorites }: { favorites: boolean }) {
         <div class="container">
           <div class="row">
             <div class="col-xs-12 col-md-10 offset-md-1">
-              {user.image && <img src={user.image} class="user-img" alt="" />}
+              {user.image && <Avatar src={user.image} class="user-img" size={100} />}
               <h4>{user.username}</h4>
               {user.bio && <p>{user.bio}</p>}
               {me?.username === user.username ? (

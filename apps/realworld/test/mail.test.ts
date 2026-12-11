@@ -78,10 +78,10 @@ describe('account recovery', () => {
     expect(outcomes).toEqual(['Right', 'Left'])
   })
 
-  it('a reset link sets a new password once; an unknown email mails nothing', async () => {
+  it('a reset link sets a new password once, ending every session; an unknown email mails nothing', async () => {
     const outcome = await run(
       Effect.gen(function* () {
-        yield* user('ann')
+        const old = yield* user('ann')
         yield* runPending
         const before = (yield* SentMail).length
         yield* requestPasswordReset('nobody@x.io')
@@ -92,10 +92,11 @@ describe('account recovery', () => {
         yield* resetPassword({ token, password: 'new-secret' })
         const again = yield* Effect.flip(resetPassword({ token, password: 'other' }))
         const signedIn = yield* login({ email: 'ann@x.io', password: 'new-secret' })
-        return [mailed, again.errors, signedIn.username]
+        const stale = yield* Effect.flip(Effect.provide(requireViewer, ViewerLive(old.token)))
+        return [mailed, again.errors, signedIn.username, stale._tag]
       }),
     )
-    expect(outcome).toEqual([1, { link: ['is invalid or has expired'] }, 'ann'])
+    expect(outcome).toEqual([1, { link: ['is invalid or has expired'] }, 'ann', 'Unauthorized'])
   })
 })
 

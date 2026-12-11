@@ -1,0 +1,28 @@
+---
+title: Table
+description: Sortable, filterable, selectable tables in components, with TanStack Table bound to @sleekstack/ui by @sleekstack/table.
+---
+
+`@sleekstack/table` binds [TanStack Table](https://tanstack.com/table) (v9) to `@sleekstack/ui` components, the way `@sleekstack/pacer` binds Pacer. Features, column helpers, sort and filter functions and row models come from `@tanstack/table-core`; the binding is one hook.
+
+| Export              | What it does                                                                                                   |
+| ------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `useTable(options)` | One `Table` per component instance, built from the first run's `features` and given each run's options; a change to its state re-runs the component |
+
+The table owns its state: sorting, filters and the selected rows. Keep `data` and `columns` the same arrays between runs that do not change them, since a new array rebuilds the rows. A component's host element is not allowed between `<tr>` and its cells, so a header or cell inside the table is a called function, not a component; a component inside a cell, such as a `Link`, is fine.
+
+## My articles
+
+The settings page lists the viewer's own articles, server-rendered from the `myArticles` loader. The headers sort, the search box filters by title, and the checkboxes select rows for **Delete selected**. Select all selects the rows shown, so a filtered-out article is never deleted by accident. A deleted row leaves the table; a row the server refused stays selected, with its error shown:
+
+<include>../../../realworld/app/(guarded)/settings/_my-articles.tsx</include>
+
+<include>../../../realworld/app/(guarded)/settings/page.tsx</include>
+
+<include>../../../realworld/modules/shared/loaders.ts</include>
+
+## Testing
+
+The settings test sorts, filters, selects and deletes, then asks the server which articles are gone:
+
+<include>../../../realworld/test/article.test.ts</include>

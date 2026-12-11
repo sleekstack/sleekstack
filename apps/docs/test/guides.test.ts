@@ -21,6 +21,10 @@ const scope = [
   'forms',
   'models',
   'queries',
+  'pacer',
+  'virtual',
+  'table',
+  'ranger',
   'server',
   'database',
   'auth',
@@ -34,11 +38,14 @@ const scope = [
   'notifications',
   'realtime',
   'storage',
+  'i18n',
   'controllers',
   'testing',
   'cli',
+  'deploy',
   'errors',
   'vite',
+  'upgrading',
 ]
 
 describe('guides', () => {
@@ -52,6 +59,15 @@ describe('guides', () => {
 
   it('have no inline code fences; code comes from includes', () => {
     expect(guides.filter((f) => /^\s*(```|~~~)/m.test(read(f)))).toEqual([])
+  })
+
+  it('name every package of the repo', () => {
+    const packages = readdirSync(join(repoRoot, 'packages')).flatMap((dir) => {
+      const manifest = join(repoRoot, 'packages', dir, 'package.json')
+      return existsSync(manifest) ? [JSON.parse(readFileSync(manifest, 'utf8')).name as string] : []
+    })
+    const text = guides.map(read).join('\n')
+    expect(packages.filter((name) => !new RegExp(`${name.replace('/', '\\/')}(?![\\w-])`).test(text))).toEqual([])
   })
 
   it('include only existing files of the realworld app', () => {

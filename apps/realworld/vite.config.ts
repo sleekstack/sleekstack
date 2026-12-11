@@ -1,16 +1,48 @@
 import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { serverServices, sleekstack } from '@sleekstack/ui-vite'
+import { fonts, serverServices, sleekstack } from '@sleekstack/ui-vite'
 import { defineConfig } from 'vitest/config'
 import { devMiddleware } from './dev'
 
 /** `virtual:sleekstack/routes` from `app/`: the file-routes plugin alone, the only part of `sleekstack()` used here. */
 export const routes = () => sleekstack().filter((p) => p.name === 'sleekstack:routes')
 
+/** Conduit's fonts, served from `public/fonts/`: the brand, body and article text show their metric-matched fallback while they load. */
+const conduitFonts = fonts([
+  {
+    family: 'Titillium Web',
+    files: [{ src: '/fonts/titillium-web-700.woff2', weight: 700, preload: true }],
+    selector: '.navbar-brand, .logo-font',
+  },
+  {
+    family: 'Source Sans Pro',
+    files: [
+      { src: '/fonts/source-sans-pro-400.woff2', preload: true },
+      { src: '/fonts/source-sans-pro-300.woff2', weight: 300 },
+      { src: '/fonts/source-sans-pro-600.woff2', weight: 600 },
+      { src: '/fonts/source-sans-pro-700.woff2', weight: 700 },
+      { src: '/fonts/source-sans-pro-300-italic.woff2', weight: 300, style: 'italic' },
+      { src: '/fonts/source-sans-pro-400-italic.woff2', style: 'italic' },
+      { src: '/fonts/source-sans-pro-600-italic.woff2', weight: 600, style: 'italic' },
+      { src: '/fonts/source-sans-pro-700-italic.woff2', weight: 700, style: 'italic' },
+    ],
+    selector: 'body',
+  },
+  {
+    family: 'Source Serif Pro',
+    files: [{ src: '/fonts/source-serif-pro-400.woff2' }, { src: '/fonts/source-serif-pro-700.woff2', weight: 700 }],
+    fallback: 'Times New Roman',
+    selector: '.article-content',
+  },
+  // One variable file draws every weight.
+  { family: 'Merriweather Sans', files: [{ src: '/fonts/merriweather-sans.woff2', weight: '300 800' }] },
+])
+
 export default defineConfig({
   plugins: [
     routes(),
+    conduitFonts,
     // Server Services and Controllers: generates `virtual:sleek/server`, its registry and `virtual:sleek/rpc` from the
     // RPC Files and `virtual:sleek/server-app` from the Controllers in `app/`, and keeps server files out of the browser.
     serverServices(),

@@ -1,6 +1,6 @@
 ---
 title: Forms
-description: Drafts, actions and form errors.
+description: Drafts, actions, form errors, and forms that work with JavaScript off.
 ---
 
 A form edits a Draft and submits it with an action.
@@ -26,3 +26,13 @@ A field is an input bound to a field atom:
 ## Sign in and sign up
 
 <include>../../../realworld/app/_auth.tsx</include>
+
+## Without JavaScript
+
+A form works before its script runs, or with JavaScript off, when its submit button carries `formPost(Service, method)` from `@sleekstack/start/client`. That sets the button's `formaction` and `formmethod`, so the browser posts the form's named fields to the Server Service method. The fields are the method's input: `a[b]` names nest, and every value is a string. A hidden `_next` field names where a success goes; without one, and after a failure, the browser goes back to the page it posted from. A failure comes back as `?error=<tag>`, and the page shows its own message for that tag (`postedErrors` above). Once the script runs, the form's `action` takes over and the button's fallback is never used.
+
+The sign-in and sign-up forms above, the comment form and the follow button each carry one. The test submits them as a browser with no script would:
+
+<include>../../../realworld/test/no-script.test.ts</include>
+
+`start` serves these posts at `/_sleek/form/<Tag id>.<method>`, with the same checks as a call from a script: the same origin only, a known method, and the body limit. Only form fields are read, so a file input still needs JavaScript.

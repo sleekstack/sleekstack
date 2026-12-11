@@ -89,9 +89,10 @@ export const resetPassword = (input: { readonly token: string; readonly password
       state: (sub) => Effect.map(userRow(sub), Option.map(resetState)),
     }).pipe(Effect.catchTag('InvalidToken', () => Effect.fail(invalidLink())))
     const hash = yield* hashPassword(input.password)
-    yield* Effect.flatMap(Db, (sql) => sql`UPDATE users SET password_hash = ${hash} WHERE id = ${id}`).pipe(
-      Effect.orDie,
-    )
+    yield* Effect.flatMap(
+      Db,
+      (sql) => sql`UPDATE users SET password_hash = ${hash}, session_epoch = session_epoch + 1 WHERE id = ${id}`,
+    ).pipe(Effect.orDie)
   })
 
 /** Mails the confirm link, valid for three days and spent by the confirmation or an email change. */

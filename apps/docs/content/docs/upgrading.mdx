@@ -1,0 +1,40 @@
+---
+title: Upgrading
+description: What an app changes for each breaking change, newest first.
+---
+
+Each section is one breaking change: what changed, and what an app does about it. A change that only adds is not here.
+
+## Effect 3.22
+
+Every package now needs `effect` 3.22.6 or later, and the Effect packages that `@sleekstack/db` and `@sleekstack/observability` use moved with it: `@effect/platform` 0.97, `@effect/sql` 0.52, `@effect/sql-pg` 0.53, `@effect/experimental` 0.61 and `@effect/opentelemetry` 0.64.
+
+Raise `effect` in the app's `package.json` to `^3.22.6`, and any of those Effect packages the app depends on itself to the same versions. Nothing in the app's code changes.
+
+## Vite 8.1
+
+`@sleekstack/ui-vite` needs `vite` 8.1.6 or later, the first without its published advisories. Raise `vite` in the app's `package.json`.
+
+## Cross-site writes on a CORS path
+
+A [CORS path](/docs/security) used to skip the cross-site write check for every origin. Now only a write from an origin its options allow skips it; a cross-site write from any other origin is refused with 403, as on every other path. With `origin: '*'` nothing changes.
+
+An app whose CORS path lists its origins changes nothing, unless another origin's browser pages wrote to it: add that origin to `origin`.
+
+## Public variables
+
+The browser build gets only variables named `PUBLIC_` (Vite's own default was `VITE_`), and an app file in the browser build that reads any other variable fails the build with its file and line. See [Public variables](/docs/config#public-variables).
+
+Rename each variable the browser reads to start with `PUBLIC_`, in the `.env` files and where it is read, and keep everything else on the server. An app that wants another prefix sets `envPrefix` in its Vite config.
+
+## A route match carries the query string
+
+A route `Match` has a `search` field, the query string with its `?`. Code that only reads matches changes nothing; code that builds a `Match` object itself adds `search: ''`.
+
+## The router reports what it cannot show
+
+Without an `onError`, `startRouter` used to drop an error it could not show. It now hands it to the browser's `reportError`, so it reaches the console and the [error overlay](/docs/vite#errors-in-the-browser). Pass `onError` to `startRouter` to keep the old behavior or to send it elsewhere. A test environment without `reportError` (jsdom) needs a stub when such an error is expected.
+
+## Realworld: tokens name a session
+
+This change is the realworld app's, not a package's. Its tokens now name a session epoch ([Users and tokens](/docs/auth#users-and-tokens)), so a token signed before it is refused once. After deploying it, every user signs in again, and REST clients fetch a new token.

@@ -42,6 +42,10 @@ jobs:
       - name: Install
         run: pnpm install
 
+      # Fails on a published advisory of moderate severity or worse in any dependency, dev tools included.
+      - name: Audit dependencies
+        run: pnpm audit --audit-level moderate
+
       - name: Format
         run: pnpm format:check
 
@@ -59,6 +63,10 @@ jobs:
 
       - name: Build realworld
         run: pnpm --filter realworld build
+
+      # Reported, not gated: a runner's timings vary too much for a threshold. The size budget is gated, in realworld's tests.
+      - name: Benchmarks
+        run: pnpm bench
 
       - name: Build docs
         run: pnpm --filter docs build

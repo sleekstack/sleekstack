@@ -31,6 +31,8 @@ const methods = {
     }),
   find: ({ id }: { readonly id: string }): Effect.Effect<string, Missing> => Effect.fail(new Missing({ id })),
   boom: (): Effect.Effect<string, string> => Effect.fail('boom'),
+  save: ({ id, note }: { readonly id: string; readonly note: { readonly text: string } }) =>
+    Effect.flatMap(Cookies, (c) => Effect.as(Effect.orDie(c.set('saved', `${id}-${note.text}`)), 'ok')),
 }
 class Comments extends Context.Tag('Comments')<Comments, GeneratedServiceShape<typeof methods>>() {}
 
@@ -44,6 +46,10 @@ const comments: DiscoveredService = {
       whoami: { input: Schema.Void, success: Schema.String },
       find: { input: Schema.Struct({ id: Schema.String }), success: Schema.String, error: Missing },
       boom: { input: Schema.Void, success: Schema.String },
+      save: {
+        input: Schema.Struct({ id: Schema.String, note: Schema.Struct({ text: Schema.String }) }),
+        success: Schema.String,
+      },
     },
   },
   layer: serviceLayer(Comments, methods, wrap),
@@ -142,5 +148,56 @@ describe('the wire', () => {
   it('a body past 1 MiB answers 413', async () => {
     const res = await call(start(), 'Comments.find', JSON.stringify({ id: 'x'.repeat(1024 * 1024) }))
     expect(res.status).toBe(413)
+  })
+})
+
+describe('forms without JavaScript', () => {
+  const post = (id: string, fields: string, headers: Record<string, string> = {}) =>
+    start().fetch(
+      new Request(`${origin}/_sleek/form/${id}`, {
+        method: 'POST',
+        body: fields,
+        headers: {
+          origin,
+          referer: `${origin}/edit?x=1`,
+          'content-type': 'application/x-www-form-urlencoded',
+          ...headers,
+        },
+      }),
+    )
+  const answer = async (res: Response) => [res.status, res.headers.get('location'), res.headers.getSetCookie()]
+
+  it('posts the fields (a[b] nested) as the input, then goes to _next with the cookies the method set', async () => {
+    expect(await answer(await post('Comments.save', 'id=a&note%5Btext%5D=hi&_next=%2Fdone'))).toEqual([
+      303,
+      '/done',
+      ['saved=a-hi'],
+    ])
+  })
+
+  it('a declared failure or undecodable input goes back with its tag; back is the Referer on this origin', async () => {
+    expect(await answer(await post('Comments.find', 'id=z&_next=/done'))).toEqual([303, '/edit?x=1&error=Missing', []])
+    expect(await answer(await post('Comments.save', 'note%5Btext%5D=hi'))).toEqual([
+      303,
+      '/edit?x=1&error=DecodeError',
+      [],
+    ])
+    const elsewhere = await post('Comments.find', 'id=z', { referer: 'https://other.test/x' })
+    expect(await answer(elsewhere)).toEqual([303, '/?error=Missing', []])
+  })
+
+  it('_next must be a path on this origin', async () => {
+    for (const next of ['//evil.test/x', 'https://evil.test/x', `${origin}//evil.test`, '/\\evil.test'])
+      expect(
+        (await post('Comments.save', `id=a&note%5Btext%5D=b&_next=${encodeURIComponent(next)}`)).headers.get(
+          'location',
+        ),
+      ).toBe('/edit?x=1')
+  })
+
+  it('refuses another origin, another method, and an unknown id', async () => {
+    expect((await post('Comments.save', 'id=a', { origin: 'https://other.test' })).status).toBe(403)
+    expect((await start().fetch(new Request(`${origin}/_sleek/form/Comments.save`))).status).toBe(405)
+    expect((await post('Comments.nope', 'id=a')).status).toBe(404)
   })
 })

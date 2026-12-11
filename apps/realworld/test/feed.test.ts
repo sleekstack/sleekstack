@@ -8,6 +8,7 @@ import { Layer, Option } from 'effect'
 const act = async <T>(f: () => T | Promise<T>): Promise<T> => await f()
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { builtinEnvironments } from 'vitest/environments'
+import { layOutRows } from './layout'
 
 vi.hoisted(() => {
   process.env.CONDUIT_DB = ':memory:'
@@ -20,6 +21,7 @@ const { ArticleRecord } = await import('../modules/articles')
 const { default: ServerServicesLive } = await import('virtual:sleek/server')
 
 const browser = await builtinEnvironments.jsdom.setup(globalThis, { jsdom: { url: 'http://conduit.test/' } })
+layOutRows()
 afterAll(() => browser.teardown(globalThis))
 
 /** This browser's session cookie. */
@@ -116,6 +118,22 @@ const submit = (selector: string) =>
   act_(() => container.querySelector<HTMLElement>(selector)!.closest('form')!.requestSubmit())
 
 describe('home feeds', () => {
+  it('the tag search filters the sidebar once typing pauses, not on every key', async () => {
+    const a = await user()
+    await post(a.session, 'Searched', ['dragons', 'drakes', 'wyrms'])
+    await open('/')
+    const search = container.querySelector<HTMLInputElement>('.sidebar .tag-search')!
+    const tags = () => all('.sidebar .tag-list a').filter((t) => ['dragons', 'drakes', 'wyrms'].includes(t))
+    await act_(() => {
+      search.value = 'DR'
+      search.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(tags()).toEqual(['dragons', 'drakes', 'wyrms'])
+    await act(() => new Promise((resolve) => setTimeout(resolve, 300)))
+    await flush()
+    expect(tags()).toEqual(['dragons', 'drakes'])
+  })
+
   it('anonymous: the Global Feed, server-rendered with the tags and hydrated with no call; Home is /', async () => {
     const a = await user()
     await post(a.session, 'Anon one', ['dragons'])
@@ -142,6 +160,30 @@ describe('home feeds', () => {
     await act_(() => nav!.navigate('/'))
     await act_(() => nav!.navigate('/feed'))
     expect(titles()).toEqual(['Followed post'])
+  })
+
+  it('an article opened from Your Feed shows over it; Back closes it; a reload shows the full page', async () => {
+    const [writer, reader] = [await user(), await user()]
+    const slug = (await post(writer.session, 'Over the feed')).value.slug as string
+    await fn('IdentityApi.follow', { username: writer.name }, reader.session)
+    cookie = reader.session
+    await open('/feed')
+    await click(`.article-preview a.preview-link[href="/article/${slug}"]`)
+    await vi.waitFor(() => expect(all('.article-modal h1')).toEqual(['Over the feed']))
+    expect([location.pathname, all('.article-modal h1'), titles(), all('.article-page')]).toEqual([
+      `/article/${slug}`,
+      ['Over the feed'],
+      ['Over the feed'],
+      [],
+    ])
+    // The full page is a full load: the router leaves a `target` link to the browser.
+    expect(container.querySelector('.article-modal a[target="_top"]')!.getAttribute('href')).toBe(`/article/${slug}`)
+    history.back()
+    await vi.waitFor(() => expect([location.pathname, all('.article-modal')]).toEqual(['/feed', []]))
+    await act(() => nav!.dispose())
+    container.remove()
+    await open(`/article/${slug}`)
+    expect([all('.article-modal'), all('.article-page .banner h1')]).toEqual([[], ['Over the feed']])
   })
 
   it('the tag tab lists only articles with the tag', async () => {
@@ -286,21 +328,73 @@ describe('one Article record behind every list and page, with the app Store', ()
     expect([location.pathname, calls.mock.calls, hearts()]).toEqual(['/tag/raced', [], ['1']])
   })
 
-  it('the home and tag pages start at page zero after a navigation', async () => {
+  it('a tag page starts at page zero after a navigation', async () => {
     const a = await user()
     for (let i = 1; i <= 11; i++) await post(a.session, `Zero ${i}`, ['zero'])
     await open('/tag/zero', makeAtomStore())
-    const second = '.pagination li:nth-child(2) .page-link'
-    await click(second)
+    await click('.pagination li:nth-child(2) .page-link')
     await act_(() => nav!.navigate('/'))
     await act_(() => nav!.navigate('/tag/zero'))
     expect(all('.pagination .active')).toEqual(['1'])
+  })
 
-    await act_(() => nav!.navigate('/'))
-    await click(second)
-    await act_(() => nav!.navigate('/tag/zero'))
-    await act_(() => nav!.navigate('/'))
-    expect(all('.pagination .active')).toEqual(['1'])
+  it('the published range narrows the global feed; opened again, it shows every article', async () => {
+    const a = await user()
+    await post(a.session, 'Ranged today')
+    await open('/')
+    expect(all('.published-label')).toEqual(['Published any time to today'])
+    const press = (keyCode: number) =>
+      act_(() =>
+        container
+          .querySelector('.published-range [aria-label="Published until"]')!
+          .dispatchEvent(new KeyboardEvent('keydown', { keyCode, bubbles: true })),
+      )
+    const settled = async () => {
+      await act(() => new Promise((r) => setTimeout(r, 100)))
+      await flush()
+    }
+    const yesterday = new Intl.DateTimeFormat('en', { dateStyle: 'long', timeZone: 'UTC' }).format(
+      Date.now() - 86_400_000,
+    )
+    calls.mockClear()
+    await press(37) // ArrowLeft: until yesterday, before every article here
+    await settled()
+    expect([titles(), all('.article-preview'), all('.published-label')]).toEqual([
+      [],
+      ['No articles are here... yet.'],
+      [`Published any time to ${yesterday}`],
+    ])
+    expect(calls).toHaveBeenCalledWith('ArticlesApi.list')
+    await press(39) // ArrowRight: open again, the server-rendered first page and the pages after it
+    await settled()
+    expect([titles()[0], all('.published-label')]).toEqual(['Ranged today', ['Published any time to today']])
+
+    const bad = await app.fetch(
+      new Request(new URL('/_sleek/fn/ArticlesApi.list', location.origin), {
+        method: 'POST',
+        headers: { origin: location.origin, 'content-type': 'application/json' },
+        body: JSON.stringify({ since: 'yesterday' }),
+      }),
+    )
+    expect((await bad.json())._tag).not.toBe('Success') // a day is YYYY-MM-DD
+  })
+
+  it('the global feed has no page links: it loads the next page as its end comes into view', async () => {
+    const a = await user()
+    for (let i = 1; i <= 23; i++) await post(a.session, `Endless ${i}`)
+    const { articlesCount } = (await fn('ArticlesApi.list', { limit: 1, offset: 0 }, a.session)).value
+    calls.mockClear()
+    await open('/')
+    // jsdom lays nothing out, so every preview is in view: the pages load one after another, each once.
+    await act(() => new Promise((r) => setTimeout(r, 300)))
+    await flush()
+    const listed = calls.mock.calls.filter(([id]) => id === 'ArticlesApi.list')
+    expect([titles().length, titles()[0], all('.pagination'), listed.length]).toEqual([
+      articlesCount,
+      'Endless 23',
+      [],
+      Math.ceil(articlesCount / 10) - 1,
+    ])
   })
 })
 

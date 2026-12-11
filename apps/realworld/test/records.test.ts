@@ -12,6 +12,7 @@ const act = async <T>(f: () => T | Promise<T>): Promise<T> => await f()
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { ArticleList } from '../modules/articles'
 import { builtinEnvironments } from 'vitest/environments'
+import { layOutRows } from './layout'
 
 vi.hoisted(() => {
   process.env.CONDUIT_DB = ':memory:'
@@ -31,6 +32,7 @@ const { default: ServerServicesLive } = await import('virtual:sleek/server')
 const layer = Layer.provideMerge(Layer.mergeAll(AppLive, QueriesLive), ServerServicesLive)
 
 const browser = await builtinEnvironments.jsdom.setup(globalThis, { jsdom: { url: 'http://conduit.test/' } })
+layOutRows()
 afterAll(() => browser.teardown(globalThis))
 
 /** Every function the browser calls, by id. */

@@ -1,6 +1,6 @@
 ---
 title: Storage and uploads
-description: Files on disk, multipart uploads with size and type checks, signed URLs and served files, with @sleekstack/storage.
+description: Files on disk, multipart uploads with size and type checks, resized images, signed URLs and served files, with @sleekstack/storage.
 ---
 
 `@sleekstack/storage` keeps the app's files. A `Storage` service stores, reads and deletes a file by key (`avatars/1-3f2a.png`) and answers a request for one. `diskStorage({ root, publicPath })` keeps them on the local disk under `root`; a key with an empty, `.` or `..` segment fails with `InvalidKey`, so it never reaches outside `root`.
@@ -13,7 +13,7 @@ The app keeps its uploads at `CONDUIT_UPLOADS`:
 
 `readUpload(request, { field, maxSize, types })` reads the file in a `multipart/form-data` body. It reads the body once, and never more than `maxSize` plus room for the form's framing. It reads the file's type from its first bytes, not from the name or the type the client sent, so a script named `me.png` is refused. A refusal is an `UploadError` with a `reason`: `not-multipart`, `missing`, `too-large` or `wrong-type`. The Controller that calls it declares no `body`, so `start` leaves the body to it.
 
-The app stores a profile picture under a fresh key for the signed-in viewer:
+The app stores a profile picture under a fresh key for the signed-in viewer, at most 10 an hour, so one account cannot fill the disk:
 
 <include>../../../realworld/modules/identity/services/avatar.ts</include>
 
@@ -30,6 +30,14 @@ The settings page posts its file input's form to it, and puts the answer's URL i
 `storage.serve(request, key)` answers a `GET`: the file with its content type, else 404. A served file is sandboxed by its own Content Security Policy, so an HTML or SVG file never runs a script on the app's origin, and it is cached for good, since a key is never reused. The app serves its files from a catch-all Controller at `publicPath`:
 
 <include>../../../realworld/app/uploads/[...key]/route.ts</include>
+
+## Images
+
+A PNG, JPEG, WebP or GIF requested with `?w=<width>` is served as a WebP at most that wide, resized by `sharp`. The width is rounded up to the next of `imageWidths`, so a file has a few sizes at most. Each size is made on its first request and kept in storage beside the file, under `_sized/`, a prefix `put` refuses; putting or deleting the file drops its sizes. An image is never enlarged, a source over 40 million pixels is refused, and a file that does not decode is served as it is.
+
+`Image` from `@sleekstack/ui` renders an `<img>` that reserves its `width` and `height`, decodes off the main thread and loads lazily, unless `priority` loads it at once. Its `sized(src, width)` asks for the file at a width: given one, the image gets a `srcset` of its 1x and 2x sizes. The app's avatars ask for the uploaded ones and show a linked one as it is:
+
+<include>../../../realworld/modules/identity/presentation/avatar.tsx</include>
 
 ## Signed URLs
 

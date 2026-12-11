@@ -56,7 +56,7 @@ const routeNotFound = router({
   pages: { home: { render: shell }, user: { render: shell } },
   notFound: () => Effect.as(Route, el('p', {}, 'missing')),
 })
-const routeLayer = Layer.succeed(Route, { name: 'home', path: '/', params: {}, pathname: '/' })
+const routeLayer = Layer.succeed(Route, { name: 'home', path: '/', params: {}, pathname: '/', search: '' })
 
 export const checks = () => [
   // @ts-expect-error the client layer lacks `Db`, which the page reads

@@ -1,0 +1,55 @@
+---
+title: Internationalization
+description: Pages in more than one language under locale segments, with message catalogs checked against a Schema, plural, date and number formatting, and locale detection, with @sleekstack/i18n.
+---
+
+`@sleekstack/i18n` holds an app's words in one catalog per locale. The source catalog (English here) is plain data; every translation is decoded against a `Schema` made from it when the module loads, so a missing key, an unknown key, a plural where text belongs or a changed `{name}` variable stops the app before it serves a page.
+
+| Export                                     | What it does                                                                                       |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `messages(locale, source, translations)`   | The source catalog and its checked translations: `use` is the render's `Translator`                |
+| `translator(locale, catalog)`              | `t(key, vars)`, `date(value, options)` and `number(n, options)` for one locale, over `Intl`        |
+| `catalogSchema(source)`                    | The `Schema` a translation of `source` decodes with                                                |
+| `negotiate(acceptLanguage, locales, fallback)` | The offered locale an `Accept-Language` header prefers                                         |
+
+## Locale segments
+
+A locale is a path segment: the German pages sit under `/de`, English at the root. `start`'s `bases` option lists the segments; a page request under one is routed without it, and its loaders and components read the segment as the router's `Base`. Every `Link` puts a local `href` under the `Base`, and a loader's redirect stays under it. In the browser, `startRouter`'s `base` option does the same for the address bar:
+
+<include>../../../realworld/main.tsx</include>
+
+The segment is one more entry in `start`'s options:
+
+<include>../../../realworld/server.ts</include>
+
+## Catalogs
+
+A catalog maps keys to text with `{name}` variables, or to a plural: one form per category the language uses (`one`, `few`, `other`, ...), picked by `vars.count` through `Intl.PluralRules`. `messages(...).use` reads the `Base` and returns the translator for the locale it names (`/de` is `de`), else the source's. The shell's words live beside the pages:
+
+<include>../../../realworld/app/_messages.ts</include>
+
+A module keeps its own catalog beside its components, so each module stays self-contained:
+
+<include>../../../realworld/modules/articles/presentation/messages.ts</include>
+
+A component reads its translator like any other service. `date` formats in UTC unless the options give a `timeZone`, so the server's render and the browser's hydration agree:
+
+<include>../../../realworld/modules/articles/presentation/preview.tsx</include>
+
+## Switching language
+
+A link with `hreflang` is a document load, not a navigation: the router leaves it to the browser, and the app starts again under the other language's base. The footer links to the other language's home page, named in that language:
+
+<include>../../../realworld/app/_footer.tsx</include>
+
+## Detection
+
+`negotiate` picks the locale an `Accept-Language` header prefers. The middleware sends a visitor who opens `/` themselves (`Sec-Fetch-Site: none`) and prefers German to `/de`, and only then: a link to `/` from the site itself is followed, so the switcher works. A German page also answers with `Content-Language: de`, which the dev server's document wrapper puts on `<html lang>`:
+
+<include>../../../realworld/middleware.ts</include>
+
+## Testing
+
+Requests under `/de` render German, with every link under the segment:
+
+<include>../../../realworld/test/i18n.test.ts</include>

@@ -2,7 +2,7 @@
  * packages/cli/src/commands.ts
  *
  * The app commands. `make:*` writes a new file from a template into the app's folders and never overwrites one. The
- * `db:*`, `jobs:work`, `schedule:list` and `routes:list` commands load the app the way its dev server does: the app's
+ * `db:*`, `jobs:work`, `schedule:list`, `routes:list` and `prerender` commands load the app the way its dev server does: the app's
  * own Vite with its `vite.config.ts`, so the discovered Layer Files (`virtual:sleek/server-app`) and the page table
  * (`virtual:sleekstack/routes`) are the ones the app runs with. Exit codes are those of `check.ts`.
  */
@@ -45,7 +45,11 @@ App (load the app through its Vite config):
   db:fresh [--seed] [--force]       Drops every table, migrates (and seeds); refused in production without --force
   jobs:work                         Runs the job worker and schedules until Ctrl-C
   schedule:list                     The schedules and when each runs next
-  routes:list                       The pages and Controllers, in match order`
+  routes:list                       The pages and Controllers, in match order
+  prerender [origin]                Renders the pages' staticParams paths into server.ts's page cache
+Build:
+  build                             dist/client (the browser build) and dist/server/index.js, a standalone Node server
+                                    of server.ts: \`node dist/server/index.js\` listens on PORT (default 3000)`
 
 const kebab = (s: string) =>
   s
@@ -280,7 +284,15 @@ const loadApp = async (cwd: string): Promise<App> => {
 }
 
 /** The app commands' names: `main` takes these. */
-export const APP_COMMANDS = ['db:migrate', 'db:seed', 'db:fresh', 'jobs:work', 'schedule:list', 'routes:list']
+export const APP_COMMANDS = [
+  'db:migrate',
+  'db:seed',
+  'db:fresh',
+  'jobs:work',
+  'schedule:list',
+  'routes:list',
+  'prerender',
+]
 
 const runApp = async (command: string, args: readonly string[], io: Io): Promise<number> => {
   // Only `jobs:work` runs the worker and the schedules; the other commands build the app without them.
@@ -334,6 +346,12 @@ const runApp = async (command: string, args: readonly string[], io: Io): Promise
         for (const s of list) io.out(`${s.name}  next ${Cron.next(s.cron).toISOString()}`)
         return 0
       }
+      case 'prerender': {
+        const { app: server } = await app.load('/server.ts')
+        const paths: ReadonlyArray<string> = await server.prerender(args[0])
+        io.out(paths.length ? `prerendered ${paths.join(', ')}` : 'nothing to prerender')
+        return 0
+      }
       case 'routes:list': {
         const { table } = await app.load('virtual:sleekstack/routes')
         const { controllers } = (await app.load('virtual:sleek/server-app')).default
@@ -349,6 +367,55 @@ const runApp = async (command: string, args: readonly string[], io: Io): Promise
   }
 }
 
+const NODE_ENTRY = 'virtual:sleek/node-entry'
+
+/**
+ * The browser build into `dist/client`, then `server.ts` and everything it imports bundled into `dist/server/index.js`,
+ * which serves it with `serve` of `@sleekstack/start/node` over `dist/client`. The packages the app lists in
+ * `dependencies` stay imports, read from its `node_modules` at run time (native ones, like `sharp`, must be listed);
+ * the rest, its workspace packages and their dependencies included, is bundled.
+ */
+const build = async (io: Io): Promise<number> => {
+  const require = createRequire(path.join(io.cwd, 'package.json'))
+  const vite = await import(pathToFileURL(require.resolve('vite')).href)
+  const pkg = JSON.parse(fs.readFileSync(path.join(io.cwd, 'package.json'), 'utf8'))
+  const listed = Object.entries<string>(pkg.dependencies ?? {})
+    .filter(([, version]) => !version.startsWith('workspace:'))
+    .map(([name]) => name)
+  const dist = path.join(io.cwd, 'dist')
+  process.env.NODE_ENV = 'production'
+  await vite.build({ root: io.cwd, logLevel: 'warn', build: { outDir: path.join(dist, 'client'), emptyOutDir: true } })
+  const serverTs = JSON.stringify(path.join(io.cwd, 'server.ts'))
+  await vite.build({
+    root: io.cwd,
+    logLevel: 'warn',
+    plugins: [
+      {
+        name: 'sleekstack:node-entry',
+        resolveId: (id: string) => (id === NODE_ENTRY ? `\0${NODE_ENTRY}` : undefined),
+        load: (id: string) =>
+          id === `\0${NODE_ENTRY}`
+            ? `import { serve } from '@sleekstack/start/node'
+import { app } from ${serverTs}
+const server = serve(app, { client: new URL('../client/', import.meta.url) })
+server.on('listening', () => console.log('listening on', server.address()))
+`
+            : undefined,
+      },
+    ],
+    ssr: { noExternal: true, external: listed },
+    build: {
+      ssr: true,
+      copyPublicDir: false,
+      outDir: path.join(dist, 'server'),
+      emptyOutDir: true,
+      rollupOptions: { input: { index: NODE_ENTRY }, output: { entryFileNames: 'index.js' } },
+    },
+  })
+  io.out('built dist/client and dist/server: node dist/server/index.js')
+  return 0
+}
+
 /** Runs `argv` (a `make:*` or app command): the exit code. */
 export async function main(argv: readonly string[], io: Io = stdio()): Promise<number> {
   const [command, ...args] = argv
@@ -362,6 +429,7 @@ export async function main(argv: readonly string[], io: Io = stdio()): Promise<n
     return write(io, files)
   }
   if (command && APP_COMMANDS.includes(command)) return runApp(command, args, io)
+  if (command === 'build') return build(io)
   io.err(USAGE)
   return 2
 }

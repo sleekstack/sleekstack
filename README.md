@@ -30,6 +30,11 @@ pnpm --filter docs dev          # the docs site
 | [`@sleekstack/notifications`](packages/notifications/README.md) | Notifications to an inbox in the database and by mail, read and unread |
 | [`@sleekstack/storage`](packages/storage/README.md) | Files on disk, multipart uploads with size and type checks, signed URLs and served files |
 | [`@sleekstack/realtime`](packages/realtime/README.md) | Channels, Server-Sent Events streams that follow them, and atoms that follow a stream in the browser |
+| [`@sleekstack/pacer`](packages/pacer/README.md) | TanStack Pacer for components: `useDebouncer`, `useThrottler` |
+| [`@sleekstack/virtual`](packages/virtual/README.md) | TanStack Virtual for components: `useWindowVirtualizer` |
+| [`@sleekstack/table`](packages/table/README.md) | TanStack Table for components: `useTable` |
+| [`@sleekstack/ranger`](packages/ranger/README.md) | TanStack Ranger for components: `useRanger` |
+| [`@sleekstack/i18n`](packages/i18n/README.md) | Catalogs checked against a Schema, plurals, dates and numbers, `Accept-Language` negotiation |
 | [`@sleekstack/runtime`](packages/runtime/README.md)   | The Effect runtime `start` runs on                                   |
 | [`@sleekstack/ui-vite`](packages/ui-vite/README.md)   | The Vite plugins: file routes and the server modules                 |
 | [`@sleekstack/testing`](packages/testing/README.md)   | `flush` for page tests                                               |

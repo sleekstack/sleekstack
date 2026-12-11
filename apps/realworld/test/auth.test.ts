@@ -10,6 +10,7 @@ import { Effect, Layer, Option } from 'effect'
 const act = async <T>(f: () => T | Promise<T>): Promise<T> => await f()
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { builtinEnvironments } from 'vitest/environments'
+import { layOutRows } from './layout'
 
 // One in-memory database for this file, set before `server.ts` reads it.
 vi.hoisted(() => {
@@ -32,6 +33,7 @@ const keepCookies = (response: Response) => {
 }
 
 const browser = await builtinEnvironments.jsdom.setup(globalThis, { jsdom: { url: 'http://conduit.test/' } })
+layOutRows()
 afterAll(() => browser.teardown(globalThis))
 
 const calls = vi.fn<(id: string) => void>()

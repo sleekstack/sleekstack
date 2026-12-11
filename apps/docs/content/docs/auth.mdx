@@ -22,7 +22,7 @@ description: Passwords, signed tokens and the session cookie, with @sleekstack/a
 
 ## Users and tokens
 
-The app's identity service hashes the password on register and checks it on login. Signing in gives a token for the user's id; `ViewerLive` turns a token back into the viewer, so a token naming a deleted user is refused too:
+The app's identity service hashes the password on register and checks it on login. A signed token is valid until it expires, wherever it was copied to, so the app binds each one to a session epoch kept with the user. Signing in gives a token for the user's id and current epoch. Signing out, a new password and a password reset each move the epoch on, which ends every session of that user on every device; a new password answers with a fresh token for the session that set it. `ViewerLive` turns a token back into the viewer, so a token naming a deleted user or a past epoch is refused:
 
 <include>../../../realworld/modules/identity/services/identity.ts</include>
 
@@ -33,6 +33,10 @@ The app's identity service hashes the password on register and checks it on logi
 <include>../../../realworld/modules/identity/services/session.ts</include>
 
 <include>../../../realworld/server/identity-api.rpc.ts</include>
+
+The epoch is a column of the users table:
+
+<include>../../../realworld/modules/shared/services/migrations/0005_session_epoch.ts</include>
 
 ## Policies
 

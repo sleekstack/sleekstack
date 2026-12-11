@@ -9,8 +9,8 @@ import {
   useLoader,
 } from '@sleekstack/router'
 import { type Context, Effect, Schema } from 'effect'
-import { ArticlesApi, CommentsApi, IdentityApi, NotificationsApi } from 'virtual:sleek/rpc'
-import { Article, ArticleList } from '../articles'
+import { ArticlesApi, CommentsApi, DraftsApi, IdentityApi, NotificationsApi } from 'virtual:sleek/rpc'
+import { Article, ArticleDraft, ArticleList } from '../articles'
 import { Comment } from '../comments'
 import { Account, Profile, stampLoad } from '../identity'
 
@@ -47,16 +47,28 @@ export const signedIn = loader(
   Effect.flatMap(useLoader(viewer), (user) => (user ? Effect.succeed(user) : redirect('/login'))),
 )
 
+/** The signed-in user's own articles, newest first (at most 100), for the table on their settings page. */
+export const myArticles = loader(
+  'myArticles',
+  ArticleList,
+  Effect.flatMap(Effect.zip(ArticlesApi, useLoader(signedIn)), ([api, user]) =>
+    api.list({ author: user.username, limit: 100, offset: 0 }),
+  ),
+)
+
 /** A target route's loaders (its layouts' and its own) for a page-body `Link`, so hover and focus prefetch them. */
 export type RouteLoaders = LinkProps<
-  IdentityApi | ArticlesApi | CommentsApi | NotificationsApi | Route | Loaders
+  IdentityApi | ArticlesApi | CommentsApi | DraftsApi | NotificationsApi | Route | Loaders
 >['loaders']
 
 export const PAGE_SIZE = 10
 
+/** A page of a list; `since` and `until` narrow it to the days published between (only the global list reads them). */
 interface Paging {
   readonly limit: number
   readonly offset: number
+  readonly since?: string
+  readonly until?: string
 }
 
 /** How a list call fails: the list and feed functions share their errors. */
@@ -77,14 +89,18 @@ export const articleSource = (key: string, query: Query): ArticleSource => ({
 // The article and editor routes both name the article `:slug`.
 const slug = Effect.map(Route, (m) => m.params['slug']!)
 
-/** The article the route names; an unknown slug is the 404 page. */
+/**
+ * The article the route names; an unknown slug is the 404 page. Read for the article page (not the editor), it counts
+ * a view. shortcut: a hover prefetch never followed by the click counts too; pass `view` from the navigation once the
+ * router tells a prefetch apart.
+ */
 export const article = loader(
   'article',
   Article,
   stampLoad(
-    Effect.flatMap(Effect.zip(ArticlesApi, slug), ([api, s]) => api.get({ slug: s })).pipe(
-      Effect.catchTag('NotFound', notFound),
-    ),
+    Effect.flatMap(Effect.zip(ArticlesApi, Route), ([api, m]) =>
+      api.get({ slug: m.params['slug']!, view: !m.name.includes('/editor/') }),
+    ).pipe(Effect.catchTag('NotFound', notFound)),
   ),
 )
 
@@ -129,11 +145,18 @@ export const editable = loader(
   ),
 )
 
+/** The viewer's saved draft for the editor the route names: the edited article's (`:slug`), else a new article's. */
+export const savedDraft = loader(
+  'savedDraft',
+  Schema.NullOr(ArticleDraft),
+  Effect.flatMap(Effect.zip(DraftsApi, Route), ([api, m]) => api.get({ target: m.params['slug'] ?? '' })),
+)
+
 // Each linked route's loaders as its route file and layouts declare them, for hover and focus prefetch.
 export const articleLoaders: RouteLoaders = [viewer, unread, article, comments]
 export const profileLoaders: RouteLoaders = [viewer, unread, profile, authoredArticles.first]
 export const favoritesLoaders: RouteLoaders = [viewer, unread, profile, favoritedArticles.first]
-export const editLoaders: RouteLoaders = [viewer, unread, signedIn, article, editable]
+export const editLoaders: RouteLoaders = [viewer, unread, signedIn, article, editable, savedDraft]
 /** `/login` and `/register` both declare only `viewer`. */
 export const authLoaders: RouteLoaders = [viewer, unread]
-export const settingsLoaders: RouteLoaders = [viewer, unread, signedIn]
+export const settingsLoaders: RouteLoaders = [viewer, unread, signedIn, myArticles]

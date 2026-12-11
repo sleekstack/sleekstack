@@ -10,6 +10,10 @@
     "forms",
     "models",
     "queries",
+    "pacer",
+    "virtual",
+    "table",
+    "ranger",
     "server",
     "database",
     "auth",
@@ -23,11 +27,14 @@
     "notifications",
     "realtime",
     "storage",
+    "i18n",
     "controllers",
     "testing",
     "cli",
+    "deploy",
     "errors",
     "vite",
+    "upgrading",
     "api"
   ]
 }

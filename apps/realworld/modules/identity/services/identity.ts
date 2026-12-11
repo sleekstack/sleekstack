@@ -22,6 +22,7 @@ interface Row {
   readonly email: string
   readonly username: string
   readonly password_hash: string
+  readonly session_epoch: number
   readonly bio: string | null
   readonly image: string | null
 }
@@ -63,7 +64,25 @@ const write = <A>(query: Effect.Effect<A, SqlError>) =>
     return field ? Effect.fail(new ValidationError({ errors: { [field]: TAKEN } })) : Effect.die(error)
   })
 
-const signed = (row: Row): Effect.Effect<string, never, AuthSecret> => signToken(row.id)
+/** A token naming the user and their session epoch: it stops working once the epoch moves on. */
+const signed = (row: Row): Effect.Effect<string, never, AuthSecret> => signToken(`${row.id}.${row.session_epoch}`)
+
+/** The user id and session epoch a token's subject names; a subject of another shape (an older token) is `undefined`. */
+const subjectOf = (subject: number | string) => {
+  const match = typeof subject === 'string' ? /^(\d+)\.(\d+)$/.exec(subject) : null
+  return match ? { id: Number(match[1]), epoch: Number(match[2]) } : undefined
+}
+
+/**
+ * Ends every session of the signed-in viewer, on every device and API client: their tokens stop working. Nothing for
+ * an anonymous viewer.
+ */
+export const revokeSessions = Effect.gen(function* () {
+  const viewer = yield* Viewer
+  if (Option.isNone(viewer)) return
+  const sql = yield* Db
+  yield* sql`UPDATE users SET session_epoch = session_epoch + 1 WHERE id = ${viewer.value.id}`.pipe(Effect.orDie)
+})
 
 /**
  * At most 20 attempts at `action` a minute from one address, and 5 for one email, so a password cannot be guessed by
@@ -126,7 +145,10 @@ const viewerRow = Effect.gen(function* () {
 /** The signed-in user, with the token they presented. */
 export const currentUser = Effect.map(viewerRow, ({ row, token }) => toUser(row, token))
 
-/** Updates the signed-in user's given fields; an absent field or an empty password stays as it is. */
+/**
+ * Updates the signed-in user's given fields; an absent field or an empty password stays as it is. A new password ends
+ * every other session: the answer carries a new token for this one.
+ */
 export const updateUser = (input: UpdateUser) =>
   Effect.gen(function* () {
     const { row, token } = yield* viewerRow
@@ -138,10 +160,13 @@ export const updateUser = (input: UpdateUser) =>
       ...(input.password && { password: input.password }),
     })
     yield* requireFree({ ...(email && { email }), ...(username && { username }) }, row.id)
-    const changes: Record<string, string | null> = {
+    const changes: Record<string, string | number | null> = {
       ...(email && { email }),
       ...(username && { username }),
-      ...(input.password && { password_hash: yield* hashPassword(input.password) }),
+      ...(input.password && {
+        password_hash: yield* hashPassword(input.password),
+        session_epoch: row.session_epoch + 1,
+      }),
       ...(input.bio !== undefined && { bio: input.bio }),
       ...(input.image !== undefined && { image: input.image }),
     }
@@ -150,7 +175,8 @@ export const updateUser = (input: UpdateUser) =>
       const sql = yield* Db
       yield* write(sql`UPDATE users SET ${sql.update(changes)} WHERE id = ${row.id}`)
     }
-    return toUser((yield* byId(row.id))!, token)
+    const updated = (yield* byId(row.id))!
+    return toUser(updated, updated.session_epoch === row.session_epoch ? token : yield* signed(updated))
   })
 
 const profileRow = (username: string) =>
@@ -199,7 +225,8 @@ export const unfollow = (username: string) =>
 
 /**
  * The `Viewer` for a request presenting `token`: anonymous without one, `Unauthorized` for a malformed, tampered or
- * expired token, or one naming a user that no longer exists.
+ * expired token, one naming a user that no longer exists, or one from a session since ended (signed out, or the
+ * password changed).
  */
 export const ViewerLive = (token: string | undefined) =>
   Layer.effect(
@@ -207,8 +234,9 @@ export const ViewerLive = (token: string | undefined) =>
     token === undefined
       ? Effect.succeedNone
       : Effect.gen(function* () {
-          const id = yield* Effect.mapError(verifyToken(token), () => new Unauthorized())
-          if (typeof id !== 'number' || !(yield* byId(id))) return yield* new Unauthorized()
-          return Option.some({ id, token })
+          const subject = subjectOf(yield* Effect.mapError(verifyToken(token), () => new Unauthorized()))
+          const row = subject && (yield* byId(subject.id))
+          if (!row || row.session_epoch !== subject.epoch) return yield* new Unauthorized()
+          return Option.some({ id: row.id, token })
         }),
   )

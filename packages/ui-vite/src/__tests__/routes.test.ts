@@ -311,6 +311,131 @@ export const guard = loader('guard', Schema.String, redirect('/b'))
     expect(fs.readFileSync(path.join(dir, 'routes.gen.d.ts'), 'utf8')).not.toContain('_lib')
   })
 
+  it("wraps pages in their folders' loading and error files under the layout, and all of them in global-error", async () => {
+    const fails = (tag: string) =>
+      `import { Effect } from 'effect'\nexport default () => Effect.fail(${JSON.stringify(tag)})\n`
+    const shows = (tag: string) =>
+      `import { jsx } from '@sleekstack/ui/jsx-runtime'\nexport default ({ error }: { error: unknown }) => jsx('p', { children: ${JSON.stringify(tag)} + String(error) })\n`
+    const { server, load } = await serve(
+      [
+        'layout.ts',
+        'global-error.ts',
+        'page.ts',
+        'a/layout.ts',
+        'a/loading.ts',
+        'a/error.ts',
+        'a/page.ts',
+        'a/b/page.ts',
+      ],
+      {
+        contents: {
+          'layout.ts': layout('main'),
+          'global-error.ts': shows('global '),
+          'page.ts': fails('root'),
+          'a/layout.ts': layout('section'),
+          'a/loading.ts': component('wait'),
+          'a/error.ts': shows('a '),
+          'a/page.ts': `${component('a')}export const loaders = []\n`,
+          'a/b/page.ts': fails('deep'),
+        },
+      },
+    )
+    const { table, pages } = await load()
+    const { handle, router } = await server.ssrLoadModule('@sleekstack/router')
+    const app = router({ table, pages, notFound: () => component('nope') as never })
+    const body = async (p: string) => (await handle(app, new Request(`http://x.test${p}`))).text()
+    expect(await body('/a')).toContain('<main><section><h1>a</h1></section></main>')
+    // Under a loading file, a page's own loaders are deferred: the server streams it.
+    expect([pages['/a'].deferred, pages['/a/b'].deferred]).toEqual([[], undefined])
+    // The nearest error file renders inside its folder's layout; the root page has only global-error, outside main.
+    expect(await body('/a/b')).toContain('<main><section><p>a deep</p></section></main>')
+    expect(await body('/')).toBe('<p>global root</p>')
+  })
+
+  it("renders the layouts' and the page's metadata, the page's winning, into handle's head header", async () => {
+    const meta = (m: object) => `export const metadata = ${JSON.stringify(m)}\n`
+    const { server, load } = await serve(['layout.ts', 'page.ts', 'about/page.ts'], {
+      contents: {
+        'layout.ts': `${layout('main')}${meta({ title: 'Site', description: 'All of it' })}`,
+        'page.ts': component('home'),
+        'about/page.ts': `${component('about')}import { Effect } from 'effect'\nexport const metadata = Effect.succeed({ title: 'About', canonical: '/about', openGraph: { type: 'website' } })\n`,
+      },
+    })
+    const { table, pages } = await load()
+    const { handle, router, HEAD_HEADER } = await server.ssrLoadModule('@sleekstack/router')
+    const app = router({ table, pages, notFound: () => component('nope') as never })
+    const head = async (p: string) =>
+      decodeURIComponent((await handle(app, new Request(`http://x.test${p}`))).headers.get(HEAD_HEADER) ?? '')
+    expect(await head('/')).toBe('<title>Site</title><meta name="description" content="All of it">')
+    expect(await head('/about')).toBe(
+      '<title>About</title><meta name="description" content="All of it"><link rel="canonical" href="/about">' +
+        // Open Graph defaults come from the page's own metadata, not its layouts'.
+        '<meta property="og:title" content="About"><meta property="og:type" content="website">',
+    )
+  })
+
+  it('reads [[...splat]] as an optional splat; a slot folder gives its layout a prop and its intercepting pages', async () => {
+    const { server, load } = await serve(
+      [
+        'docs/[[...slug]]/page.ts',
+        '(feed)/layout.ts',
+        '(feed)/page.ts',
+        '(feed)/@modal/default.ts',
+        '(feed)/@modal/(.)post/[id]/page.ts',
+        '(feed)/@modal/(...)about/page.ts',
+        'post/[id]/page.ts',
+      ],
+      {
+        contents: {
+          'docs/[[...slug]]/page.ts': component('docs'),
+          '(feed)/layout.ts': `import { jsx, type Child } from '@sleekstack/ui/jsx-runtime'\nexport default ({ children, modal }: { children: Child; modal: Child }) => jsx('main', { children: [children, jsx('aside', { children: modal })] })\n`,
+          '(feed)/page.ts': component('feed'),
+          '(feed)/@modal/default.ts': component('no modal'),
+          '(feed)/@modal/(.)post/[id]/page.ts': component('modal post'),
+          '(feed)/@modal/(...)about/page.ts': component('modal about'),
+          'post/[id]/page.ts': component('post'),
+        },
+      },
+    )
+    const { table, pages, intercepts } = await load()
+    expect(table['/docs/[[...slug]]']).toBe('/docs/*slug?')
+    const { match } = await server.ssrLoadModule('@sleekstack/router')
+    expect(match(table, '/docs').value.name).toBe('/docs/[[...slug]]')
+    // The slot's default fills the layout's `modal` prop when nothing intercepts.
+    expect(await render(pages['/(feed)'].render)).toContain(
+      '<main><h1>feed</h1><aside><h1>no modal</h1></aside></main>',
+    )
+    expect(intercepts.map(({ path, under, slot }: Record<string, string>) => [path, under, slot])).toEqual([
+      ['/about', '/(feed)', 'modal'],
+      ['/post/:id', '/(feed)', 'modal'],
+    ])
+    expect(await render((await intercepts[1].page.load()).render)).toContain('<h1>modal post</h1>')
+  })
+
+  it.each([
+    ['a slot page that does not intercept', ['layout.ts', 'page.ts', '@modal/x/page.ts'], 'holds only a default file'],
+    ['a slot with no layout beside it', ['page.ts', 'a/@modal/default.ts'], 'needs a layout file beside it'],
+  ])('reports %s naming the file', async (_, files, message) => {
+    const { load } = await serve(files, { contents: { 'layout.ts': layout('main') } })
+    const error: Error = await load().then(
+      () => new Error('loaded'),
+      (e: Error) => e,
+    )
+    expect(error.message).toContain(message)
+  })
+
+  it.each([['a nested global-error', 'a/global-error.ts', "belongs at the app directory's root"]])(
+    'reports %s naming the file',
+    async (_, file, message) => {
+      const { dir, load } = await serve(['page.ts', file], { contents: { [file]: 'export default 1\n' } })
+      const error: Error = await load().then(
+        () => new Error('loaded'),
+        (e: Error) => e,
+      )
+      expect(error.message).toContain(`${path.join(dir, file)}: a global-error file ${message}`)
+    },
+  )
+
   it("types each page with its layouts' loaders, so router() infers what they need", async () => {
     const { dir } = await serve(['layout.ts', 'users/[id]/page.ts', 'about/page.ts'], {
       contents: {

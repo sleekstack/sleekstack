@@ -172,7 +172,8 @@ describe('request checks', () => {
 
 describe('dev middleware', () => {
   const host = 'localhost:5173'
-  const documentOf = async (url: string) => `<html data-url="${url}"><div id="app"></div></html>`
+  const documentOf = async (url: string) =>
+    `<html data-url="${url}"><head><title>Conduit</title></head><div id="app"></div></html>`
   const respond = (method: string, url: string, accept: string) =>
     new Promise<{ status?: number; body?: string; next: boolean }>((resolve, reject) => {
       const req = Object.assign(Readable.from([]), { method, url, headers: { host, origin: `http://${host}`, accept } })
@@ -190,12 +191,82 @@ describe('dev middleware', () => {
   it('serves a page navigation server-rendered inside the document', async () => {
     const page = await respond('GET', '/', 'text/html,*/*')
     expect(page.status).toBe(200)
-    expect(page.body).toMatch(/^<html data-url="\/"><div id="app">.*conduit.*<\/div><\/html>$/s)
+    expect(page.body).toMatch(/^<html data-url="\/"><head>.*<\/head><div id="app">.*conduit.*<\/div><\/html>$/s)
+  })
+
+  it("puts the page's metadata in the document head, its title replacing the document's", async () => {
+    const signedIn = await call('IdentityApi.register', user('metadata'))
+    const created = await call(
+      'ArticlesApi.create',
+      { title: 'Heads up', description: 'About <heads>', body: 'b', tagList: [] },
+      pair(signedIn.setCookie),
+    )
+    const slug = created.body.value.slug as string
+    const page = await respond('GET', `/article/${slug}`, 'text/html')
+    const head = page.body!.slice(0, page.body!.indexOf('<div id="app">'))
+    expect(head).toContain(
+      `<title>Heads up — Conduit</title><meta name="description" content="About &lt;heads&gt;"><link rel="canonical" href="http://localhost:5173/article/${slug}"><meta property="og:title" content="Heads up">`,
+    )
+    expect(head.match(/<title>/g)).toHaveLength(1)
   })
 
   it('serves /api/ through start and passes modules and assets to Vite', async () => {
     expect(await respond('GET', '/api/tags', 'application/json')).toMatchObject({ next: false, status: 200 })
     expect(await respond('GET', '/main.tsx', '*/*')).toEqual({ next: true })
+  })
+})
+
+describe('streaming', () => {
+  it('sends the home page shell, with the feed loading, before the feed and tags; then each in place', async () => {
+    const signedIn = await call('IdentityApi.register', user('streamer'))
+    const cookie = pair(signedIn.setCookie)
+    await call('ArticlesApi.create', { title: 'Streamed', description: 'd', body: 'b', tagList: ['live'] }, cookie)
+    // Signed in: a signed-out render goes through the page cache, which reads it whole.
+    const page = await app.fetch(new Request(`${ORIGIN}/`, { headers: { accept: 'text/html', cookie } }))
+    expect(page.status).toBe(200)
+    const reader = page.body!.pipeThrough(new TextDecoderStream()).getReader()
+    const shell = (await reader.read()).value!
+    expect([shell.includes('navbar-brand'), shell.includes('Loading…'), shell.includes('Streamed')]).toEqual([
+      true,
+      true,
+      false,
+    ])
+    let rest = ''
+    for (let r = await reader.read(); !r.done; r = await reader.read()) rest += r.value
+    expect(rest).toMatch(/^<template data-sleek-swap="1">.*Streamed.*live.*<\/template><script>/s)
+    expect(rest).toContain('data-sleek-hydrate')
+  })
+
+  it('a page with no loading file is not streamed', async () => {
+    const page = await app.fetch(new Request(`${ORIGIN}/login`, { headers: { accept: 'text/html' } }))
+    expect(await page.text()).not.toContain('sleek-p:')
+  })
+})
+
+describe('middleware', () => {
+  it('the root middleware.ts is discovered and answers a guarded direct request before any page runs', async () => {
+    const discovered = (await import('virtual:sleek/server-app')).default
+    expect(discovered.middleware).toBe((await import('../middleware')).default)
+    const page = (path: string, cookie?: string) =>
+      app.fetch(new Request(`${ORIGIN}${path}`, { headers: { accept: 'text/html', ...(cookie && { cookie }) } }))
+    const anonymous = await page('/settings')
+    expect([anonymous.status, anonymous.headers.get('location'), anonymous.headers.get('content-type')]).toEqual([
+      302,
+      '/login',
+      null,
+    ])
+    const cookie = pair((await call('IdentityApi.register', user('guarded'))).setCookie)
+    expect((await page('/settings', cookie)).status).toBe(200)
+    expect((await page('/')).status).toBe(200)
+  })
+})
+
+describe('redirects', () => {
+  it('an old article URL redirects permanently to the article page, keeping its query string', async () => {
+    const res = await app.fetch(new Request(`${ORIGIN}/articles/how-to-train?from=mail`))
+    expect([res.status, res.headers.get('location')]).toEqual([308, '/article/how-to-train?from=mail'])
+    // The REST API's `/api/articles/:slug` is not an old page URL.
+    expect((await app.fetch(new Request(`${ORIGIN}/api/articles/how-to-train`))).status).toBe(404)
   })
 })
 
@@ -265,6 +336,39 @@ describe('uploads', () => {
     expect(served.headers.get('content-security-policy')).toContain('sandbox')
     expect(new Uint8Array(await served.arrayBuffer())).toEqual(PNG)
     expect((await app.fetch(new Request(`${ORIGIN}/uploads/avatars/nope.png`))).status).toBe(404)
+  })
+
+  it('one viewer uploads at most 10 pictures an hour', async () => {
+    const cookie = pair((await call('IdentityApi.register', user('many'))).setCookie)
+    const statuses = []
+    for (let i = 0; i < 11; i++) statuses.push((await post(new Blob([PNG]), cookie)).status)
+    expect(statuses).toEqual([...Array(10).fill(200), 429])
+  })
+
+  it('a picture is served resized for ?w=, and pages ask for its 1x and 2x sizes', async () => {
+    // A 120 px square PNG.
+    const photo = Uint8Array.from(
+      atob(
+        'iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAIAAAC2BqGFAAAACXBIWXMAAAPoAAAD6AG1e1JrAAABlElEQVR4nO3UUQ1CARTD0Cf0CEUeBviF3ZAmU9B0fbw034fwRNlPVAu0QPunt2W0QJtrmNHm4EqHm6vRAm2uYUabgysdbq5GC7S5hhltDq50uLkaLdDmGma0ObjS4eZqtECba5jR5uBKh5ur0QJtrmFGm4MrHW6uRgu0uYYZbQ6udLi5Gi3Q5hpmtDm40uHmarRAm2uY0ebgSoebq9ECba5hRpuDKx1urkYLtLmGGW0OrnS4uRot0OYaZrQ5uNLh5mq0QJtrmNHm4EqHm6vRAm2uYUabgysdbq5GC7S5hhltDq50uLkaLdDmGma0ObjS4eZqtECba5jR5uBKh5ur0QJtrmFGm4MrHW6uRgu0uYYZbQ6udLi5Gi3Q5hpmtDm40uHmarRAm2uY0ebgSoebq9ECba5hRpuDKx1urkYLtLmGGW0OrnS4uRot0OYaZrQ5uNLh5mq0QJtrmNHm4EqHm6vRAm2uYUabgysdbq5GC7S5hhltDq50uLkaLdDmGma0ObjS4eZqtECba5jR5uBKhznTj3sDrqHgsXo8YtYAAAAASUVORK5CYII=',
+      ),
+      (c) => c.charCodeAt(0),
+    )
+    const cookie = pair((await call('IdentityApi.register', user('sized'))).setCookie)
+    const { url } = (await (await post(new Blob([photo]), cookie)).json()) as { url: string }
+    await call('IdentityApi.update', { image: url }, cookie)
+    const small = await app.fetch(new Request(`${ORIGIN}${url}?w=100`))
+    const bytes = new Uint8Array(await small.arrayBuffer())
+    // A lossy WebP's VP8 frame holds its width in 14 bits at byte 26; 100 rounds up to 128, and a picture is never enlarged.
+    const width = (bytes[26]! | (bytes[27]! << 8)) & 0x3fff
+    expect([small.headers.get('content-type'), new TextDecoder().decode(bytes.slice(8, 12)), width]).toEqual([
+      'image/webp',
+      'WEBP',
+      120,
+    ])
+    const page = await (
+      await app.fetch(new Request(`${ORIGIN}/profile/sized`, { headers: { accept: 'text/html' } }))
+    ).text()
+    expect(page).toContain(`srcset="${url}?w=100 1x, ${url}?w=200 2x" loading="lazy"`)
   })
 
   it('refuses a signed-out, non-image, oversized or cross-site upload', async () => {

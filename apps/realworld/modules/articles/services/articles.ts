@@ -1,5 +1,5 @@
 import { authorize } from '@sleekstack/auth'
-import { Cache } from '@sleekstack/cache'
+import { Cache, revalidatePath } from '@sleekstack/cache'
 import { Events } from '@sleekstack/events'
 import { Jobs } from '@sleekstack/jobs'
 import { Service } from '@sleekstack/start'
@@ -141,6 +141,9 @@ const setTags = (sql: Db, articleId: number, tagList: ReadonlyArray<string>) =>
 /** The cache tag of what depends on the tags in use. */
 const TAGS = 'tags'
 
+/** The UTC day after `day` (`2026-01-31` gives `2026-02-01`). */
+const nextDay = (day: string) => new Date(Date.parse(day) + 86_400_000).toISOString().slice(0, 10)
+
 export const now = Effect.map(Clock.currentTimeMillis, (ms) => new Date(ms).toISOString())
 
 /**
@@ -157,6 +160,11 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
   *get(slug: string) {
     const [row] = yield* this.sql<Row>`${select(this.sql, yield* viewerId)} WHERE a.slug = ${slug}`.pipe(Effect.orDie)
     return row ? toArticle(row) : yield* new NotFound({ resource: 'article' })
+  }
+
+  /** Counts one view of the article at `slug`; an unknown slug counts nothing. */
+  recordView(slug: string) {
+    return this.sql`UPDATE articles SET views = views + 1 WHERE slug = ${slug}`.pipe(Effect.orDie, Effect.asVoid)
   }
 
   /** The id and author of the article at `slug`, or `NotFound`. */
@@ -192,7 +200,7 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
     return { articles: rows.map(toArticle), articlesCount: total!.n } satisfies ArticleList
   }
 
-  /** Articles filtered by tag, author and favoriting user (combined), newest first. */
+  /** Articles filtered by tag, author, favoriting user and published days (combined), newest first. */
   *list(query: ArticleQuery) {
     const sql = this.sql
     const where: Fragment[] = []
@@ -203,6 +211,9 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
     if (query.favorited !== undefined)
       where.push(sql`EXISTS (SELECT 1 FROM favorites f JOIN users fu ON fu.id = f.user_id
         WHERE f.article_id = a.id AND fu.username = ${query.favorited})`)
+    // `created_at` is an ISO 8601 instant: a day compares below every instant of that day.
+    if (query.since !== undefined) where.push(sql`a.created_at >= ${query.since}`)
+    if (query.until !== undefined) where.push(sql`a.created_at < ${nextDay(query.until)}`)
     return yield* this.page(where, query)
   }
 
@@ -255,7 +266,11 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
     }).pipe(sql.withTransaction, Effect.orDie)
     yield* this.cache.invalidate(TAGS)
     yield* this.events.publish(new ArticlePublished({ articleId: id, slug, authorId: viewer.id }))
-    return yield* this.get(slug)
+    const article = yield* this.get(slug)
+    // Signed-out visitors see a new article at once on the shared home page and its tags' pages.
+    const pages = ['/', ...article.tagList.map((tag) => `/tag/${encodeURIComponent(tag)}`)]
+    yield* Effect.provideService(revalidatePath(...pages), Cache, this.cache)
+    return article
   }
 
   /** Updates the given fields of the viewer's own article; a new title gives a new slug, returned in the article. */

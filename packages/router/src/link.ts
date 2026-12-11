@@ -1,6 +1,7 @@
 import { Effect, Option } from 'effect'
 import type { Child, JSX } from '@sleekstack/ui/jsx-runtime'
 import { jsx } from '@sleekstack/ui/jsx-runtime'
+import { Base, withBase } from './base'
 import { match, type RouteTable } from './index'
 import { type Loader, prefetchLoader } from './loader'
 
@@ -26,14 +27,18 @@ export type LinkProps<R> = AnchorAttrs & {
 /**
  * An `<a href>` that prefetches its route's code and loaders on hover or focus (R6), unless `prefetch={false}`.
  * Loads are shared with the page's reads and dropped after a bounded time unread; a prefetch error is silent (R13).
+ * A local `href` is put under the render's `Base`.
  */
 export const Link = <R>({ table, code, loaders = [], prefetch = true, ...attrs }: LinkProps<R>) => {
   const warm = Effect.suspend(() => {
     const url = new URL(attrs.href, location.href)
-    const m = url.origin === location.origin ? match(table, url.pathname) : Option.none()
+    const m = url.origin === location.origin ? match(table, url.pathname, url.search) : Option.none()
     if (Option.isNone(m)) return Effect.void
     void code?.().catch(() => {})
     return Effect.forEach(loaders, (l) => prefetchLoader(l, m.value), { discard: true })
   }).pipe(Effect.catchAllCause(() => Effect.void))
-  return jsx('a', prefetch ? { ...attrs, onMouseEnter: () => warm, onFocus: () => warm } : attrs)
+  return Effect.flatMap(Base, (base) => {
+    const a = { ...attrs, href: withBase(base, attrs.href) }
+    return jsx('a', prefetch ? { ...a, onMouseEnter: () => warm, onFocus: () => warm } : a)
+  })
 }

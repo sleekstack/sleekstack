@@ -28,6 +28,10 @@ const FRAMEWORK_TAGS: Record<string, string> = {
 }
 /** The router's control flow, printed with this prefix so an app error with the same `_tag` cannot pass as it. */
 const ROUTER_ERROR = '@sleekstack/router#'
+/** A `catch` node's tag for an `error` file: it handles every failure of a render, not an event closure's. */
+const CATCH_ALL = '*'
+/** What a page's `error` files catch: all of it (`global-error`), its own render, or nothing. */
+type Caught = 'all' | 'page' | 'none'
 const ROUTER_CONTROL: Record<string, string> = {
   Redirect: 'router/resolve#Redirect',
   NotFound: 'router/resolve#NotFound',
@@ -582,21 +586,36 @@ export function analyzeComponents(opts: { readonly project: string }): Component
   }
   /**
    * The files under the app directory `dir` that ui-vite reads for pages: each `page` file outside `_` folders, with
-   * its chain of `layout` files, outer first.
+   * its chain of `layout` files, outer first, and what an `error` file catches of it: all of it under the root
+   * `global-error`, else its own render under an `error` file in its folder chain.
    */
   const routeFiles = (dir: string) => {
     const base = dir.split(path.sep).join('/')
     const all = fs
       .readdirSync(dir, { recursive: true, encoding: 'utf8' })
       .map((f) => f.split(path.sep).join('/'))
-      .filter((f) => ROUTE_FILE.test(f) && !f.endsWith('.d.ts') && !f.split('/').some((s) => s.startsWith('_')))
+      // Slot folders (`@name`) hold no routes: their intercepting pages are not in `pages`.
+      .filter(
+        (f) =>
+          ROUTE_FILE.test(f) &&
+          !f.endsWith('.d.ts') &&
+          !f.split('/').some((s) => s.startsWith('_') || s.startsWith('@')),
+      )
     const named = (name: string) => all.filter((f) => path.posix.basename(f).replace(ROUTE_FILE, '') === name)
     const layouts = new Map(named('layout').map((f) => [path.posix.dirname(f), `${base}/${f}`]))
-    const chain = (f: string) => {
+    const errors = new Set(named('error').map((f) => path.posix.dirname(f)))
+    const globalError = named('global-error').some((f) => !f.includes('/'))
+    const dirsOf = (f: string) => {
       const dirs = f.split('/').slice(0, -1)
-      return ['.', ...dirs.map((_, i) => dirs.slice(0, i + 1).join('/'))].flatMap((d) => layouts.get(d) ?? [])
+      return ['.', ...dirs.map((_, i) => dirs.slice(0, i + 1).join('/'))]
     }
-    return new Map(named('page').map((f) => [`${base}/${f}`, chain(f)]))
+    const caught = (f: string): Caught => (globalError ? 'all' : dirsOf(f).some((d) => errors.has(d)) ? 'page' : 'none')
+    return new Map(
+      named('page').map((f) => [
+        `${base}/${f}`,
+        { layouts: dirsOf(f).flatMap((d) => layouts.get(d) ?? []), caught: caught(f) },
+      ]),
+    )
   }
   /** The `typeof import('./x')` of a `Page<typeof import('./x')>` type in `routes.gen.d.ts`. */
   const pageImport = (t: ts.TypeNode | undefined) => {
@@ -659,20 +678,20 @@ export function analyzeComponents(opts: { readonly project: string }): Component
     const unlisted = [...files.keys()].filter((f) => !listed.has(f))
     // Each page's layouts, in order, must be its directory chain's: a stale chain would check the wrong layouts.
     const chains = pages.flatMap(({ file: f, layouts }) => {
-      const want = files.get(f) ?? []
+      const want = files.get(f)?.layouts ?? []
       const have = layouts.map((l) => l.file)
       return want.join() === have.join()
         ? []
         : [`${rel(f)} has layouts [${have.map(rel).join(', ')}] where the files give [${want.map(rel).join(', ')}]`]
     })
-    if (missing.length || unlisted.length || chains.length)
-      fail(
-        d,
-        `${file} disagrees with the app directory${missing.length ? `; it names missing ${missing.join(', ')}` : ''}${
-          unlisted.length ? `; it misses ${unlisted.map(rel).join(', ')}` : ''
-        }${chains.length ? `; ${chains.join('; ')}` : ''}; run vite to rewrite it`,
-      )
-    return pages
+    if (!(missing.length || unlisted.length || chains.length))
+      return pages.map((x) => ({ ...x, caught: files.get(x.file)!.caught }))
+    return fail(
+      d,
+      `${file} disagrees with the app directory${missing.length ? `; it names missing ${missing.join(', ')}` : ''}${
+        unlisted.length ? `; it misses ${unlisted.map(rel).join(', ')}` : ''
+      }${chains.length ? `; ${chains.join('; ')}` : ''}; run vite to rewrite it`,
+    )
   }
   /** A route or layout module's `loaders` export as one node, when it has one. */
   const fileLoaders = (name: string, module: ts.Symbol): UiNode[] => {
@@ -687,13 +706,19 @@ export function analyzeComponents(opts: { readonly project: string }): Component
     page: { readonly name: string; readonly module: ts.Symbol },
     layouts: ReadonlyArray<{ readonly name: string; readonly module: ts.Symbol }>,
     at: ts.Node,
-  ): UiNode[] => [
-    ...[...layouts, page].flatMap((x) => fileLoaders(x.name, x.module)),
-    ...layouts.reduceRight(
+    caught: Caught,
+  ): UiNode[] => {
+    const all = (children: UiNode[]): UiNode[] => [{ kind: 'catch', tag: CATCH_ALL, children, ...loc(at) }]
+    const render = guarded(() => defaultElement(page.module, at, page.name))
+    const wrapped = layouts.reduceRight(
       (inner, l) => guarded(() => layoutElement(l.module, at, l.name, inner)),
-      guarded(() => defaultElement(page.module, at, page.name)),
-    ),
-  ]
+      caught === 'page' ? all(render) : render,
+    )
+    return [
+      ...[...layouts, page].flatMap((x) => fileLoaders(x.name, x.module)),
+      ...(caught === 'all' ? all(wrapped) : wrapped),
+    ]
+  }
   /** Layout module `mod`'s default export rendered with `inner` at its `children`; beside it when it never renders them. */
   const layoutElement = (mod: ts.Symbol, at: ts.Node, name: string, inner: UiNode[]): UiNode[] => {
     const d = checker.getExportsOfModule(mod).find((x) => x.escapedName === 'default')?.declarations?.[0]
@@ -787,8 +812,8 @@ export function analyzeComponents(opts: { readonly project: string }): Component
         ...loc(at),
       })
       const pages = fromFiles
-        ? filePages(pp!, fromFiles).map(({ name, module, layouts, at }) =>
-            route(at, filePage({ name, module }, layouts, at)),
+        ? filePages(pp!, fromFiles).map(({ name, module, layouts, at, caught }) =>
+            route(at, filePage({ name, module }, layouts, at, caught)),
           )
         : (objectOf(pp) ?? fail(def, 'Router pages are not a readable object literal')).properties.flatMap((p) => {
             const name = `page ${p.name?.getText() ?? text(p)}`
@@ -1004,7 +1029,7 @@ function check(
   }
   for (const e of n.kind === 'component' ? n.errors : []) {
     // The router's catch matches by `_tag`, so it handles its control flow.
-    const handled = caught.has(e) || caught.has(e.replace(ROUTER_ERROR, ''))
+    const handled = caught.has(CATCH_ALL) || caught.has(e) || caught.has(e.replace(ROUTER_ERROR, ''))
     if ((!(n.kind === 'component' && n.closure) && handled) || below.has(`E:${e}`)) continue
     below.add(`E:${e}`)
     out.push(analyzeError('UnhandledError', `${who} can fail with "${e}", but nothing handles it`, at))

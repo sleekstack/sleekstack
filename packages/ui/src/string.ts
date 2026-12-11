@@ -4,6 +4,7 @@ import { reportRenderError, type RunOptions, runToNode } from './component'
 import type { HeadTag } from './head'
 import type { ElementNode, Node } from './node'
 import { Frame, makeFrame, Store } from './reactive'
+import { streamedOf } from './streaming'
 import { Transfer } from './transfer'
 
 const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
@@ -50,7 +51,7 @@ export const scriptJson = (value: unknown): string =>
   JSON.stringify(value).replace(JSON_ESCAPES, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
 
 /** Hydration state (`data-sleek-hydrate`): the layer's `Transfer` state, omitted when there is none. */
-const payload = (transfer: unknown): string =>
+export const payload = (transfer: unknown): string =>
   transfer === undefined
     ? ''
     : `<script type="application/json" data-sleek-hydrate>${scriptJson({ v: 1, transfer })}</script>`
@@ -127,12 +128,25 @@ export const headHtml = (marks: ReadonlyArray<HeadMark>): string =>
     })
     .join('')
 
+// A streamed boundary's fallback sits between `<!--sleek-p:id-->` and `<!--/sleek-p:id-->`, which the swap replaces.
+const markers = new WeakMap<Node, string>()
+const marker = (html: string): Node => {
+  const n: Node = { _tag: 'Fragment', children: [] }
+  markers.set(n, html)
+  return n
+}
 const flatten = (nodes: ReadonlyArray<Node>, c: Collector): Array<Node> =>
-  nodes.flatMap((n) => (n._tag === 'Fragment' ? (collectHead(n, c), flatten(n.children, c)) : [n]))
+  nodes.flatMap((n) => {
+    if (n._tag !== 'Fragment' || markers.has(n)) return [n]
+    collectHead(n, c)
+    const id = streamedOf.get(n)
+    const inner = flatten(n.children, c)
+    return id === undefined ? inner : [marker(`<!--sleek-p:${id}-->`), ...inner, marker(`<!--/sleek-p:${id}-->`)]
+  })
 /** Children markup. */
-const serializeAll = (nodes: ReadonlyArray<Node>, c: Collector): string =>
+export const serializeAll = (nodes: ReadonlyArray<Node>, c: Collector): string =>
   flatten(nodes, c)
-    .map((n, i, list) => (isText(n) && isText(list[i - 1]) ? TEXT_SEPARATOR : '') + serialize(n, c))
+    .map((n, i, list) => markers.get(n) ?? (isText(n) && isText(list[i - 1]) ? TEXT_SEPARATOR : '') + serialize(n, c))
     .join('')
 
 const serialize = (node: Node, c: Collector): string => {

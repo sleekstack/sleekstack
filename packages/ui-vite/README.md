@@ -9,7 +9,11 @@ import { defineConfig } from 'vite'
 export default defineConfig({ plugins: [sleekstack()] })
 ```
 
-`sleekstack(options?)` returns both plugins: `routes` (`sleekstack:routes`) and `serverServices()` (`sleekstack:server-services`). Files that use ui JSX name `/** @jsxImportSource @sleekstack/ui */` on line 1. `serverServices()` also loads the mode's `.env` files into `process.env` for the server code, never over a variable already set.
+`@sleekstack/ui-vite/og` exports `renderOgPng(card, fonts)` and `loadFonts`, the Open Graph card renderer (satori and resvg), for a server Controller too.
+
+`fonts(families)` (`sleekstack:fonts`) self-hosts fonts from the public directory: an `@font-face` per file, a fallback face per family scaled to its metrics (`fontMetrics` reads WOFF2, TTF and OTF), and `preload` links, in `/_sleek/fonts.css`.
+
+`sleekstack(options?)` returns both plugins: `routes` (`sleekstack:routes`) and `serverServices()` (`sleekstack:server-services`). Files that use ui JSX name `/** @jsxImportSource @sleekstack/ui */` on line 1. `serverServices()` also loads the mode's `.env` files into `process.env` for the server code, never over a variable already set, and gives the browser only `PUBLIC_` variables (`envPrefix`): an app file in the browser build reading another fails the build with its file and line. In dev it shows errors in Vite's overlay with file and line: a failed server render (through `start`), an error the page reports (`reportError`, uncaught, rejected), and the first `sleekstack check` error after each edit.
 
 ## Options
 
@@ -22,7 +26,7 @@ export default defineConfig({ plugins: [sleekstack()] })
 
 ## The app directory
 
-`virtual:sleekstack/routes` exports `table`, `pages` and `notFound` from the app directory, laid out as in Next.js: a folder with a `page.tsx` is a route, `layout.tsx` wraps the pages below it and a root `not-found.tsx` is the 404 page. Folders are names, `[param]`, `[...splat]` (last only) or `(group)`; a `_` file or folder is private, and any other file is colocated. Any other folder form, two `page` files in a folder, a nested `not-found` and a page and a Controller at one path fail the build, naming the files. A route's name is its folder (`/users/[id]`). `routes.gen.d.ts` is written into the app directory so the routes are typed.
+`virtual:sleekstack/routes` exports `table`, `pages` and `notFound` from the app directory, laid out as in Next.js: a folder with a `page.tsx` is a route, `layout.tsx` wraps the pages below it, `loading.tsx` is their fallback while they suspend and streams them (their own loaders are `deferred`), `error.tsx` renders in their place when they fail (with `{ error, retry }`), and a root `not-found.tsx` and `global-error.tsx` are the 404 page and the last-resort error page. A layout's or page's `metadata` export becomes its head tags. Folders are names, `[param]`, `[...splat]` or `[[...splat]]` (last only), `(group)`, or a `@slot` beside a layout (its `default` file and intercepting pages under `(.)`, `(..)` or `(...)`, exported as `intercepts`); a `_` file or folder is private, and any other file is colocated. Any other folder form, two `page` files in a folder, a nested `not-found` or `global-error` and a page and a Controller at one path fail the build, naming the files. A route's name is its folder (`/users/[id]`). `routes.gen.d.ts` is written into the app directory so the routes are typed.
 
 ## Server modules
 

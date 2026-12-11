@@ -25,6 +25,11 @@ export const PACKAGES = [
   'storage',
   ,
   'realtime',
+  'i18n',
+  'pacer',
+  'virtual',
+  'table',
+  'ranger',
 ]
 
 /** @returns {{ pkg: string, name: string, entry: string, file: string, route: string }[]} */

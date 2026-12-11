@@ -24,11 +24,11 @@
     "@sleekstack/db": "workspace:*"
   },
   "peerDependencies": {
-    "effect": "^3.21.2"
+    "effect": "^3.22.6"
   },
   "devDependencies": {
-    "effect": "^3.21.2",
+    "effect": "^3.22.6",
     "@types/node": "^22.20.1",
-    "vitest": "^4.1.9"
+    "vitest": "^4.1.12"
   }
 }

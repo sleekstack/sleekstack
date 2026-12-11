@@ -1,6 +1,6 @@
 /** @jsxImportSource @sleekstack/ui */
 import { type Atom, Result } from '@sleekstack/core'
-import { redirect } from '@sleekstack/router'
+import { redirect, Route } from '@sleekstack/router'
 import { type ActionEvent, type BoundAction, type FormAction, Store } from '@sleekstack/ui'
 import { Cause, Effect, Option } from 'effect'
 
@@ -11,6 +11,8 @@ const messagesOf = (error: unknown): ReadonlyArray<string> => {
     return Object.entries(e.errors).flatMap(([field, messages]) => messages.map((m) => `${field} ${m}`))
   if (e?._tag === 'Unauthorized') return ['Your session has ended: sign in again']
   if (e?._tag === 'TooManyRequests') return ['Too many attempts: wait a minute and try again']
+  if (e?._tag === 'Forbidden' || e?._tag === 'ValidationError' || e?._tag === 'DecodeError')
+    return ['Check what you entered and try again']
   return ['Something went wrong: try again']
 }
 
@@ -36,6 +38,15 @@ export const toPage =
 /** `toPage` to `/`, where the next page's loaders read the viewer again. */
 export const toHome = (result: Atom.Atom<Result.Result<unknown, unknown>>, run: BoundAction<any>): FormAction =>
   toPage(result, run, () => '/')
+
+/**
+ * The messages of a form posted without JavaScript that failed: the server sends the page back with `?error=<tag>`.
+ * Only the tag travels, so the page shows its own words for it, never text from the URL.
+ */
+export const postedErrors = Effect.map(Route, (m) => {
+  const tag = new URLSearchParams(m.search).get('error')
+  return tag ? messagesOf({ _tag: tag }) : []
+})
 
 export const ErrorList = ({ errors }: { errors: ReadonlyArray<string> }) =>
   errors.length > 0 ? (

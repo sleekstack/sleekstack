@@ -9,6 +9,7 @@ import type {
   TypeSchema,
 } from '@sleekstack/analyze'
 import { type Environment, loadEnv, normalizePath, type Plugin } from 'vite'
+import { BROWSER_ERRORS, devOverlay } from './dev-overlay.js'
 import { matchOrder, type RoutesOptions, scan, sortKey } from './routes.js'
 
 /**
@@ -50,6 +51,30 @@ const STAND_IN = './discovered'
 /** Generated code imports it; ui-vite itself never does. */
 const START_CLIENT = '@sleekstack/start/client'
 const SOURCE = /\.[cm]?[jt]sx?$/
+/** The prefix of the variables the browser gets through `import.meta.env`, unless the config sets `envPrefix`. */
+export const PUBLIC_PREFIX = 'PUBLIC_'
+// What Vite itself puts in `import.meta.env`, and the one `process.env` read it replaces in a browser build.
+const BUILT_IN_ENV = new Set(['MODE', 'BASE_URL', 'PROD', 'DEV', 'SSR'])
+
+/**
+ * The first server variable `code` reads, with its line: an `import.meta.env.X` without one of the public `prefixes`,
+ * or any `process.env` read but `NODE_ENV`.
+ */
+export const serverEnvRead = (
+  code: string,
+  prefixes: ReadonlyArray<string>,
+): { readonly name: string; readonly line: number } | undefined => {
+  for (const m of code.matchAll(/\bimport\.meta\.env\.(\w+)|\bprocess\.env\b(?:\.(\w+))?/g)) {
+    const [, meta, proc] = m
+    const ok = meta ? BUILT_IN_ENV.has(meta) || prefixes.some((p) => meta.startsWith(p)) : proc === 'NODE_ENV'
+    if (!ok)
+      return {
+        name: meta ? `import.meta.env.${meta}` : `process.env${proc ? `.${proc}` : ''}`,
+        line: code.slice(0, m.index).split('\n').length,
+      }
+  }
+  return undefined
+}
 
 /** A Server Service as the generator needs it: its Tag (a `virtual:sleek/rpc` export) and its methods' Schemas. */
 interface Contract {
@@ -407,8 +432,9 @@ const defined = (t: TypeSchema): TypeSchema => {
  * Schemas from `read` and its `wrap` chain from the files' exports (a class Controller's `run` is its class's static
  * `run`, which builds the instance per request); each RPC File's service (`DiscoveredService`: its entry and its
  * implementation Layer from `serviceLayer` over the file's methods and `wrap`); the Layer Files' `layer`, each over the
- * ones before it (composition order); the page router over `virtual:sleekstack/routes` when `pages` is given; and
- * `isControllerPath`, the dev servers' forwarding predicate. Throws naming a Controller the analyzer did not read.
+ * ones before it (composition order); the page router over `virtual:sleekstack/routes` when `pages` is given; the
+ * root `middleware` file's default export when there is one; and `isControllerPath`, the dev servers' forwarding
+ * predicate. Throws naming a Controller the analyzer did not read.
  */
 const appCode = (
   controllers: readonly DiscoveredController[],
@@ -417,8 +443,9 @@ const appCode = (
   root: string,
   rpc: readonly RpcService[],
   layerFiles: readonly string[],
+  middleware: string | undefined,
 ): string => {
-  if (controllers.length === 0 && !pages && rpc.length === 0 && layerFiles.length === 0)
+  if (controllers.length === 0 && !pages && rpc.length === 0 && layerFiles.length === 0 && !middleware)
     return 'export default { controllers: [] }\nexport const isControllerPath = () => false\n'
   const { alias, imports } = importMap(root)
   const entries = controllers.map((c) => {
@@ -454,6 +481,7 @@ const appCode = (
     .map((f) => alias(f, 'default'))
     .reduce<string | undefined>((before, next) => (before ? `Layer.provideMerge(${next}, ${before})` : next), undefined)
   const notFound = pages?.notFound ? 'routes.notFound' : '() => jsx(Fragment, {})'
+  const run = middleware ? alias(middleware, 'default') : undefined
   return `import { ${layer ? 'Layer, ' : ''}Schema } from 'effect'
 import { bind, ${pages ? 'router, ' : ''}segments } from '@sleekstack/router'
 ${rpc.length ? `import { serviceLayer } from '@sleekstack/start'\nimport { taggedError } from '${START_CLIENT}'\n` : ''}${pages ? `import * as routes from 'virtual:sleekstack/routes'\n` : ''}${pages && !pages.notFound ? `import { Fragment, jsx } from '@sleekstack/ui/jsx-runtime'\n` : ''}${imports()}const options = (file, m) => ({ file, wrap: m.wrap })
@@ -461,7 +489,7 @@ const controllers = [
 ${entries.join('')}]
 ${pages ? 'let built\n' : ''}${rpc.length ? 'let services\n' : ''}${layer ? 'let layer\n' : ''}export default {
   controllers,
-${layer ? `  get layer() {\n    return (layer ??= ${layer})\n  },\n` : ''}${
+${run ? `  middleware: ${run},\n` : ''}${layer ? `  get layer() {\n    return (layer ??= ${layer})\n  },\n` : ''}${
     // Built on first read: `@sleekstack/start` is still evaluating while it imports this module.
     rpc.length ? `  get services() {\n    return (services ??= [\n${services.join('')}    ])\n  },\n` : ''
   }${pages ? `  get router() {\n    return (built ??= router({ table: routes.table, pages: routes.pages, notFound: ${notFound} }))\n  },\n` : ''}}
@@ -478,6 +506,10 @@ export const isControllerPath = (pathname) => {
 }
 `
 }
+
+/** The root `middleware.ts` (or `.tsx`), run by `start` before HTTP routing, when the app has one. */
+const middlewareFile = (root: string) =>
+  ['middleware.ts', 'middleware.tsx'].map((f) => normalizePath(path.join(root, f))).find((f) => fs.existsSync(f))
 
 /** The discovered Controllers and the module serving them, or the error that fails the discovered app's load. */
 type Discovered =
@@ -532,11 +564,15 @@ const controllersDeclaration = (
  * an edit to a Controller, RPC File, `_defaults.ts` or Layer File, invalidates the modules and reloads the page.
  *
  * The `.env` files of the mode (`.env`, `.env.local`, `.env.<mode>`, `.env.<mode>.local`) fill `process.env` for the
- * server code, all variables and not only `VITE_` ones, never over one the environment already sets.
+ * server code, all variables and not only public ones, never over one the environment already sets. The browser gets
+ * only `PUBLIC_` variables (`envPrefix`, unless the config sets its own) through `import.meta.env`: an app file in the
+ * client environment reading another (`import.meta.env.X`, or `process.env` but `NODE_ENV`) fails the build or the
+ * dev load, naming file:line. Tests are exempt.
  */
 export const serverServices = (options: ServerServicesOptions = {}): Plugin => {
   let project = ''
   let root = ''
+  let envPrefixes: ReadonlyArray<string> = [PUBLIC_PREFIX]
   let serverDir = ''
   let appDir = ''
   let modulesDir = ''
@@ -567,7 +603,7 @@ export const serverServices = (options: ServerServicesOptions = {}): Plugin => {
         controllers,
         classes: [...methods].flatMap(([route, c]) => (c.kind === 'class' ? [route] : [])),
         layerFiles,
-        code: appCode(controllers, methods, found, root, r.services, layerFiles),
+        code: appCode(controllers, methods, found, root, r.services, layerFiles, middlewareFile(root)),
       }
     } catch (cause) {
       return { error: cause instanceof Error ? cause.message : String(cause) }
@@ -639,8 +675,11 @@ ${g.declaration}${controllersDeclaration(d.controllers, d.classes, dir)}`
   return {
     name: 'sleekstack:server-services',
     sharedDuringBuild: true,
+    // Only `PUBLIC_` variables reach the browser; an app's own `envPrefix` wins.
+    config: (config) => (config.envPrefix === undefined ? { envPrefix: PUBLIC_PREFIX } : undefined),
     configResolved(config) {
       root = config.root
+      envPrefixes = [config.envPrefix ?? PUBLIC_PREFIX].flat()
       // Server code reads its settings from `process.env` (Effect's `Config`): fill it from the `.env` files of this mode,
       // never over a variable the environment already sets.
       if (config.envDir !== false)
@@ -699,7 +738,31 @@ ${g.declaration}${controllersDeclaration(d.controllers, d.classes, dir)}`
         return id === `\0${CLIENT}` ? g.client : id === `\0${RPC}` ? g.rpc : g.registry
       },
     },
+    transform: {
+      // Before the TypeScript transform and the env replacement, so the source's own reads are what it sees.
+      order: 'pre',
+      filter: { id: SOURCE },
+      async handler(code, id) {
+        if (this.environment.config.consumer !== 'client' || id.includes('/node_modules/')) return null
+        if (!normalizePath(id).startsWith(`${normalizePath(root)}/`)) return null
+        const { TEST_FILE } = await analyzer()
+        if (TEST_FILE.test(rel(id))) return null
+        const read = serverEnvRead(code, envPrefixes)
+        if (read)
+          this.error(
+            `sleekstack: ${rel(id)}:${read.line} reads ${read.name} in the browser build; only ${envPrefixes.join(', ')} variables reach the browser. Read it on the server with \`Config\`, or rename it ${envPrefixes[0]}${read.name.split('.').pop()} if it is public.`,
+          )
+        return null
+      },
+    },
+    // In dev, an error the page reports opens Vite's overlay.
+    transformIndexHtml: (_html, ctx) =>
+      ctx.server
+        ? [{ tag: 'script', attrs: { type: 'module' }, children: BROWSER_ERRORS, injectTo: 'head' }]
+        : undefined,
     configureServer(server) {
+      const stopOverlay = devOverlay(server, root)
+      server.httpServer?.once('close', stopOverlay)
       /** A Layer File may sit anywhere in the TypeScript program, outside the Vite root too. */
       const watchLayerFiles = (d: Discovered) => {
         if (!('error' in d)) server.watcher.add(d.layerFiles.map((f) => path.dirname(f)))

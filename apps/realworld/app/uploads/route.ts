@@ -12,7 +12,8 @@ const MESSAGES: Record<UploadError['reason'], string> = {
 
 /**
  * The settings page's profile picture upload, as the session cookie's viewer: `{ url }` of the stored file, 401 when
- * signed out, else 422 with `{ errors: { image } }`. Same-origin only, as every cookie-authenticated write.
+ * signed out, 429 past 10 an hour, else 422 with `{ errors: { image } }`. Same-origin only, as every
+ * cookie-authenticated write.
  */
 export const POST = () =>
   asViewer(uploadAvatar).pipe(
@@ -20,5 +21,12 @@ export const POST = () =>
     Effect.catchTags({
       Unauthorized: () => Effect.succeed(Response.json({ errors: { token: ['is missing'] } }, { status: 401 })),
       UploadError: (e) => Effect.succeed(Response.json({ errors: { image: [MESSAGES[e.reason]] } }, { status: 422 })),
+      TooManyRequests: (e) =>
+        Effect.succeed(
+          Response.json(
+            { errors: { image: ['too many uploads: try again later'] } },
+            { status: 429, headers: { 'retry-after': String(e.retryAfter) } },
+          ),
+        ),
     }),
   )

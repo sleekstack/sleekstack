@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { Clock, Context, Data, Duration, Effect, Layer, Option, Redacted } from 'effect'
+import sharp from 'sharp'
 
 /** A stored file's key: `/`-separated segments of letters, digits, `.`, `_` and `-`, such as `avatars/1f3a.png`. */
 export type Key = string
@@ -30,7 +31,9 @@ export interface StorageService {
   readonly signedUrl: (key: Key, ttl: Duration.DurationInput) => Effect.Effect<string>
   /**
    * The answer to a `GET` of the file at `key`: the file, else 404. A private storage answers 404 unless `request`
-   * carries a valid signature from `signedUrl`. Files are sandboxed (no script runs from one) and cached.
+   * carries a valid signature from `signedUrl`. Files are sandboxed (no script runs from one) and cached. A PNG, JPEG,
+   * WebP or GIF requested with `?w=<width>` is served as a WebP at most that wide, its width rounded up to one of
+   * `imageWidths`; each size is made once and kept beside the file.
    */
   readonly serve: (request: Request, key: Key) => Effect.Effect<Response>
 }
@@ -39,6 +42,26 @@ export interface StorageService {
 export class Storage extends Context.Tag('@sleekstack/storage/Storage')<Storage, StorageService>() {}
 
 const SEGMENT = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/
+
+/** The widths `serve` resizes an image to: a requested `?w=` is rounded up to the next one, so few sizes are kept. */
+export const imageWidths = [16, 32, 48, 64, 96, 128, 256, 384, 640, 750, 828, 1080, 1200, 1920] as const
+
+// Where a resized image is kept: a key no `put` may take.
+const SIZED = '_sized'
+const sizedKey = (key: Key, width: number) => `${SIZED}/${width}/${key}.webp`
+const RESIZABLE = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+// A larger source is refused by `sharp` (a decompression bomb), and the original is served instead.
+const MAX_PIXELS = 40_000_000
+
+/** `data` as a WebP at most `width` wide, else `undefined` when it does not decode. */
+const resize = (data: Uint8Array, width: number) =>
+  sharp(data, { limitInputPixels: MAX_PIXELS })
+    .rotate()
+    .resize({ width, withoutEnlargement: true })
+    .webp({ quality: 75 })
+    .toBuffer()
+    .then((b) => new Uint8Array(b))
+    .catch(() => undefined)
 
 /** `key`'s segments, when every one is safe. */
 const segmentsOf = (key: string): Effect.Effect<ReadonlyArray<string>, InvalidKey> => {
@@ -114,11 +137,45 @@ const makeStorage = (options: StorageOptions, driver: Driver): StorageService =>
       const wanted = Buffer.from(signature(secret(), key, expires))
       return expires * 1000 > now && given.length === wanted.length && timingSafeEqual(given, wanted)
     })
+  const answer = (data: Uint8Array, contentType: string) =>
+    new Response(new Uint8Array(data), {
+      headers: {
+        'content-type': contentType,
+        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+        'cache-control': options.private ? 'private, no-store' : 'public, max-age=31536000, immutable',
+      },
+    })
+  /**
+   * The image at `key` at most `width` wide: the kept size, else made from the file and kept. A file that does not
+   * decode as an image is served as it is.
+   */
+  const sized = (key: Key, width: number) =>
+    Effect.gen(function* () {
+      const segments = yield* segmentsOf(sizedKey(key, width))
+      const kept = yield* Effect.promise(() => driver.read(segments))
+      if (kept) return Option.some(answer(kept, 'image/webp'))
+      const file = yield* get(key)
+      if (Option.isNone(file)) return Option.none()
+      const made = yield* Effect.promise(() => resize(file.value.data, width))
+      if (!made) return Option.some(answer(file.value.data, file.value.contentType))
+      yield* Effect.promise(() => driver.write(segments, made))
+      return Option.some(answer(made, 'image/webp'))
+    })
+  // A replaced or deleted image's sizes go with it.
+  const dropSizes = (key: Key) =>
+    Promise.all(imageWidths.map((w) => driver.remove(sizedKey(key, w).split('/')))).then(() => undefined)
   return {
     put: (key, data) =>
-      Effect.flatMap(segmentsOf(key), (segments) => Effect.promise(() => driver.write(segments, data))),
+      key.startsWith(`${SIZED}/`)
+        ? Effect.fail(new InvalidKey({ key }))
+        : Effect.flatMap(segmentsOf(key), (segments) =>
+            Effect.promise(() => dropSizes(key).then(() => driver.write(segments, data))),
+          ),
     get,
-    delete: (key) => Effect.flatMap(segmentsOf(key), (segments) => Effect.promise(() => driver.remove(segments))),
+    delete: (key) =>
+      Effect.flatMap(segmentsOf(key), (segments) =>
+        Effect.promise(() => Promise.all([driver.remove(segments), dropSizes(key)]).then(() => undefined)),
+      ),
     url: (key) => `${options.publicPath}/${key}`,
     signedUrl: (key, ttl) =>
       Effect.map(Clock.currentTimeMillis, (now) => {
@@ -128,15 +185,15 @@ const makeStorage = (options: StorageOptions, driver: Driver): StorageService =>
     serve: (request, key) =>
       Effect.gen(function* () {
         if (options.private && !(yield* validSignature(request, key))) return new Response(null, { status: 404 })
+        const asked = Number(new URL(request.url).searchParams.get('w'))
+        if (asked > 0 && RESIZABLE.has(contentTypeOf(key))) {
+          const width = imageWidths.find((w) => w >= asked) ?? imageWidths[imageWidths.length - 1]
+          const image = yield* sized(key, width).pipe(Effect.orElseSucceed(() => Option.none<Response>()))
+          return Option.getOrElse(image, () => new Response(null, { status: 404 }))
+        }
         const file = yield* get(key).pipe(Effect.orElseSucceed(() => Option.none<StoredFile>()))
         if (Option.isNone(file)) return new Response(null, { status: 404 })
-        return new Response(new Uint8Array(file.value.data), {
-          headers: {
-            'content-type': file.value.contentType,
-            'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-            'cache-control': options.private ? 'private, no-store' : 'public, max-age=31536000, immutable',
-          },
-        })
+        return answer(file.value.data, file.value.contentType)
       }),
   }
 }

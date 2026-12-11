@@ -13,6 +13,7 @@ import {
   login as loginUser,
   profile as profileOf,
   register as registerUser,
+  revokeSessions,
   unfollow as unfollowUser,
   updateUser,
 } from '../modules/identity/services/identity'
@@ -47,18 +48,22 @@ export const login = (
   Db | AuthSecret | Cache | Cookies | Request
 > => Effect.flatMap(loginUser(input), signIn)
 
-/** Signs this browser out: the session cookie is cleared. */
-export const logout = (): Effect.Effect<void, never, Cookies> => conduitSession.end
+/** Signs out: every session of the viewer ends (their tokens stop working) and this browser's cookie is cleared. */
+export const logout = (): Effect.Effect<void, never, Cookies | Db | Viewer> =>
+  Effect.zipRight(revokeSessions, conduitSession.end)
 
 /** The signed-in user. */
 export const current = (): Effect.Effect<Schema.Schema.Type<typeof Account>, Unauthorized, Db | AuthSecret | Viewer> =>
   currentUser
 
-/** Updates the signed-in user's given fields. */
+/** Updates the signed-in user's given fields; after a new password, this browser keeps its session with the new token. */
 export const update = (
   input: Schema.Schema.Type<typeof UpdateUser>,
-): Effect.Effect<Schema.Schema.Type<typeof Account>, ValidationError | Unauthorized, Db | AuthSecret | Viewer> =>
-  updateUser(input)
+): Effect.Effect<
+  Schema.Schema.Type<typeof Account>,
+  ValidationError | Unauthorized,
+  Db | AuthSecret | Viewer | Cookies | Request
+> => Effect.tap(updateUser(input), (account) => conduitSession.start(account.token))
 
 /** `username`'s profile as the viewer sees it. */
 export const profile = (input: {

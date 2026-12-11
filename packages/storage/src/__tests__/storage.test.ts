@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { Effect, Layer, Option, Redacted, TestClock, TestContext } from 'effect'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import sharp from 'sharp'
 import { diskStorage, memoryStorage, readUpload, Storage, UploadError } from '../index'
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
@@ -93,6 +94,55 @@ const form = (file: Blob, field = 'file') => {
   body.set(field, file, 'me.png')
   return new Request('http://x/upload', { method: 'POST', body })
 }
+
+describe('resized images', () => {
+  it('serves ?w= as a WebP rounded up to a kept width, made once; a put or delete drops the sizes', async () => {
+    const photo = new Uint8Array(
+      await sharp({ create: { width: 300, height: 200, channels: 3, background: '#c00' } })
+        .png()
+        .toBuffer(),
+    )
+    const tall = new Uint8Array(
+      await sharp({ create: { width: 100, height: 400, channels: 3, background: '#00c' } })
+        .png()
+        .toBuffer(),
+    )
+    const sizeOf = async (response: Response) => {
+      const meta = await sharp(new Uint8Array(await response.arrayBuffer())).metadata()
+      return [response.headers.get('content-type'), meta.format, meta.width, meta.height]
+    }
+    const get = (query: string) => new Request(`http://x.test/uploads/p.png${query}`)
+    const [small, again, large, original, garbled, reserved] = await run(
+      Effect.gen(function* () {
+        const storage = yield* Storage
+        yield* storage.put('p.png', photo)
+        yield* storage.put('bad.png', PNG)
+        const small = yield* storage.serve(get('?w=50'), 'p.png')
+        // A new file at the key: its sizes are made again.
+        yield* storage.put('p.png', tall)
+        const again = yield* storage.serve(get('?w=64'), 'p.png')
+        yield* storage.put('p.png', photo)
+        const large = yield* storage.serve(get('?w=5000'), 'p.png')
+        const original = yield* storage.serve(get(''), 'p.png')
+        const garbled = yield* storage.serve(new Request('http://x.test/uploads/bad.png?w=64'), 'bad.png')
+        const reserved = yield* Effect.flip(storage.put('_sized/64/p.png.webp', PNG))
+        yield* storage.delete('p.png')
+        expect((yield* storage.serve(get('?w=64'), 'p.png')).status).toBe(404)
+        return [small, again, large, original, garbled, reserved._tag] as const
+      }),
+    )
+    expect(await sizeOf(small)).toEqual(['image/webp', 'webp', 64, 43])
+    expect(await sizeOf(again)).toEqual(['image/webp', 'webp', 64, 256])
+    // Never enlarged: 1920 asked of a 300 wide image.
+    expect(await sizeOf(large)).toEqual(['image/webp', 'webp', 300, 200])
+    expect(original.headers.get('content-type')).toBe('image/png')
+    expect([garbled.headers.get('content-type'), new Uint8Array(await garbled.arrayBuffer())]).toEqual([
+      'image/png',
+      PNG,
+    ])
+    expect(reserved).toBe('InvalidKey')
+  })
+})
 
 describe('readUpload', () => {
   const options = { maxSize: 64, types: ['image/png'] }

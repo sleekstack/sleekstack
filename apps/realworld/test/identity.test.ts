@@ -10,6 +10,7 @@ import {
   login,
   profile,
   register,
+  revokeSessions,
   unfollow,
   updateUser,
 } from '../modules/identity/services/identity'
@@ -121,10 +122,10 @@ describe('updateUser', () => {
       Effect.gen(function* () {
         const { token } = yield* register(alice)
         const me = actingAs(token)
-        yield* Effect.all([me(updateUser({ password: 'fresh' })), me(updateUser({ bio: 'hi' }))], {
+        const [changed] = yield* Effect.all([me(updateUser({ password: 'fresh' })), me(updateUser({ bio: 'hi' }))], {
           concurrency: 'unbounded',
         })
-        return yield* me(currentUser)
+        return yield* actingAs(changed.token)(currentUser)
       }),
     )
     expect(user.bio).toBe('hi')
@@ -132,6 +133,40 @@ describe('updateUser', () => {
 
   it('needs a signed-in viewer', async () => {
     expect(await run(failure(actingAs(undefined)(updateUser({ bio: 'x' }))))).toMatchObject({ _tag: 'Unauthorized' })
+  })
+
+  it('a new password ends every other session; the answer carries a token that works', async () => {
+    const seen = await run(
+      Effect.gen(function* () {
+        const { token } = yield* register(alice)
+        const elsewhere = (yield* login({ email: alice.email, password: alice.password })).token
+        const bio = yield* actingAs(token)(updateUser({ bio: 'same epoch' }))
+        const changed = yield* actingAs(token)(updateUser({ password: 'fresh1' }))
+        return [
+          yield* Effect.flip(actingAs(token)(currentUser)),
+          yield* actingAs(changed.token)(currentUser),
+          yield* Effect.flip(actingAs(elsewhere)(currentUser)),
+          bio.token === token,
+        ]
+      }),
+    )
+    // Another field keeps the token; the old one and the other device's are refused.
+    expect(seen).toMatchObject([{ _tag: 'Unauthorized' }, { bio: 'same epoch' }, { _tag: 'Unauthorized' }, true])
+  })
+})
+
+describe('signing out', () => {
+  it('ends every session of the viewer: each of their tokens is refused, and another user keeps theirs', async () => {
+    const [mine, theirs] = await run(
+      Effect.gen(function* () {
+        const { token } = yield* register(alice)
+        const bob = yield* register({ username: 'bob', email: 'bob@x.io', password: 'secret1' })
+        const elsewhere = (yield* login({ email: alice.email, password: alice.password })).token
+        yield* actingAs(token)(revokeSessions)
+        return [yield* Effect.flip(actingAs(elsewhere)(currentUser)), yield* actingAs(bob.token)(currentUser)]
+      }),
+    )
+    expect([mine, theirs]).toMatchObject([{ _tag: 'Unauthorized' }, { username: 'bob' }])
   })
 })
 

@@ -6,9 +6,11 @@ import { expect, it } from 'vitest'
 import { routes } from '../vite.config'
 
 // Layout of app/, as a Next.js app directory: a folder with a `page.tsx` is a route, `layout.tsx` wraps the pages below
-// it, `not-found.tsx` (root only) is the 404 page, a `route.ts` is a Controller and `_defaults.ts` wraps the Controllers
-// below it. Anything else is private: a `_` file or folder. Pages import modules only through their `index`, and never
-// `app/api/`; `app/api/` is server code.
+// it, `loading.tsx` is their fallback while they suspend, `error.tsx` renders in their place when they fail,
+// `not-found.tsx` and `global-error.tsx` (root only) are the 404 and last-resort error pages, a `route.ts` is a
+// Controller and `_defaults.ts` wraps the Controllers below it. A `@slot` folder holds a layout's slot: its `default.tsx`
+// and intercepting pages (`(.)x/page.tsx`). Anything else is private: a `_` file or folder. Pages
+// import modules only through their `index`, and never `app/api/`; `app/api/` is server code.
 //
 // server/ holds only the RPC Files (`*.rpc.ts`).
 //
@@ -63,11 +65,17 @@ const SERVER_PACKAGES = [
   // Mail bodies are JSX, rendered on the server.
   '@sleekstack/ui',
   '@sleekstack/ui/jsx-runtime',
+  // Open Graph cards: the docs site's renderer, over font files beside the module.
+  '@sleekstack/ui-vite/og',
 ]
 const SERVICES = /^modules\/[^/]+\/services\//
-/** Server code: a module's `services/`, the Controllers, the RPC Files and the server entry. */
+/** Server code: a module's `services/`, the Controllers, the RPC Files, the server entry and the middleware. */
 const isServer = (mod: string) =>
-  SERVICES.test(mod) || /^(app\/api|server)\//.test(mod) || /^app\/(.+\/)?route$/.test(mod) || mod === 'server'
+  SERVICES.test(mod) ||
+  /^(app\/api|server)\//.test(mod) ||
+  /^app\/(.+\/)?route$/.test(mod) ||
+  mod === 'server' ||
+  mod === 'middleware'
 
 const ruleOf = (mod: string): Rule | undefined => {
   if (mod.startsWith('modules/shared/services/'))
@@ -99,7 +107,7 @@ const ruleOf = (mod: string): Rule | undefined => {
     if (layer === 'presentation')
       return {
         local: ['domain/', 'application/', 'presentation/', 'errors'],
-        packages: ['effect', '@sleekstack/core', '@sleekstack/router', UI, RPC],
+        packages: ['effect', '@sleekstack/core', '@sleekstack/i18n', '@sleekstack/router', UI, RPC],
       }
     return undefined
   }
@@ -129,8 +137,17 @@ const ruleOf = (mod: string): Rule | undefined => {
       packages: [
         'effect',
         '@sleekstack/core',
+        '@sleekstack/i18n',
         '@sleekstack/model',
+        '@sleekstack/pacer',
+        '@sleekstack/virtual',
+        '@sleekstack/table',
+        '@sleekstack/ranger',
+        // Table features, column helpers and row models: `@sleekstack/table` binds the table, not these.
+        '@tanstack/table-core',
         '@sleekstack/router',
+        // `formPost`: a form's no-JavaScript fallback.
+        '@sleekstack/start/client',
         UI,
         '@sleekstack/ui/jsx-runtime',
         ROUTES,
@@ -145,8 +162,15 @@ const ruleOf = (mod: string): Rule | undefined => {
       local: ['app', 'layers'],
       packages: ['effect', '@sleekstack/core', '@sleekstack/router', 'virtual:sleek/server'],
     },
-    server: { local: ['app'], packages: ['@sleekstack/start', 'virtual:sleek/server-registry'] },
-    dev: { local: [], packages: ['node:http', 'node:stream', '@sleekstack/start'] },
+    server: {
+      local: ['app'],
+      packages: ['@sleekstack/cache', '@sleekstack/start', '@sleekstack/ui', 'virtual:sleek/server-registry'],
+    },
+    dev: { local: [], packages: ['node:http', '@sleekstack/start', '@sleekstack/start/node'] },
+    middleware: {
+      local: [],
+      packages: ['effect', '@sleekstack/start', '@sleekstack/router', '@sleekstack/i18n', ROUTES],
+    },
   }
   return exact[mod]
 }
@@ -176,7 +200,7 @@ const files = (dir: string): string[] =>
 /** A file's module name: its path from the project root (`errors`, `app/...`, `modules/...`). */
 const nameOf = (abs: string) => path.relative(root, abs).split(path.sep).join('/')
 const moduleOf = (file: string) => nameOf(file).replace(/\.tsx?$/, '')
-const IMPORT = /(?:\bfrom\s*|\bimport\s*\(?\s*)['"]([^'"]+)['"]/g
+const IMPORT = /(?:\bfrom\s*|\bimport\s*\(?\s*)['"]([^'"\n]+)['"]/g
 const importsOf = (file: string): string[] => [...fs.readFileSync(file, 'utf8').matchAll(IMPORT)].map((m) => m[1]!)
 
 /** An import's target as a module name (`nameOf`): a file first (`./app` is `app.tsx`), else a directory's `index`. */
@@ -210,7 +234,7 @@ const violationsOf = (file: string, specs: ReadonlyArray<string>): string[] => {
       if (mod === 'layers' && (rest === 'infrastructure/index' || rest === 'index')) continue
       if (rest !== 'index' && !rest.startsWith('services/'))
         violations.push(`${mod} must reach modules/${name} only through its index (imports ./${target})`)
-      else if (!self && !/^(modules\/shared|app|server)\//.test(mod) && mod !== 'app' && mod !== 'server')
+      else if (!self && !/^(modules\/shared|app|server)\//.test(mod) && !['app', 'server', 'middleware'].includes(mod))
         violations.push(`${mod} must not import modules/${name}`)
       else if (self && !MODULE_DEPS[self]!.includes(name))
         violations.push(`modules/${self} must not depend on modules/${name}`)
@@ -225,7 +249,8 @@ const violationsOf = (file: string, specs: ReadonlyArray<string>): string[] => {
 }
 
 /** A file under app/ that the app directory gives a meaning, by its path from app/. */
-const SPECIAL = /^(?:(?:[^/]+\/)*(?:page\.tsx|layout\.tsx|route\.ts|_defaults\.ts)|not-found\.tsx|routes\.gen\.d\.ts)$/
+const SPECIAL =
+  /^(?:(?:[^/]+\/)*(?:page\.tsx|layout\.tsx|loading\.tsx|error\.tsx|route\.ts|_defaults\.ts)|(?:[^/]+\/)*@[^/]+\/default\.tsx|not-found\.tsx|global-error\.tsx|routes\.gen\.d\.ts)$/
 
 it('app/ is a Next.js app directory, and routes live nowhere else', () => {
   const all = (dir: string): string[] =>
@@ -237,14 +262,19 @@ it('app/ is a Next.js app directory, and routes live nowhere else', () => {
   const misplaced = all(appDir)
     .map(rel)
     .filter((f) => !SPECIAL.test(f) && !f.split('/').some((s) => s.startsWith('_')))
-  expect(misplaced, 'files under app/ that are neither a page, layout, not-found, route nor private').toEqual([])
+  expect(
+    misplaced,
+    'files under app/ that are neither a page, layout, loading, error, not-found, route nor private',
+  ).toEqual([])
   expect(
     all(serverDir).filter((f) => !f.endsWith('.rpc.ts')),
     'server/ holds only RPC Files',
   ).toEqual([])
   const routeLike = [...rootFiles, ...all(modulesDir), ...all(serverDir)]
     .map((f) => path.relative(root, f).split(path.sep).join('/'))
-    .filter((f) => /(^|\/)(page|layout|not-found|route)\.tsx?$|\.controller\.ts$|_defaults\.ts$/.test(f))
+    .filter((f) =>
+      /(^|\/)(page|layout|loading|error|global-error|not-found|route)\.tsx?$|\.controller\.ts$|_defaults\.ts$/.test(f),
+    )
   expect(routeLike, 'pages and Controllers belong in app/').toEqual([])
 })
 

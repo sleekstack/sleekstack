@@ -1,9 +1,11 @@
-import type { RpcWrap } from '@sleekstack/start'
+import { after, type RpcWrap } from '@sleekstack/start'
 import { Effect, type Schema } from 'effect'
 import type { Forbidden, NotFound, Unauthorized, ValidationError } from '../errors'
 import type { Article, ArticleList, ArticleQuery, NewArticle, Page, UpdateArticle } from '../modules/articles'
 import type { Viewer } from '../modules/identity'
 import { Articles } from '../modules/articles/services/articles'
+import { discardDraft } from '../modules/articles/services/drafts'
+import type { Db } from '../modules/shared/services/db'
 import { asViewer } from '../modules/identity/services/session'
 
 /**
@@ -30,23 +32,29 @@ export const feed = (
     return yield* articles.feed(input)
   })
 
-/** The article at `slug`. */
+/** The article at `slug`; with `view`, one view is counted once the answer is sent, so the reader never waits for it. */
 export const get = (input: {
   readonly slug: string
+  readonly view?: boolean
 }): Effect.Effect<Schema.Schema.Type<typeof Article>, Unauthorized | NotFound, Articles | Viewer> =>
   Effect.gen(function* () {
     const articles = yield* Articles
-    return yield* articles.get(input.slug)
+    const article = yield* articles.get(input.slug)
+    if (input.view) yield* after(articles.recordView(input.slug))
+    return article
   })
 
 /** Writes the viewer's new article. */
 export const create = (
   input: Schema.Schema.Type<typeof NewArticle>,
-): Effect.Effect<Schema.Schema.Type<typeof Article>, ValidationError | Unauthorized, Articles | Viewer> =>
+): Effect.Effect<Schema.Schema.Type<typeof Article>, ValidationError | Unauthorized, Articles | Db | Viewer> =>
   // The article just written is always found: a `NotFound` here is a defect.
   Effect.gen(function* () {
     const articles = yield* Articles
-    return yield* articles.create(input)
+    const article = yield* articles.create(input)
+    // Published: the new article's draft is done with.
+    yield* discardDraft('')
+    return article
   }).pipe(Effect.catchTag('NotFound', Effect.die))
 
 /** Updates the given fields of the viewer's own article at `slug`. */
@@ -56,11 +64,13 @@ export const update = (input: {
 }): Effect.Effect<
   Schema.Schema.Type<typeof Article>,
   ValidationError | Unauthorized | Forbidden | NotFound,
-  Articles | Viewer
+  Articles | Db | Viewer
 > =>
   Effect.gen(function* () {
     const articles = yield* Articles
-    return yield* articles.update(input.slug, input.article)
+    const article = yield* articles.update(input.slug, input.article)
+    yield* discardDraft(input.slug)
+    return article
   })
 
 /** Deletes the viewer's own article at `slug`. */

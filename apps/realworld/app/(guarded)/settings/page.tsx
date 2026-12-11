@@ -7,8 +7,9 @@ import { IdentityApi } from 'virtual:sleek/rpc'
 import { type Account, AccountRecord, enterAccount, pushAccount, type UpdateUser } from '../../../modules/identity'
 import { Field } from '../../../modules/shared/field'
 import { ErrorList, errorsOf, toHome } from '../../../modules/shared/form'
-import { signedIn } from '../../../modules/shared/loaders'
+import { myArticles, signedIn } from '../../../modules/shared/loaders'
 import { upload } from '../../../modules/shared/upload'
+import { MyArticles } from './_my-articles'
 
 const SettingsForm = Schema.Struct({
   image: Schema.String,
@@ -37,6 +38,7 @@ const SettingsDraft = {
 } satisfies DraftSpec<SettingsForm, UpdateUser, Option.Option<Account>>
 
 const Settings = function* ({ user }: { user: Account }) {
+  const mine = yield* Effect.either(useLoader(myArticles))
   yield* enterAccount(user)
   const api = yield* IdentityApi
   const draft = yield* useDraft(SettingsDraft, AccountRecord.atom(user.username))
@@ -112,6 +114,12 @@ const Settings = function* ({ user }: { user: Account }) {
                 Or click here to logout.
               </button>
             </form>
+            <hr />
+            {mine._tag === 'Right' ? (
+              <MyArticles loaded={mine.right.articles} />
+            ) : (
+              <ErrorList errors={['Your articles could not be loaded: try again']} />
+            )}
           </div>
         </div>
       </div>
@@ -127,3 +135,5 @@ const SignedInSettings = function* () {
 }
 
 export default SignedInSettings
+
+export const loaders = [myArticles]

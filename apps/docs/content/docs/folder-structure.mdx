@@ -26,6 +26,10 @@ A folder is a URL segment, and a file's name says what it serves:
 | `page.tsx`      | The page at its folder's path                                                        |
 | `layout.tsx`    | A wrapper around every page in its folder and below                                  |
 | `not-found.tsx` | The page for an unknown path, at the root only                                      |
+| `loading.tsx`   | Shown while its folder's page loads; see [Routing](/docs/routing#loading-and-error-pages) |
+| `error.tsx`     | Shown inside its layout when a page below it fails; `global-error.tsx` at the root, outside it |
+| `default.tsx`   | A slot's page when its `@slot` folder has none for the path; see [Routing](/docs/routing#slots-and-intercepting-routes) |
+| `opengraph-image.*`, `robots.txt`, `sitemap.xml`, `manifest.webmanifest` | Metadata and site files; see [Routing](/docs/routing#site-files) |
 | `route.ts`      | A [Controller](/docs/controllers): HTTP handlers at its folder's path                 |
 | `_defaults.ts`  | The `wrap` around every Controller in its folder and below                           |
 | `_name.tsx`     | Private: a `_` file or folder is never a route, and holds what nearby pages share    |
@@ -62,6 +66,7 @@ A module imports another only through its `index`, and only `comments → articl
 | `app.tsx`         | The router                                                                       |
 | `main.tsx`        | The browser entry                                                                |
 | `server.ts`       | The server entry                                                                 |
+| `middleware.ts`   | Runs on the server before any routing; see [Server](/docs/server#middleware)     |
 | `dev.ts`          | The dev server's middleware                                                      |
 | `server.gen.d.ts` | Generated: the types of the Server Services                                      |
 

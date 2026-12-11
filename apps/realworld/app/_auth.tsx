@@ -2,12 +2,13 @@
 import { type DraftSpec, useDraft } from '@sleekstack/model'
 import { Link } from '@sleekstack/router'
 import { type Child, useAction, useAtomValue, useFormStatus } from '@sleekstack/ui'
+import { formPost } from '@sleekstack/start/client'
 import { Effect } from 'effect'
 import { table } from 'virtual:sleekstack/routes'
 import { IdentityApi } from 'virtual:sleek/rpc'
 import { LoginUser, NewUser, pushAccount } from '../modules/identity'
 import { Field } from '../modules/shared/field'
-import { ErrorList, errorsOf, toHome } from '../modules/shared/form'
+import { ErrorList, errorsOf, postedErrors, toHome } from '../modules/shared/form'
 import { authLoaders } from '../modules/shared/loaders'
 import { code } from './_links'
 
@@ -46,13 +47,20 @@ const LoginForm = function* () {
   )
   const { pending } = yield* useFormStatus(result)
   const outcome = yield* useAtomValue(result)
+  const posted = yield* postedErrors
   return (
     <>
-      <ErrorList errors={errorsOf(outcome)} />
+      <ErrorList errors={[...posted, ...errorsOf(outcome)]} />
       <form action={toHome(result, submit)}>
-        <Field value={draft.field('email')} placeholder="Email" type="email" />
-        <Field value={draft.field('password')} placeholder="Password" type="password" />
-        <button class="btn btn-lg btn-primary pull-xs-right" type="submit" disabled={pending}>
+        <input type="hidden" name="_next" value="/" />
+        <Field value={draft.field('email')} name="email" placeholder="Email" type="email" />
+        <Field value={draft.field('password')} name="password" placeholder="Password" type="password" />
+        <button
+          class="btn btn-lg btn-primary pull-xs-right"
+          type="submit"
+          disabled={pending}
+          {...formPost(IdentityApi, 'login')}
+        >
           Sign in
         </button>
       </form>
@@ -68,14 +76,21 @@ const RegisterForm = function* () {
   )
   const { pending } = yield* useFormStatus(result)
   const outcome = yield* useAtomValue(result)
+  const posted = yield* postedErrors
   return (
     <>
-      <ErrorList errors={errorsOf(outcome)} />
+      <ErrorList errors={[...posted, ...errorsOf(outcome)]} />
       <form action={toHome(result, submit)}>
-        <Field value={draft.field('username')} placeholder="Username" />
-        <Field value={draft.field('email')} placeholder="Email" type="email" />
-        <Field value={draft.field('password')} placeholder="Password" type="password" />
-        <button class="btn btn-lg btn-primary pull-xs-right" type="submit" disabled={pending}>
+        <input type="hidden" name="_next" value="/" />
+        <Field value={draft.field('username')} name="username" placeholder="Username" />
+        <Field value={draft.field('email')} name="email" placeholder="Email" type="email" />
+        <Field value={draft.field('password')} name="password" placeholder="Password" type="password" />
+        <button
+          class="btn btn-lg btn-primary pull-xs-right"
+          type="submit"
+          disabled={pending}
+          {...formPost(IdentityApi, 'register')}
+        >
           Sign up
         </button>
       </form>

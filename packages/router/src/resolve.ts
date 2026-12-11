@@ -3,6 +3,7 @@ import { jsx } from '@sleekstack/ui/jsx-runtime'
 import { Cause, Data, Effect, type Layer, Option } from 'effect'
 import { match, type Route, routeLayer, type Match, type RouteTable } from './index'
 import { keyOf, type Loader, Loaders, useLoader } from './loader'
+import type { Intercept } from './slots'
 
 /** Raised by a loader or action: go to `to` instead (R9). Control flow, not a failure. */
 export class Redirect extends Data.TaggedError('Redirect')<{ readonly to: string }> {}
@@ -30,6 +31,20 @@ export interface PageCode<R = any> {
   readonly loaders?: ReadonlyArray<Loader<any, any, any, R>>
   /** Shown while a loader the page reads is still loading; the router wraps the page in `Pending` with it. */
   readonly fallback?: Child
+  /**
+   * Loaders among `loaders` a server render does not wait for: the page reads them inside a `<Pending stream>`, and
+   * `handle` streams the response, sending that boundary when they resolve. The browser still runs them before it shows
+   * the page. A `loading` file makes its pages' own loaders deferred.
+   */
+  readonly deferred?: ReadonlyArray<Loader<any, any, any, R>>
+  /**
+   * The page's signed-out render may be shared: `start`'s page cache keeps it this many seconds, or until it is
+   * revalidated (`false`). A request with a session never reads or writes it. Default: `false` with `staticParams`,
+   * else not shared.
+   */
+  readonly revalidate?: number | false
+  /** The params `staticPaths` (and `prerender` in `@sleekstack/start`) render this page with ahead of any request. */
+  readonly staticParams?: Effect.Effect<ReadonlyArray<Readonly<Record<string, string>>>, any, R>
 }
 
 /**
@@ -82,6 +97,8 @@ export interface Router<T extends RouteTable = RouteTable, R = any> {
   readonly table: T
   readonly pages: { readonly [K in keyof T]: Page<R> }
   readonly notFound: () => Effect.Effect<Node, any, R>
+  /** Intercepting routes, applied to navigations in the browser only. */
+  readonly intercepts?: ReadonlyArray<Intercept>
 }
 
 // `Route` is provided around matched pages only, so it is dropped here and kept in what `notFound` needs.
@@ -114,6 +131,7 @@ export const router = <const T extends RouteTable, P extends { readonly [K in ke
   readonly table: T
   readonly pages: P
   readonly notFound: () => Effect.Effect<Node, any, N>
+  readonly intercepts?: ReadonlyArray<Intercept>
 }): Router<T, PageNeeds<P[keyof P]> | N> => r as Router<T, PageNeeds<P[keyof P]> | N>
 
 export type Resolved =
@@ -154,21 +172,29 @@ const run = (l: Loader<any, any, any, any>, pathname: string) =>
   })
 
 /**
- * Matches `href`, loads its page's code and runs its loaders into `Loaders`, following redirects. A rejected code load
- * or a loader's error is the page's `error`; fails only with `RedirectLoop` past `MAX_REDIRECTS`. Interrupting it
- * interrupts the loaders it started; a code load goes on for others sharing it.
+ * Matches `href`, loads its page's code and runs its loaders into `Loaders`, following redirects; `streaming` skips the
+ * page's `deferred` ones. A rejected code load or a loader's error is the page's `error`; fails only with
+ * `RedirectLoop` past `MAX_REDIRECTS`. Interrupting it interrupts the loaders it started; a code load goes on for
+ * others sharing it.
  */
-export const resolve = (r: Router, href: string, origin: string): Effect.Effect<Resolved, unknown, Loaders> =>
+export const resolve = (
+  r: Router,
+  href: string,
+  origin: string,
+  streaming = false,
+): Effect.Effect<Resolved, unknown, Loaders> =>
   Effect.gen(function* () {
     for (let hops = 0; ; hops++) {
       const url = new URL(href, origin)
       if (url.origin !== origin) return { _tag: 'External', href } as const
-      const m = match(r.table, url.pathname)
+      const m = match(r.table, url.pathname, url.search)
       if (Option.isNone(m)) return { _tag: 'NotFound', href } as const
       const code = yield* Effect.either(codeOf(r.pages[m.value.name]!))
       if (code._tag === 'Left')
         return { _tag: 'Page', match: m.value, href, code: failed(code.left), error: code.left } as const
-      const loads = Effect.forEach(code.right.loaders ?? [], (l) => run(l, url.pathname), { concurrency: 'unbounded' })
+      const { loaders = [], deferred = [] } = code.right
+      const blocking = streaming ? loaders.filter((l) => !deferred.includes(l)) : loaders
+      const loads = Effect.forEach(blocking, (l) => run(l, url.pathname), { concurrency: 'unbounded' })
       const step = yield* loads.pipe(Effect.provide(routeLayer(m.value)), Effect.either)
       if (step._tag === 'Right') {
         const error = step.right.find(Option.isSome)

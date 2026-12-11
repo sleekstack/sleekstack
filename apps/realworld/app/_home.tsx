@@ -1,7 +1,8 @@
 /** @jsxImportSource @sleekstack/ui */
 import { Atom } from '@sleekstack/core'
 import { Link, loader, Route, useLoader } from '@sleekstack/router'
-import { useAtomValue, useSetAtom } from '@sleekstack/ui'
+import { useDebouncer } from '@sleekstack/pacer'
+import { useAtomValue, useLocal, useSetAtom } from '@sleekstack/ui'
 import { Effect, Schema } from 'effect'
 import { ArticlePreviews, Pagination, type Toggle, useArticleList, useStaleArticleLists } from '../modules/articles'
 import { ArticlesApi } from 'virtual:sleek/rpc'
@@ -15,7 +16,10 @@ import {
   unread,
   viewer,
 } from '../modules/shared/loaders'
+import { InfiniteFeed } from './_feed'
+import { type Published, PublishedRange } from './_published'
 import { code, previewTargets } from './_links'
+import { shell } from './_messages'
 
 /**
  * The page a list shows, for the path it was picked on: another path reads page 0, so the page resets when the route
@@ -23,7 +27,10 @@ import { code, previewTargets } from './_links'
  */
 const pageAtom = Atom.make({ path: '', page: 0 })
 
-const LoadFailed = () => <div class="article-preview">Articles could not be loaded: try again.</div>
+const LoadFailed = function* () {
+  const { t } = yield* shell.use
+  return <div class="article-preview">{t('articlesFailed')}</div>
+}
 
 /**
  * A list's previews with its page links, through the query cache: the first page is seeded from the route's loader
@@ -39,6 +46,7 @@ export const ArticleFeed = function* ({ source }: { source: ArticleSource }) {
   const first = yield* Effect.either(useLoader(source.first))
   const picked = yield* useAtomValue(pageAtom)
   const pick = yield* useSetAtom(pageAtom)
+  const { t } = yield* shell.use
   const stale = yield* useStaleArticleLists()
   const page = picked.path === pathname ? picked.page : 0
   const list = yield* useArticleList(
@@ -53,7 +61,7 @@ export const ArticleFeed = function* ({ source }: { source: ArticleSource }) {
   return (
     <>
       {list.isFetching || list.isPending ? (
-        <div class="article-preview">Loading articles...</div>
+        <div class="article-preview">{t('loadingArticles')}</div>
       ) : list.isError ? (
         <LoadFailed />
       ) : (
@@ -97,27 +105,45 @@ interface FeedRoute {
   readonly code: () => Promise<unknown>
 }
 
-const globalRoute: FeedRoute = { loaders: [viewer, unread, popularTags, globalArticles.first], code: code('/') }
+const globalRoute: FeedRoute = { loaders: [viewer, unread, popularTags, globalArticles.first], code: code('/(home)') }
 const feedRoute: FeedRoute = {
   loaders: [viewer, unread, signedIn, popularTags, feedArticles.first],
   code: code('/(guarded)/feed'),
 }
-const tagRoute: FeedRoute = { loaders: [viewer, unread, popularTags, tagArticles.first], code: code('/tag/[tag]') }
+const tagRoute: FeedRoute = {
+  loaders: [viewer, unread, popularTags, tagArticles.first],
+  code: code('/(home)/tag/[tag]'),
+}
+
+// The tag list follows the search box once typing pauses, not on every key.
+const SEARCH_MS = 250
 
 const Sidebar = function* () {
   const tags = yield* Effect.either(useLoader(popularTags))
+  const { t } = yield* shell.use
+  const [query, setQuery] = yield* useLocal('')
+  const search = yield* useDebouncer((text: string) => setQuery(text.trim().toLowerCase()), { wait: SEARCH_MS })
   return (
     <div class="sidebar">
-      <p>Popular Tags</p>
+      <p>{t('popularTags')}</p>
+      <input
+        class="form-control form-control-sm tag-search"
+        type="search"
+        aria-label={t('searchTags')}
+        placeholder={t('searchTags')}
+        onInput={(e) => search.maybeExecute(e.currentTarget.value)}
+      />
       {tags._tag === 'Left' ? (
-        <div>Tags could not be loaded.</div>
+        <div>{t('tagsFailed')}</div>
       ) : (
         <div class="tag-list">
-          {tags.right.map((t) => (
-            <Link key={t} table={table} {...tagRoute} href={tagHref(t)} class="tag-pill tag-default">
-              {t}
-            </Link>
-          ))}
+          {tags.right
+            .filter((tag) => tag.toLowerCase().includes(query))
+            .map((t) => (
+              <Link key={t} table={table} {...tagRoute} href={tagHref(t)} class="tag-pill tag-default">
+                {t}
+              </Link>
+            ))}
         </div>
       )}
     </div>
@@ -147,13 +173,15 @@ const TabLink = ({
 /** The banner (signed-out only), the feed tabs, the list and the tag sidebar. Your Feed is offered to a signed-in viewer. */
 const Home = function* ({ tab, source }: { tab: Tab; source: ArticleSource }) {
   const user = yield* Effect.orElseSucceed(useLoader(viewer), () => null)
+  const [published, setPublished] = yield* useLocal<Published>({})
+  const { t } = yield* shell.use
   return (
     <div class="home-page">
       {!user && (
         <div class="banner">
           <div class="container">
             <h1 class="logo-font">conduit</h1>
-            <p>A place to share your knowledge.</p>
+            <p>{t('tagline')}</p>
           </div>
         </div>
       )}
@@ -164,11 +192,11 @@ const Home = function* ({ tab, source }: { tab: Tab; source: ArticleSource }) {
               <ul class="nav nav-pills outline-active">
                 {user && (
                   <TabLink href="/feed" to={feedRoute} active={tab.kind === 'feed'}>
-                    Your Feed
+                    {t('yourFeed')}
                   </TabLink>
                 )}
                 <TabLink href="/" to={globalRoute} active={tab.kind === 'global'}>
-                  Global Feed
+                  {t('globalFeed')}
                 </TabLink>
                 {tab.kind === 'tag' && (
                   <TabLink href={tagHref(tab.tag)} to={tagRoute} active>
@@ -177,7 +205,14 @@ const Home = function* ({ tab, source }: { tab: Tab; source: ArticleSource }) {
                 )}
               </ul>
             </div>
-            <ArticleFeed source={source} />
+            {tab.kind === 'global' ? (
+              <>
+                <PublishedRange onChange={setPublished} />
+                <InfiniteFeed source={source} published={published} />
+              </>
+            ) : (
+              <ArticleFeed source={source} />
+            )}
           </div>
           <div class="col-md-3">
             <Sidebar />

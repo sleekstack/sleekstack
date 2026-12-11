@@ -3,7 +3,7 @@ title: Server
 description: RPC Files the browser calls, and Layer Files that provide the server's services.
 ---
 
-`serverServices()` finds two kinds of server file at build time: RPC Files, which live in `server/` and are all it holds, and Layer Files, which live with the services they provide in each module's `services/` folder. Neither is listed anywhere; the file name says what it is. The [Controllers](/docs/controllers) live in the `app` directory.
+`serverServices()` finds two kinds of server file at build time: RPC Files, which live in `server/` and are all it holds, and Layer Files, which live with the services they provide in each module's `services/` folder. Neither is listed anywhere; the file name says what it is. The [Controllers](/docs/controllers) live in the `app` directory. Every request runs on the Effect runtime of `@sleekstack/runtime`, which `start` configures; an app does not import it.
 
 ## RPC Files
 
@@ -30,6 +30,34 @@ A file named `*.layer.ts` has a Layer as its default export. The Layer Files are
 <include>../../../realworld/modules/identity/services/auth-secret.layer.ts</include>
 
 <include>../../../realworld/modules/articles/services/articles.layer.ts</include>
+
+## Middleware
+
+A root `middleware.ts` runs before every request is routed, inside the request's scope, so it can read cookies and the session through the app's services. Its default export returns a `Response` to answer the request itself, a `rewrite` path to route another path instead, `headers` to add to whatever answers, or nothing. `start` picks it up from the discovered app; the `middleware` option replaces it.
+
+The realworld app sends a signed-out request for a page under `app/(guarded)` to `/login` before any page runs. The `(guarded)` layout keeps its `signedIn` loader, because a navigation in the browser never reaches the server's middleware.
+
+<include>../../../realworld/middleware.ts</include>
+
+## Redirects, rewrites and headers
+
+`start` takes static rules, applied before middleware, with paths in the router's syntax (`:name`, `*rest`). `redirects` answer `308` when `permanent`, else `307`, and keep the query string. `rewrites` route another path on this origin. `headers` adds headers to the answers for matching paths; later rules win. The realworld server entry redirects the old article URLs:
+
+<include>../../../realworld/server.ts</include>
+
+## After the response
+
+`after(work)` runs `work` once the request's response is ready: the answer never waits for it, and its failure is logged, never sent. It keeps the services it was called with. It suits cheap bookkeeping that may be lost in a crash; work that must survive one is a [job](/docs/jobs), which `work` may queue. A Controller answers a streamed body the same way: a `Response` whose body is a stream goes out chunk by chunk, as [Server-Sent Events](/docs/realtime) do.
+
+The article page counts a view after its article is answered. The loader asks for the view on the article page and not in the editor:
+
+<include>../../../realworld/server/articles-api.rpc.ts</include>
+
+<include>../../../realworld/modules/shared/services/migrations/0003_article_views.ts</include>
+
+The test reads the count before and after the answer:
+
+<include>../../../realworld/test/views.test.ts</include>
 
 ## Keeping server code out of the browser
 

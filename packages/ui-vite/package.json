@@ -26,6 +26,10 @@
     "./og-meta": {
       "types": "./dist/og-meta.d.ts",
       "default": "./dist/og-meta.js"
+    },
+    "./og": {
+      "types": "./dist/og.d.ts",
+      "default": "./dist/og.js"
     }
   },
   "files": [
@@ -56,8 +60,8 @@
   },
   "peerDependencies": {
     "@sleekstack/ui": "workspace:*",
-    "effect": "^3.15.0",
-    "vite": "^8.0.16"
+    "effect": "^3.22.6",
+    "vite": "^8.1.6"
   },
   "devDependencies": {
     "@sleekstack/router": "workspace:*",
@@ -68,9 +72,9 @@
     "@types/mdast": "^4.0.4",
     "@types/node": "^22.20.1",
     "@vitejs/plugin-react": "^6.0.2",
-    "effect": "^3.15.0",
+    "effect": "^3.22.6",
     "jsdom": "^29.1.1",
-    "vite": "^8.0.16",
-    "vitest": "^4.1.9"
+    "vite": "^8.1.6",
+    "vitest": "^4.1.12"
   }
 }

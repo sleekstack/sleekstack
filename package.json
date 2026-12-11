@@ -12,7 +12,8 @@
     "test": "turbo run test",
     "typecheck": "turbo run typecheck",
     "format": "prettier --write \"**/*.{ts,tsx,mjs}\"",
-    "format:check": "prettier --check \"**/*.{ts,tsx,mjs}\""
+    "format:check": "prettier --check \"**/*.{ts,tsx,mjs}\"",
+    "bench": "pnpm --filter @sleekstack/ui --filter realworld bench"
   },
   "devDependencies": {
     "prettier": "^3.9.9",

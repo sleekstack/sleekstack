@@ -3,24 +3,30 @@ title: Routing
 description: File routes, layouts, loaders, redirects and links.
 ---
 
-The `app` folder at the project root is the app directory, laid out as in a Next.js app directory: a folder is a URL segment, and the files in it with special names say what it serves. The `sleekstack:routes` Vite plugin reads it and serves `virtual:sleekstack/routes`, with `table` (the patterns), `pages` (each route's module, loaded on first use) and `notFound`. `router(...)` builds the router from them; see [Getting started](/docs/getting-started#the-router).
+Routing is `@sleekstack/router`, with the `sleekstack:routes` plugin of `@sleekstack/ui-vite`. The `app` folder at the project root is the app directory, laid out as in a Next.js app directory: a folder is a URL segment, and the files in it with special names say what it serves. The `sleekstack:routes` Vite plugin reads it and serves `virtual:sleekstack/routes`, with `table` (the patterns), `pages` (each route's module, loaded on first use) and `notFound`. `router(...)` builds the router from them; see [Getting started](/docs/getting-started#the-router).
 
 ## File names
 
-| File                                | Serves                                                         |
-| ----------------------------------- | -------------------------------------------------------------- |
-| `page.tsx`                          | `/`                                                            |
-| `login/page.tsx`                    | `/login`                                                       |
-| `article/[slug]/page.tsx`           | `/article/:slug`                                               |
-| `(guarded)/settings/page.tsx`       | `/settings`: a `(group)` folder adds a layout, not a segment   |
-| `layout.tsx`                        | wraps every page in its folder and below                       |
-| `not-found.tsx`                     | the page for a path no route matches, at the root only         |
+| File                                | Serves                                                                  |
+| ----------------------------------- | ----------------------------------------------------------------------- |
+| `page.tsx`                          | `/`                                                                     |
+| `login/page.tsx`                    | `/login`                                                                |
+| `article/[slug]/page.tsx`           | `/article/:slug`                                                        |
+| `(guarded)/settings/page.tsx`       | `/settings`: a `(group)` folder adds a layout, not a segment            |
+| `layout.tsx`                        | wraps every page in its folder and below                                |
+| `loading.tsx`                       | shown inside the layout while a page in its folder or below waits       |
+| `error.tsx`                         | shown inside the layout when a page in its folder or below fails        |
+| `global-error.tsx`                  | shown when anything fails, the root layout included, at the root only   |
+| `docs/[[...slug]]/page.tsx`         | `/docs` and anything below it: an optional catch-all             |
+| `feed/@modal/default.tsx`           | the `modal` prop of `feed/layout.tsx` when nothing fills it      |
+| `feed/@modal/(..)article/[slug]/page.tsx` | `/article/:slug` in the `modal` slot, on a navigation from the feed |
+| `not-found.tsx`                     | the page for a path no route matches, at the root only                  |
 | `api/articles/route.ts`             | the Controller at `/api/articles`; see [Controllers](/docs/controllers) |
-| `_home.tsx`, `profile/_profile.tsx` | nothing: a `_` file or folder is private                       |
+| `_home.tsx`, `profile/_profile.tsx` | nothing: a `_` file or folder is private                                |
 
-`[...name]` matches the rest of the path and must be the last folder. Any other folder name, such as `[[name]]`, is an error, and so are two `page` files in one folder, a `not-found` below the root, and a page and a Controller at one path. A `page` file's default export is its page, and its route name is its folder: `/article/[slug]`. `routes.gen.d.ts` is written into `app` so `table` and `pages` are typed.
+`[...name]` matches the rest of the path and must be the last folder; `[[...name]]` also matches nothing. Any other folder name, such as `[[name]]`, is an error, and so are two `page` files in one folder, a `not-found` or `global-error` below the root, and a page and a Controller at one path. A `page` file's default export is its page, and its route name is its folder: `/article/[slug]`. `routes.gen.d.ts` is written into `app` so `table` and `pages` are typed.
 
-The realworld app enforces the layout in `test/architecture.test.ts`: every file in `app` is a `page`, `layout`, `not-found`, `route` or `_defaults` file or is private, and no page or Controller lives outside it.
+The realworld app enforces the layout in `test/architecture.test.ts`: every file in `app` is a `page`, `layout`, `loading`, `error`, `not-found`, `route` or `_defaults` file or is private, and no page or Controller lives outside it.
 
 ## Loaders
 
@@ -44,11 +50,11 @@ The `(guarded)` folder adds a layout whose only job is to declare `signedIn`, so
 
 A `page` file can be as small as its default export and its loaders:
 
-<include>../../../realworld/app/page.tsx</include>
+<include>../../../realworld/app/(home)/page.tsx</include>
 
 ## Links
 
-`Link` renders an `<a>` the router handles without a reload. Pass the route `table`, and optionally the target's `loaders` and its page `code`: on hover or focus the link prefetches both, so the navigation shows at once.
+`Link` renders an `<a>` the router handles without a reload. Pass the route `table`, and optionally the target's `loaders` and its page `code`: on hover or focus the link prefetches both, so the navigation shows at once. Under a [locale segment](/docs/i18n#locale-segments) a `Link` puts its local `href` under the segment; a plain `<a>` with `hreflang` loads its document instead.
 
 <include>../../../realworld/app/_links.ts</include>
 
@@ -57,3 +63,59 @@ A `page` file can be as small as its default export and its loaders:
 `not-found.tsx` is shown for any path no route matches, and when a loader fails with `notFound`.
 
 <include>../../../realworld/app/not-found.tsx</include>
+
+## Loading and error pages
+
+A folder's `loading.tsx` is shown inside its layout while a page below it waits on data its route did not load first. It also makes the pages below it stream: their own loaders are deferred. The server sends the layout and this file first, then the page in place when its loaders resolve, then the hydration payload. A deferred loader's error renders the error page in place, and its redirect sends the browser on; its status cannot change once the shell is sent, so a page whose loader can answer 404, as the article page's can, has no `loading.tsx` above it. On a navigation in the browser, the loaders still run before the page shows, so the page being left stays until they finish.
+
+The home and tag pages sit in a `(home)` group with this file, so the browser gets the header and a loading line before the feed and tags are read.
+
+<include>../../../realworld/app/(home)/loading.tsx</include>
+
+A folder's `error.tsx` is shown inside its layout when a page below it fails, a loader's failure included. It gets the `error` and a `retry` Effect that loads the page again with its loaders run fresh. A server render keeps the loader error's status, and reports a server error to `onError`. A redirect or a `notFound` is not an error: it goes where it always does. The article page reads its article with no fallback of its own, so a failed load shows this page.
+
+<include>../../../realworld/app/article/[slug]/error.tsx</include>
+
+## Metadata
+
+A layout or page exports `metadata`: a title, description, canonical URL and Open Graph tags. The server writes them into the document head, and the browser keeps them up to date on navigation. A page's tags replace its layouts' tags of the same name, and Open Graph's title and description default to the page's own. The root layout sets the site's title and description; see [Layouts](#layouts).
+
+`metadata` can also be an Effect that reads loaders. The article page takes its title and description from its article. It is read beside the page, so a failed load renders the error page. Under a `loading.tsx`, a page's own metadata arrives with the streamed page, and the browser sets it.
+
+<include>../../../realworld/app/article/[slug]/_metadata.ts</include>
+
+## Site files
+
+The files crawlers and browsers ask a site for are Controllers at their own names: a folder named `sitemap.xml`, `robots.txt` or `manifest.webmanifest` with a `route.ts`. `sitemap(entries)`, `robots({ rules, sitemap })` and `manifest(members)` from `@sleekstack/start` write each answer with its content type. The app lists every article, keeps crawlers off a viewer's own pages, and names its icon, a file in `public/`:
+
+<include>../../../realworld/app/sitemap.xml/route.ts</include>
+
+<include>../../../realworld/app/robots.txt/route.ts</include>
+
+<include>../../../realworld/app/manifest.webmanifest/route.ts</include>
+
+An Open Graph card is an image Controller too. Each article's is at `opengraph-image.png` under its page, drawn by `renderOgPng` from `@sleekstack/ui-vite/og`, the renderer of these docs' own cards, and named in the article's [metadata](#metadata):
+
+<include>../../../realworld/modules/articles/services/og-image.ts</include>
+
+<include>../../../realworld/app/article/[slug]/opengraph-image.png/route.ts</include>
+
+<include>../../../realworld/test/site-files.test.ts</include>
+
+## Shared pages
+
+A page that exports `revalidate`, or `staticParams` to render ahead of time, is shared between signed-out visitors through the cache. See [Shared pages](/docs/cache#shared-pages).
+
+## Slots and intercepting routes
+
+A `@name` folder beside a layout is a slot: the layout gets a `name` prop, which shows the slot's `default.tsx` until something fills it. A slot holds only that file and intercepting pages. An intercepting page's first folder starts with `(.)` (this level), `(..)` (one level up) or `(...)` (the root), then names the route it takes over. On a navigation in the browser from a page under the slot's layout, that route's URL keeps the page shown and renders the intercepting page in the slot. A reload, or a link from anywhere else, shows the route's own page. The app passes the routes module's `intercepts` to `router()`.
+
+In the realworld app, an article opened from Your Feed shows over the feed. Back closes it, and "Open the full page" is a full load, which the router leaves to the browser because the link has a `target`.
+
+<include>../../../realworld/app/(guarded)/feed/layout.tsx</include>
+
+<include>../../../realworld/app/(guarded)/feed/@modal/default.tsx</include>
+
+<include>../../../realworld/app/(guarded)/feed/@modal/(..)article/[slug]/page.tsx</include>
+
+<include>../../../realworld/app.tsx</include>

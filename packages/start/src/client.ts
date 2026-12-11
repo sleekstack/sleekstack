@@ -1,6 +1,6 @@
-import { Data, Effect, Layer, Schema } from 'effect'
+import { type Context, Data, Effect, Layer, Schema } from 'effect'
 import type { ServerServiceEntry, ServerServiceMethodSchemas } from './service'
-import { DecodeError, decodeError, decodeResult, prefix } from './wire'
+import { DecodeError, decodeError, decodeResult, formPrefix, prefix } from './wire'
 
 export { DecodeError } from './wire'
 export { taggedError } from './service'
@@ -71,3 +71,13 @@ export const serverClients = <const Entries extends ReadonlyArray<ServerServiceE
       ),
     Layer.empty as Layer.Layer<any>,
   )
+
+/**
+ * The no-JavaScript fallback of a form whose `action` calls `method` of `service`. Spread on the form's submit button,
+ * it posts the form's named fields to that method when no script has run (`a[b]` names nest); a hidden `_next` field
+ * names where a success goes. Once the page's script runs, the form's `action` handles the submit instead.
+ */
+export const formPost = <S>(service: Context.Tag<any, S>, method: keyof S & string) => ({
+  formaction: `${formPrefix}${service.key}.${method}`,
+  formmethod: 'post',
+})

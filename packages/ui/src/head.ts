@@ -43,9 +43,11 @@ const keyOf = (tag: string, a: Readonly<Record<string, string>>): string | undef
         : a.property !== undefined
           ? JSON.stringify(['meta', 'property', a.property])
           : undefined
-      : tag === 'link' && a.rel !== undefined && a.href !== undefined
-        ? JSON.stringify(['link', a.rel, a.href])
-        : undefined
+      : tag === 'link' && a.rel === 'canonical'
+        ? JSON.stringify(['link', 'canonical'])
+        : tag === 'link' && a.rel !== undefined && a.href !== undefined
+          ? JSON.stringify(['link', a.rel, a.href])
+          : undefined
 
 // Same name and attribute policy as an element, plus: only title/meta/link, static attributes, text content.
 const headTag = (node: Node): HeadTag => {

@@ -16,26 +16,52 @@ const ROUTE_FILE = /\.[jt]sx?$/
 const STATIC = /^[\w.~-]+$/
 const PARAM = /^\[(\w+)\]$/
 const SPLAT = /^\[\.\.\.(\w+)\]$/
+const OPTIONAL_SPLAT = /^\[\[\.\.\.(\w+)\]\]$/
+/** An intercepting folder's marker: `(.)` this level, `(..)` one level up, `(...)` the root. */
+const INTERCEPT = /^\((\.{1,3})\)(.+)$/
 const GROUP = /^\([\w.~-]+\)$/
 
-/** A page: its `page` file, its route name (its folder from the app directory), path string, and layouts (outer first). */
+/** A file that wraps the pages in its folder and below; a layout with its folder's slots (name, `default` file). */
+type Wrap = readonly ['layout' | 'error' | 'loading', string, ReadonlyArray<Slot>?]
+
+/** A `@name` slot folder: its name and its `default` file. */
+type Slot = readonly [string, string | undefined]
+
+/** An intercepting page in a slot folder: the path it takes over, under which route names, and in which slot. */
+interface Intercept {
+  readonly file: string
+  readonly path: string
+  readonly under: string
+  readonly slot: string
+}
+
+/**
+ * A page: its `page` file, its route name (its folder from the app directory), path string, layouts (outer first),
+ * and every wrapping file, outer first: the root `global-error`, then per folder its layout, loading and error.
+ */
 interface Route {
   readonly file: string
   readonly name: string
   readonly path: string
   readonly layouts: readonly string[]
+  readonly wraps: readonly Wrap[]
 }
 
-/** One folder as a path segment: a name, `:param`, `*splat`, or nothing for a `(group)`. */
+/** The wrapping files by kind, each by its folder (`''` at the root). */
+type Wrappers = Readonly<Record<Wrap[0], ReadonlyMap<string, string>>>
+
+/** One folder as a path segment: a name, `:param`, `*splat`, `*splat?`, or nothing for a `(group)`. */
 const toSegment = (file: string, segment: string): string => {
   const [, param] = PARAM.exec(segment) ?? []
   if (param) return `:${param}`
   const [, splat] = SPLAT.exec(segment) ?? []
   if (splat) return `*${splat}`
+  const [, optional] = OPTIONAL_SPLAT.exec(segment) ?? []
+  if (optional) return `*${optional}?`
   if (GROUP.test(segment)) return ''
   if (STATIC.test(segment)) return segment
   throw new Error(
-    `sleekstack: invalid page ${file}: folder "${segment}" is neither a name, a [param], a [...splat] nor a (group)`,
+    `sleekstack: invalid page ${file}: folder "${segment}" is neither a name, a [param], a [...splat], a [[...splat]] nor a (group)`,
   )
 }
 
@@ -43,7 +69,13 @@ const toSegment = (file: string, segment: string): string => {
  * The page of `file`, a `page` file under `dir`: `users/[id]/page.tsx` is `/users/:id` named `/users/[id]`,
  * `[...rest]` is `*rest` and a `(group)` folder adds no segment. Throws naming the file when invalid.
  */
-const toRoute = (dir: string, file: string, layouts: ReadonlyMap<string, string>): Route => {
+const toRoute = (
+  dir: string,
+  file: string,
+  by: Wrappers,
+  globalError: string | undefined,
+  slots: ReadonlyMap<string, ReadonlyArray<Slot>>,
+): Route => {
   const folders = path.posix
     .dirname(path.posix.relative(dir, file))
     .split('/')
@@ -51,8 +83,19 @@ const toRoute = (dir: string, file: string, layouts: ReadonlyMap<string, string>
   const parts = folders.map((s) => toSegment(file, s)).filter((s) => s !== '')
   if (parts.slice(0, -1).some((s) => s.startsWith('*')))
     throw new Error(`sleekstack: invalid page ${file}: a [...splat] folder must be the last one`)
-  const chain = ['', ...folders.map((_, i) => folders.slice(0, i + 1).join('/'))].flatMap((d) => layouts.get(d) ?? [])
-  return { file, name: `/${folders.join('/')}`, path: `/${parts.join('/')}`, layouts: chain }
+  const dirs = ['', ...folders.map((_, i) => folders.slice(0, i + 1).join('/'))]
+  // The error inside the loading: a Pending's content fails in its own fiber, past any boundary around the Pending.
+  const kinds = ['layout', 'loading', 'error'] as const
+  const wraps: Wrap[] = [
+    ...(globalError ? [['error', globalError] as const] : []),
+    ...dirs.flatMap((d) =>
+      kinds.flatMap((k): Wrap[] =>
+        by[k].has(d) ? [k === 'layout' ? [k, by[k].get(d)!, slots.get(d)] : [k, by[k].get(d)!]] : [],
+      ),
+    ),
+  ]
+  const layouts = dirs.flatMap((d) => by.layout.get(d) ?? [])
+  return { file, name: `/${folders.join('/')}`, path: `/${parts.join('/')}`, layouts, wraps }
 }
 
 /** Ranks a path segment at one position: static, then `:param`, then `:param?`, then `*splat`. */
@@ -94,18 +137,60 @@ const needDefault = (file: string) => {
 interface Scanned {
   readonly found: readonly Route[]
   readonly notFound: string | undefined
+  readonly intercepts: readonly Intercept[]
+}
+
+/** The URL path segments of the folders `folders` (groups give none). */
+const urlParts = (file: string, folders: readonly string[]) =>
+  folders.map((s) => toSegment(file, s)).filter((s) => s !== '')
+
+/**
+ * The slot folders (`@name`) by the folder they sit in, each with its `default` file, and the intercepting pages in
+ * them. A slot holds only a `default` and intercepting pages (`(.)x`, `(..)x`, `(...)x`, then any folders), and its
+ * folder needs a layout to receive it. Throws naming the file otherwise.
+ */
+const scanSlots = (dir: string, files: readonly string[], layouts: ReadonlyMap<string, string>) => {
+  const slots = new Map<string, Array<[string, string | undefined]>>()
+  const intercepts: Intercept[] = []
+  for (const f of files) {
+    const parts = f.split('/')
+    const at = parts.findIndex((s) => s.startsWith('@'))
+    if (at < 0) continue
+    const owner = parts.slice(0, at).join('/')
+    const name = parts[at]!.slice(1)
+    const abs = normalizePath(path.join(dir, f))
+    if (!layouts.has(owner)) throw new Error(`sleekstack: ${abs}: a @${name} slot needs a layout file beside it`)
+    const list = slots.get(owner) ?? slots.set(owner, []).get(owner)!
+    const slot = list.find(([n]) => n === name) ?? (list.push([name, undefined]), list[list.length - 1]!)
+    const rest = parts.slice(at + 1)
+    const base = path.posix.basename(f).replace(ROUTE_FILE, '')
+    if (rest.length === 1 && base === 'default') slot[1] = abs
+    else if (base === 'page' && INTERCEPT.test(rest[0] ?? '')) {
+      const [, dots, first] = INTERCEPT.exec(rest[0]!)!
+      const from = urlParts(abs, parts.slice(0, at))
+      const up = dots === '.' ? from : dots === '..' ? from.slice(0, -1) : []
+      const tail = urlParts(abs, [first!, ...rest.slice(1, -1)])
+      intercepts.push({ file: abs, path: `/${[...up, ...tail].join('/')}`, under: `/${owner}`, slot: name })
+    } else if (ROUTE_FILE.test(f))
+      throw new Error(`sleekstack: ${abs}: a slot folder holds only a default file and intercepting pages ((.)x)`)
+  }
+  return { slots, intercepts: intercepts.sort((a, b) => matchOrder(a.path, b.path)) }
 }
 
 /**
  * The pages under the app directory `dir`, as in a Next.js app directory: a folder with a `page` file is a route, a
- * `layout` file wraps the pages in its folder and below, and the root `not-found` file is the 404 page. Any other file
- * is colocated, and a `_` folder is private: neither is a route. Throws naming the files when a folder has two files
- * of one kind, two pages give one path, a `not-found` is not at the root, or one has no default export.
+ * `layout` file wraps the pages in its folder and below, a `loading` file is their fallback while they suspend, an
+ * `error` file renders in their place when they fail, the root `global-error` file catches the root layout too, and
+ * the root `not-found` file is the 404 page. Any other file is colocated, and a `_` folder is private: neither is a
+ * route. Throws naming the files when a folder has two files of one kind, two pages give one path, a `not-found` or
+ * `global-error` is not at the root, or one has no default export.
  */
 export const scan = (dir: string): Scanned => {
-  const files = (fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }) : [])
+  const all = (fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }) : [])
     .map((f) => normalizePath(f))
     .filter((f) => ROUTE_FILE.test(f) && !f.endsWith('.d.ts') && !f.split('/').some((s) => s.startsWith('_')))
+  // Slot folders hold no routes of their own.
+  const files = all.filter((f) => !f.split('/').some((s) => s.startsWith('@')))
   /** The files named `name` by their folder (`''` at the root), absolute. */
   const named = (name: string) => {
     const byFolder = new Map<string, string>()
@@ -118,13 +203,18 @@ export const scan = (dir: string): Scanned => {
     }
     return byFolder
   }
-  const layouts = named('layout')
-  const notFounds = named('not-found')
-  const nested = [...notFounds].find(([at]) => at !== '')
-  if (nested) throw new Error(`sleekstack: ${nested[1]}: a not-found file belongs at the app directory's root`)
-  const notFound = notFounds.get('')
+  const by: Wrappers = { layout: named('layout'), error: named('error'), loading: named('loading') }
+  const rootOnly = (name: string) => {
+    const all = named(name)
+    const nested = [...all].find(([at]) => at !== '')
+    if (nested) throw new Error(`sleekstack: ${nested[1]}: a ${name} file belongs at the app directory's root`)
+    return all.get('')
+  }
+  const notFound = rootOnly('not-found')
+  const globalError = rootOnly('global-error')
+  const { slots, intercepts } = scanSlots(dir, all, by.layout)
   const found = [...named('page').values()]
-    .map((f) => toRoute(dir, f, layouts))
+    .map((f) => toRoute(dir, f, by, globalError, slots))
     .sort((a, b) => matchOrder(a.path, b.path))
   const byPath = new Map<string, string>()
   for (const r of found) {
@@ -132,49 +222,107 @@ export const scan = (dir: string): Scanned => {
     if (other) throw new Error(`sleekstack: pages ${other} and ${r.file} both give path ${r.path}`)
     byPath.set(sortKey(r.path), r.file)
   }
-  for (const f of [...found.map((r) => r.file), ...layouts.values(), ...(notFound ? [notFound] : [])]) needDefault(f)
-  return { found, notFound }
+  const wrappers = Object.values(by).flatMap((m) => [...m.values()])
+  for (const f of [
+    ...found.map((r) => r.file),
+    ...wrappers,
+    ...(notFound ? [notFound] : []),
+    ...(globalError ? [globalError] : []),
+    ...intercepts.map((i) => i.file),
+    ...[...slots.values()].flat().flatMap(([, d]) => d ?? []),
+  ])
+    needDefault(f)
+  return { found, notFound, intercepts }
 }
 
 /** A route file's exports, beside its default component, that are the rest of its `Page`. */
-const PAGE_EXPORTS = ['loaders', 'fallback']
+const PAGE_EXPORTS = ['loaders', 'fallback', 'revalidate', 'staticParams']
 
 /**
  * The module's code: each page renders its file's default export inside its layouts (outer first) and carries the
  * file's `PAGE_EXPORTS` it has (no `undefined` keys), its `loaders` led by its layouts' loaders, each loader once.
- * Computed keys keep every route name an own property. `notFound` gets no layout: the router runs no loaders for it,
+ * A page under a `loading` file gets its own loaders as `deferred`, so the server streams it. Each layout's and the
+ * page's `metadata` export renders as a `MetadataHead`: the layouts' outside every wrapper, the page's beside it. Computed keys keep every
+ * route name an own property. `notFound` gets no layout: the router runs no loaders for it,
  * so a layout's loaders would never have run. Layouts remount on every navigation, as the router swaps the whole view.
  * When `lazy` (the client), a page is only `{ load }`, importing its file and layouts on first use, so each route is
  * its own chunk; otherwise (SSR) every file is imported up front.
  */
-const moduleCode = ({ found, notFound }: Scanned, lazy: boolean): string => {
+const moduleCode = ({ found, notFound, intercepts }: Scanned, lazy: boolean): string => {
   const key = (r: Route) => `[${JSON.stringify(r.name)}]`
-  const layouts = [...new Set(found.flatMap((r) => r.layouts))]
-  const imports = lazy
-    ? ''
-    : [
-        ...found.map((r, i) => `import * as p${i} from ${JSON.stringify(r.file)}\n`),
-        ...layouts.map((f, i) => `import * as l${i} from ${JSON.stringify(f)}\n`),
-      ].join('')
+  const wrappers = [...new Set(found.flatMap((r) => r.wraps.map(([, f]) => f)))]
+  // Slots' default files are small: imported up front on the client too.
+  const defaults = [
+    ...new Set(found.flatMap((r) => r.wraps.flatMap(([, , s]) => (s ?? []).flatMap(([, d]) => d ?? [])))),
+  ]
+  const slotted = found.some((r) => r.wraps.some(([, , s]) => s?.length))
+  const has = (kind: Wrap[0]) => found.some((r) => r.wraps.some(([k]) => k === kind))
+  const imports = [
+    ...(has('loading') ? [`import { Pending } from '@sleekstack/ui'\n`] : []),
+    ...(has('error') ? [`import { ErrorBoundary } from '@sleekstack/router'\n`] : []),
+    ...(slotted ? [`import { Slot } from '@sleekstack/router'\n`] : []),
+    ...defaults.map((f, i) => `import * as d${i} from ${JSON.stringify(f)}\n`),
+    ...(lazy
+      ? []
+      : [
+          ...found.map((r, i) => `import * as p${i} from ${JSON.stringify(r.file)}\n`),
+          ...wrappers.map((f, i) => `import * as w${i} from ${JSON.stringify(f)}\n`),
+        ]),
+  ].join('')
   const table = found.map((r) => `${key(r)}: ${JSON.stringify(r.path)}`).join(', ')
-  const chain = (r: Route) => r.layouts.map((f) => `l${layouts.indexOf(f)}`).join(', ')
+  const kinds = (r: Route) => JSON.stringify(r.wraps.map(([k]) => k))
+  // Per wrap, its slots as `[name, default module]`: the layout gets a `Slot` for each.
+  const slots = (r: Route) =>
+    `[${r.wraps
+      .map(([, , s]) =>
+        s?.length
+          ? `[${s.map(([n, d]) => `[${JSON.stringify(n)}, ${d ? `d${defaults.indexOf(d)}` : 'undefined'}]`).join(', ')}]`
+          : 'undefined',
+      )
+      .join(', ')}]`
+  const chain = (r: Route) => r.wraps.map(([, f]) => `w${wrappers.indexOf(f)}`).join(', ')
   const dynamic = (f: string) => `import(${JSON.stringify(f)})`
   const pages = found
     .map((r, i) =>
       lazy
-        ? `${key(r)}: { load: () => Promise.all([${[r.file, ...r.layouts].map(dynamic).join(', ')}]).then(([m, ...ls]) => page(m, ls)) }`
-        : `${key(r)}: page(p${i}, [${chain(r)}])`,
+        ? `${key(r)}: { load: () => Promise.all([${[r.file, ...r.wraps.map(([, f]) => f)].map(dynamic).join(', ')}]).then(([m, ...ws]) => page(m, ${kinds(r)}, ws, ${slots(r)})) }`
+        : `${key(r)}: page(p${i}, ${kinds(r)}, [${chain(r)}], ${slots(r)})`,
     )
     .join(', ')
-  return `import { jsx } from '@sleekstack/ui/jsx-runtime'
-${imports}${notFound ? `import NotFound from ${JSON.stringify(notFound)}\n` : ''}const page = (m, layouts) => {
-  const p = { render: () => layouts.reduceRight((children, l) => jsx(l.default, { children }), jsx(m.default, {})) }
+  // An intercepting page has no wrappers of its own: it renders in the slot of the page it keeps.
+  const interceptList = intercepts
+    .map(
+      (x) =>
+        `{ path: ${JSON.stringify(x.path)}, under: ${JSON.stringify(x.under)}, slot: ${JSON.stringify(x.slot)}, page: { load: () => ${dynamic(x.file)}.then((m) => page(m, [], [], [])) } }`,
+    )
+    .join(', ')
+  return `import { Fragment, jsx } from '@sleekstack/ui/jsx-runtime'
+import { MetadataHead } from '@sleekstack/router'
+${imports}${notFound ? `import NotFound from ${JSON.stringify(notFound)}\n` : ''}const wrap = {
+  layout: (w, children, slots) =>
+    jsx(w.default, { children, ...Object.fromEntries((slots ?? []).map(([name, d]) => [name, jsx(Slot, { name, fallback: d?.default })])) }),
+  error: (w, children) => jsx(ErrorBoundary, { fallback: w.default, children }),
+  loading: (w, children) => jsx(Pending, { stream: true, fallback: jsx(w.default, {}), children }),
+}
+const page = (m, kinds, ws, slots) => {
+  const layouts = ws.filter((_, i) => kinds[i] === 'layout')
+  // The layouts' metadata, outer first, outside every wrapper; the page's beside it, inside them: its tags win.
+  const heads = (xs, inner) =>
+    xs.some((x) => 'metadata' in x)
+      ? jsx(Fragment, { children: [...xs.flatMap((x) => ('metadata' in x ? [jsx(MetadataHead, { metadata: x.metadata })] : [])), inner] })
+      : inner
+  const p = {
+    render: () =>
+      heads(layouts, ws.reduceRight((children, w, i) => wrap[kinds[i]](w, children, slots[i]), heads([m], jsx(m.default, {})))),
+  }
   for (const k of ${JSON.stringify(PAGE_EXPORTS)}) if (k in m) p[k] = m[k]
   if (layouts.some((l) => 'loaders' in l)) p.loaders = [...new Set([...layouts, m].flatMap((x) => x.loaders ?? []))]
+  if (kinds.includes('loading') && m.loaders) p.deferred = m.loaders
   return p
 }
 export const table = { ${table} }
 export const pages = { ${pages} }
+export const intercepts = [${interceptList}]
 ${notFound ? 'export const notFound = () => jsx(NotFound, {})\n' : ''}`
 }
 
@@ -207,6 +355,8 @@ declare module '${ROUTES_MODULE}' {
   }
   export const pages: {${entries(page)}
   }
+  /** The intercepting pages in slot folders, for \`router({ intercepts })\`. */
+  export const intercepts: ReadonlyArray<import('@sleekstack/router').Intercept>
 ${notFound ? `  export const notFound: Page<${module(notFound)}>["render"]\n` : ''}}
 `
 }

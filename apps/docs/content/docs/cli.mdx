@@ -7,7 +7,7 @@ The `sleekstack` package is the command line. An app runs it with `pnpm sleeksta
 
 ## Check
 
-`sleekstack check` reads the app through the TypeScript checker, without running it, and reports what would fail at run time. Every code it prints is on the [Errors](/docs/errors) page.
+`sleekstack check` reads the app through the TypeScript checker, without running it, and reports what would fail at run time. The checks are `@sleekstack/analyze`, which the [dev overlay](/docs/vite#errors-in-the-browser) also runs. Every code it prints is on the [Errors](/docs/errors) page.
 
 ## Make
 
@@ -40,6 +40,8 @@ These commands load the app as its dev server does, through its own Vite config,
 | `jobs:work`                     | Runs the job worker and the schedules until Ctrl-C                                        |
 | `schedule:list`                 | Each schedule and its next run                                                            |
 | `routes:list`                   | The pages, then the Controllers with their methods, in match order                        |
+| `prerender [origin]`            | Renders each page's `staticParams` paths into the [page cache](/docs/cache#shared-pages) of `server.ts`'s `app` |
+| `build`                         | The browser build into `dist/client` and a standalone Node server of `server.ts` into `dist/server` ([Deploy](/docs/deploy)) |
 
 The app's test runs them against a database file of its own:
 

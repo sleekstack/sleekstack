@@ -1,15 +1,16 @@
 /** @jsxImportSource @sleekstack/ui */
 import { type AtomStore, Result } from '@sleekstack/core'
-import { Link, useLoader } from '@sleekstack/router'
+import { Link, type Metadata, useLoader } from '@sleekstack/router'
 import { type Child, Store, useAtomValue } from '@sleekstack/ui'
 import { Effect, Either, Option } from 'effect'
 import { table } from 'virtual:sleekstack/routes'
 import { evictArticles } from '../modules/articles'
 import { evictComments } from '../modules/comments'
-import { type Account, evictIdentity } from '../modules/identity'
+import { type Account, Avatar, evictIdentity } from '../modules/identity'
 import { liveUnread } from '../modules/shared/live'
 import { unread, viewer } from '../modules/shared/loaders'
 import { Footer } from './_footer'
+import { shell } from './_messages'
 
 /** Per Store, the viewer its last page showed: their username, or `null` when signed out. */
 const shownViewer = new WeakMap<AtomStore, string | null>()
@@ -35,6 +36,7 @@ const profileHref = (username: string) => `/profile/${encodeURIComponent(usernam
 const Header = function* () {
   // A viewer the browser could not load (the network failed) shows the signed-out links; the next navigation reloads it.
   const user = yield* Effect.orElseSucceed(useLoader(viewer), () => null)
+  const { t } = yield* shell.use
   // Home is the viewer's default tab: Your Feed when signed in, else the Global Feed.
   const home = user ? '/feed' : '/'
   const loadedUnread = user ? yield* Effect.orElseSucceed(useLoader(unread), () => 0) : 0
@@ -51,29 +53,30 @@ const Header = function* () {
         <ul class="nav navbar-nav pull-xs-right">
           <li class="nav-item">
             <Link table={table} class="nav-link" href={home}>
-              Home
+              {t('home')}
             </Link>
           </li>
           {user ? (
             <>
               <li class="nav-item">
                 <Link table={table} class="nav-link" href="/editor">
-                  <i class="ion-compose"></i> New Article
+                  <i class="ion-compose"></i> {t('newArticle')}
                 </Link>
               </li>
               <li class="nav-item">
                 <Link table={table} class="nav-link" href="/notifications">
-                  <i class="ion-ios-bell"></i> {unreadCount > 0 ? `Notifications (${unreadCount})` : 'Notifications'}
+                  <i class="ion-ios-bell"></i>{' '}
+                  {unreadCount > 0 ? t('notificationsUnread', { count: unreadCount }) : t('notifications')}
                 </Link>
               </li>
               <li class="nav-item">
                 <Link table={table} class="nav-link" href="/settings">
-                  <i class="ion-gear-a"></i> Settings
+                  <i class="ion-gear-a"></i> {t('settings')}
                 </Link>
               </li>
               <li class="nav-item">
                 <Link table={table} class="nav-link" href={profileHref(user.username)}>
-                  {user.image && <img class="user-pic" src={user.image} alt="" />}
+                  {user.image && <Avatar class="user-pic" src={user.image} size={26} />}
                   {user.username}
                 </Link>
               </li>
@@ -82,12 +85,12 @@ const Header = function* () {
             <>
               <li class="nav-item">
                 <Link table={table} class="nav-link" href="/login">
-                  Sign in
+                  {t('signIn')}
                 </Link>
               </li>
               <li class="nav-item">
                 <Link table={table} class="nav-link" href="/register">
-                  Sign up
+                  {t('signUp')}
                 </Link>
               </li>
             </>
@@ -113,3 +116,6 @@ export default function* Layout({ children }: { children?: Child }) {
 }
 
 export const loaders = [viewer, unread]
+
+/** Every page's title and description, until a page sets its own. */
+export const metadata: Metadata = { title: 'Conduit', description: 'A place to share your knowledge.' }

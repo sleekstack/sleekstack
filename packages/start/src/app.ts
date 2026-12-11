@@ -1,3 +1,4 @@
+import type { Middleware } from './middleware'
 import type { Router } from '@sleekstack/router'
 import type { Effect, Layer, Schema } from 'effect'
 import type { Method } from './controller'
@@ -95,4 +96,6 @@ export interface DiscoveredApp {
   readonly layer?: Layer.Layer<any, unknown>
   /** The generated Server Services. */
   readonly services?: ReadonlyArray<DiscoveredService>
+  /** The root `middleware.ts`'s default export. */
+  readonly middleware?: Middleware
 }

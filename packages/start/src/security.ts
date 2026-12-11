@@ -1,3 +1,4 @@
+import { streamScriptHash } from '@sleekstack/ui'
 /** Cross-origin access to the paths under one prefix (CORS). */
 export interface CorsOptions {
   /** The path prefix it applies to, such as `/api/`. */
@@ -27,6 +28,15 @@ const corsHeaders = (cors: CorsOptions, request: Request): Record<string, string
     vary: 'Origin',
     ...(cors.credentials && { 'access-control-allow-credentials': 'true' }),
   }
+}
+
+/**
+ * Whether `cors` lets `request`'s origin write across sites: its `Origin` is one the options list, or any with `'*'`.
+ * Only such a write skips the cross-site write check on a CORS path.
+ */
+export const corsAllows = (cors: CorsOptions, request: Request) => {
+  const origin = request.headers.get('origin')
+  return origin !== null && (cors.origin === '*' || cors.origin.includes(origin))
 }
 
 /** Whether `request` is a CORS preflight: `OPTIONS` naming the method it is for. */
@@ -63,9 +73,11 @@ export const isCrossSiteWrite = (request: Request) => {
   return origin !== null && origin !== new URL(request.url).origin
 }
 
-/** The Content Security Policy `start` sends by default in production: the app's own origin only. */
-export const defaultContentSecurityPolicy =
-  "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'"
+/**
+ * The Content Security Policy `start` sends by default in production: the app's own origin only, plus the one inline
+ * script a streamed page runs per boundary, allowed by its hash.
+ */
+export const defaultContentSecurityPolicy = `default-src 'self'; script-src 'self' ${streamScriptHash}; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'`
 
 /**
  * `response` with the security headers it does not set itself: `nosniff`, a strict referrer policy, no framing, the

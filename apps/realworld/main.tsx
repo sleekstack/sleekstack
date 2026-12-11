@@ -6,6 +6,8 @@ import { pages } from './app'
 import { AppLive, QueriesLive } from './layers'
 
 void startRouter(pages, {
+  // German pages sit under `/de`, as `server.ts` serves them; a language switch loads the document again.
+  base: /^\/de(\/|$)/.test(location.pathname) ? '/de' : '',
   layer: Layer.provideMerge(Layer.mergeAll(AppLive, QueriesLive), ServerServicesLive),
   container: document.getElementById('app')!,
   // One Store for the app, so the Identity Map keeps its records across pages.

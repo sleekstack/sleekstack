@@ -33,9 +33,11 @@ Fix: type the component explicitly, or render it directly.
 
 ### UnhandledError
 
-A component can fail with a tagged error nothing catches. The app reads every loader that can fail with `Effect.either` or `Effect.orElseSucceed` and shows a message instead; see [UI](/docs/ui#elements).
+A component can fail with a tagged error nothing catches. The app reads most loaders that can fail with `Effect.either` or `Effect.orElseSucceed` and shows a message instead; see [UI](/docs/ui#elements).
 
-Fix: handle the error in the component, or map it to `notFound` or `redirect` in the loader.
+An `error.tsx` in the page's folder or above handles every error of the page's render; a root `global-error.tsx` handles the layouts' too. Event handlers are not covered: their errors still need handling. See [Routing](/docs/routing#loading-and-error-pages).
+
+Fix: handle the error in the component, add an `error.tsx`, or map it to `notFound` or `redirect` in the loader.
 
 ### ConditionalSlot
 

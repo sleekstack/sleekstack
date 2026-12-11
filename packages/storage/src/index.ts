@@ -2,6 +2,7 @@ export {
   contentTypeOf,
   type DiskStorageOptions,
   diskStorage,
+  imageWidths,
   InvalidKey,
   memoryStorage,
   type Key,
