@@ -16,7 +16,11 @@ export interface RecordDefinition<T extends string, F extends RecordFields> {
   /** Decodes `wire` with the fields' Schema and replaces the record of its id; a failure writes nothing. */
   readonly push: (
     wire: Schema.Struct.Encoded<F>,
-  ) => Effect.Effect<Schema.Schema.Type<Schema.Struct<F>>, Schema.SchemaError, Store | Schema.Struct.DecodingServices<F>>
+  ) => Effect.Effect<
+    Schema.Schema.Type<Schema.Struct<F>>,
+    Schema.SchemaError,
+    Store | Schema.Struct.DecodingServices<F>
+  >
   /** Empties the record of `id`; its atom stays, and a later `push` fills it again. */
   readonly evict: (id: string) => Effect.Effect<void, never, Store>
 }

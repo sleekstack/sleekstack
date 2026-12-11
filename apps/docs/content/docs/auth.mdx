@@ -16,7 +16,7 @@ description: Passwords, signed tokens and the session cookie, with @sleekstack/a
 
 ## The secret
 
-`authSecret(config)` provides `AuthSecret` from a `Config` of a `Redacted` string (default `Config.redacted('AUTH_SECRET')`). Outside production a missing value falls back to a development secret. The app exports it from a Layer File, with the setting from its [config module](/docs/config):
+`authSecret(config)` provides `AuthSecret` from a `Config` of a `Redacted` string (default `Config.Redacted('AUTH_SECRET')`). Outside production a missing value falls back to a development secret. The app exports it from a Layer File, with the setting from its [config module](/docs/config):
 
 <include>../../../realworld/modules/identity/services/auth-secret.layer.ts</include>
 

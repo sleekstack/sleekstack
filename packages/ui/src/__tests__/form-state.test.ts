@@ -119,9 +119,7 @@ describe('useAction / useFormStatus', () => {
     ).then((m) => m.submit())
     await flush()
     const r = seen.at(-1)!
-    expect(Result.isFailure(r) && Option.getOrThrow(Cause.findErrorOption(r.cause))).toBeInstanceOf(
-      Schema.SchemaError,
-    )
+    expect(Result.isFailure(r) && Option.getOrThrow(Cause.findErrorOption(r.cause))).toBeInstanceOf(Schema.SchemaError)
   })
 })
 

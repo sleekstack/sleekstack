@@ -162,8 +162,8 @@ describe('Effect and Stream atoms', () => {
 describe('family', () => {
   it('an equal structural key returns the same atom', () => {
     const fam = Atom.family((k: { id: number }) => Atom.make(k.id))
-    expect(fam(({ id: 1 }))).toBe(fam(({ id: 1 })))
-    expect(fam(({ id: 1 }))).not.toBe(fam(({ id: 2 })))
+    expect(fam({ id: 1 })).toBe(fam({ id: 1 }))
+    expect(fam({ id: 1 })).not.toBe(fam({ id: 2 }))
     const byString = Atom.family((k: string) => Atom.make(k))
     expect(byString('a')).toBe(byString('a'))
   })

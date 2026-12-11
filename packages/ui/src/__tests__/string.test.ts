@@ -40,7 +40,9 @@ describe('renderToString', () => {
 
   it('rejects with the layer error and with defects', async () => {
     const boom = new Boom()
-    await expect(renderToString(Effect.succeed(el('p')), { layer: Layer.effectDiscard(Effect.fail(boom)) })).rejects.toBe(boom)
+    await expect(
+      renderToString(Effect.succeed(el('p')), { layer: Layer.effectDiscard(Effect.fail(boom)) }),
+    ).rejects.toBe(boom)
     const defect = new Error('defect')
     await expect(renderToString(Effect.die(defect), { layer: Layer.empty })).rejects.toBe(defect)
   })

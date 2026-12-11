@@ -40,10 +40,9 @@ export interface NotificationsService {
 }
 
 /** The app's notifications: provided by `notificationsLayer`. */
-export class Notifications extends Context.Service<
-  Notifications,
-  NotificationsService
->()('@sleekstack/notifications/Notifications') {}
+export class Notifications extends Context.Service<Notifications, NotificationsService>()(
+  '@sleekstack/notifications/Notifications',
+) {}
 
 const table = (id: string) => `CREATE TABLE IF NOT EXISTS sleek_notifications (
   id ${id},

@@ -39,11 +39,7 @@ const inFlight = Atom.keepAlive(Atom.make(Effect.map(Effect.scope, (scope): InFl
  * under the Store's scope: disposing the Store interrupts it, and nothing is written.
  */
 export const findOf =
-  <A, E, R>(
-    type: string,
-    adapter: AdapterTag,
-    decode: (wire: unknown) => Effect.Effect<A, Schema.SchemaError, R>,
-  ) =>
+  <A, E, R>(type: string, adapter: AdapterTag, decode: (wire: unknown) => Effect.Effect<A, Schema.SchemaError, R>) =>
   (id: string): Effect.Effect<A, E | Schema.SchemaError, R | Store> =>
     Effect.flatMap(Store, (s) => {
       const built = s.get(inFlight)

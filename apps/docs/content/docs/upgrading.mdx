@@ -5,6 +5,24 @@ description: What an app changes for each breaking change, newest first.
 
 Each section is one breaking change: what changed, and what an app does about it. A change that only adds is not here.
 
+## Effect 4
+
+Every package now needs `effect` 4.2.1 or later. `@effect/platform`, `@effect/sql` and `@effect/experimental` are part of `effect` now (`effect/http`, `effect/sql`, `effect/reactivity`), and `@sleekstack/observability` exports traces with `effect/observability`, so it no longer depends on `@effect/opentelemetry`. `@sleekstack/db`'s Postgres driver is `@effect/sql-pg` 4.2.1.
+
+Raise `effect` in the app's `package.json` to `^4.2.1`, drop `@effect/platform`, `@effect/sql` and `@effect/experimental`, and raise `@effect/sql-pg` to `^4.2.1` if the app depends on it. Then follow Effect's own migration guide for the app's code. What changes where the app meets SleekStack:
+
+- A service is a `Context.Service` (`Context.Tag` and `Effect.Tag` are gone), and `Context.Reference` is a function. Read a service's shape as `typeof X['Service']`. `ResponseStatus.set(201)` works as before.
+- `Either` is `Result`: `Effect.result` instead of `Effect.either`, tags `Success` and `Failure`, fields `success` and `failure`.
+- A decode failure is a `SchemaError` (it was `ParseError`), so a `wrap` that switches on `_tag` matches `'SchemaError'`. Its messages are Effect's: a missing field is "Missing key" (was "is missing"), a wrong type "Expected number". A test or client that matches the old text needs the new one.
+- `Schema.NumberFromString` decodes any string, a non-number to `NaN`; use `Schema.FiniteFromString` to refuse one. `Schema.Date` is the `Date` instance; the ISO string form is `Schema.DateFromString`.
+- `SqlError` classifies its failure: read `error.reason._tag` (`UniqueViolation`, `ConstraintError`, ...) and `error.reason.cause` for what the driver threw, where the app read `error.cause`.
+- A job's or an event's class is found by its `identifier`, which a `Schema.TaggedClass` sets to its tag. Give a job or event class no other identifier.
+- `testRunner` provides `TestClock` from `effect/testing`; `TestContext` is gone.
+- A logger reaches only what it is provided to: provide `Logger.layer([...])` to the whole Effect, not into one Layer. The default logger prints `[time] INFO (#fiber) annotations:` and the message on the next line. `LOG_LEVEL` takes the same names as before.
+- `Effect.tap` takes a function that returns an Effect; wrap a plain callback in `Effect.sync`. `Effect.partition` answers `[passes, fails]`, the other way round from before.
+- Effect 4 resumes fibers on the macrotask queue. A test that waits for a Pending or a router load with one `setTimeout(0)` may need to wait longer.
+- In the OpenAPI document `Schema.optional(x)` reads as `x` or `null`; write `Schema.optionalKey(x)` for a property that is only optional.
+
 ## Effect 3.22
 
 Every package now needs `effect` 3.22.6 or later, and the Effect packages that `@sleekstack/db` and `@sleekstack/observability` use moved with it: `@effect/platform` 0.97, `@effect/sql` 0.52, `@effect/sql-pg` 0.53, `@effect/experimental` 0.61 and `@effect/opentelemetry` 0.64.

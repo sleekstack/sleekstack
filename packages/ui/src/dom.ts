@@ -388,12 +388,7 @@ export const wire = (
   }
   return { ...(bnd && { bnd }), ...(ev && { ev }) }
 }
-export const build = (
-  node: Leaf,
-  key: string | undefined,
-  env: Env,
-  scopes: Array<Scope.Closeable>,
-): Live | null => {
+export const build = (node: Leaf, key: string | undefined, env: Env, scopes: Array<Scope.Closeable>): Live | null => {
   try {
     const keyed = key === undefined ? {} : { key }
     switch (node._tag) {

@@ -141,7 +141,9 @@ const makeDraft = (spec: AnyDraftSpec, src: unknown, s: AtomStore): DraftBox => 
     if (Result.isSuccess(decoded)) return NO_ERRORS
     const out: Record<string, Array<string>> = {}
     for (const issue of issuesOf(decoded.failure.issue).issues)
-      (out[(issue.path ?? []).map((p) => String(typeof p === 'object' ? p.key : p)).join('.')] ??= []).push(issue.message)
+      (out[(issue.path ?? []).map((p) => String(typeof p === 'object' ? p.key : p)).join('.')] ??= []).push(
+        issue.message,
+      )
     return out
   })
   const draft = {

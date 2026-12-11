@@ -27,7 +27,9 @@ class Rejected extends Data.TaggedError('Rejected')<{}> {}
 
 const count = { decodes: 0 }
 const ProfileFormSchema = Schema.Struct({
-  name: Schema.String.pipe(Schema.check(Schema.makeFilter((s) => (count.decodes++, s.trim() !== '' || 'Enter a name')))),
+  name: Schema.String.pipe(
+    Schema.check(Schema.makeFilter((s) => (count.decodes++, s.trim() !== '' || 'Enter a name'))),
+  ),
   age: Schema.String.pipe(Schema.check(Schema.isPattern(/^\d+$/, { message: 'Enter a number' }))),
 })
 

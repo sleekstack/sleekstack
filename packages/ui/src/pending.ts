@@ -154,7 +154,13 @@ const live = (props: { fallback: Child; children?: Child }) =>
           )
         // Started at once, as a fiber's first run was in Effect 3: content that needs no wait is set before this run ends.
         return Effect.flatMap(Effect.map(Effect.forkDetach(run, { startImmediately: true }), counted), (fiber) =>
-          Effect.flatMap(Scope.addFinalizer(scope, Effect.sync(() => fiber.interruptUnsafe())), () => emit(content, info, props)),
+          Effect.flatMap(
+            Scope.addFinalizer(
+              scope,
+              Effect.sync(() => fiber.interruptUnsafe()),
+            ),
+            () => emit(content, info, props),
+          ),
         )
       }
       // The slot-set re-run of a failed fork raises its cause through the instance's handlers.

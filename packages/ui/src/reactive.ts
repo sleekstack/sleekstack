@@ -5,8 +5,7 @@ import type { Node, ReactiveNode, Ref } from './node'
 
 /** What a component returns: an Effect, or a generator that `yield*`s Effects and returns the element (run as `Effect.gen`). */
 export type ComponentResult =
-  | Effect.Effect<Node, any, any>
-  | Generator<Effect.Effect<any, any, any>, Effect.Effect<Node, any, any> | Node, any>
+  Effect.Effect<Node, any, any> | Generator<Effect.Effect<any, any, any>, Effect.Effect<Node, any, any> | Node, any>
 
 const isGenerator = (r: unknown): r is Generator<unknown, unknown, unknown> =>
   typeof r === 'object' && r !== null && typeof (r as { next?: unknown }).next === 'function' && !Effect.isEffect(r)
@@ -488,8 +487,7 @@ export function useEffect(fn: any, deps?: ReadonlyArray<unknown>): Effect.Effect
               ) as Effect.Effect<void>,
             ),
           )
-          slot.cleanup = () =>
-            void Effect.runFork(Effect.andThen(Fiber.interrupt(fiber), endScope(scope, Exit.void)))
+          slot.cleanup = () => void Effect.runFork(Effect.andThen(Fiber.interrupt(fiber), endScope(scope, Exit.void)))
         }
       } catch (e) {
         report?.(Cause.die(e))
