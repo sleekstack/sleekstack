@@ -29,7 +29,7 @@ export interface FactoryOptions<A, I, B, E, R> {
  * factory's mistake is the test's bug.
  */
 export const factory = <A, I, B, E, R>(options: FactoryOptions<A, I, B, E, R>): Factory<A, B, E, R> => {
-  const validate = Schema.validateSync(options.schema)
+  const validate = Schema.decodeSync(Schema.toType(options.schema))
   let n = 0
   const make = (overrides: Partial<A> = {}) => validate({ ...options.defaults(++n), ...overrides })
   const create = (overrides?: Partial<A>) => Effect.suspend(() => options.create(make(overrides)))

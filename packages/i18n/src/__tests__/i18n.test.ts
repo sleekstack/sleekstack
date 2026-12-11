@@ -43,7 +43,7 @@ describe('messages', () => {
     ['a changed variable', { ...de, hello: 'Hallo, {nom}' }],
     ['text where a plural belongs', { ...de, articles: 'Artikel' }],
   ])('refuses a translation with %s', (_, broken) => {
-    expect(() => messages('en', en, { de: broken })).toThrow(/ParseError|is missing|is unexpected|variables|Expected/)
+    expect(() => messages('en', en, { de: broken })).toThrow(/Missing key|is missing|is unexpected|variables|Expected/)
   })
 })
 

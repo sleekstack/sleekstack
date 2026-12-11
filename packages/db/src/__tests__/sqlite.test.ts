@@ -56,13 +56,18 @@ describe('sqlite', () => {
           ),
         )
         const names = yield* sql`SELECT name FROM users ORDER BY name`.values
-        return { id: user!.id, orphan: String(orphan.cause), rolledBack: String(rolledBack.cause), names }
+        return {
+          id: user!.id,
+          orphan: [orphan.reason._tag, String(orphan.reason.cause)],
+          rolledBack: [rolledBack.reason._tag, String(rolledBack.reason.cause)],
+          names,
+        }
       }),
     )
     expect(result).toEqual({
       id: 1,
-      orphan: expect.stringContaining('FOREIGN KEY constraint failed'),
-      rolledBack: expect.stringContaining('UNIQUE constraint failed: users.name'),
+      orphan: ['ConstraintError', expect.stringContaining('FOREIGN KEY constraint failed')],
+      rolledBack: ['UniqueViolation', expect.stringContaining('UNIQUE constraint failed: users.name')],
       names: [['ada']],
     })
   })

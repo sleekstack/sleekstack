@@ -1,7 +1,7 @@
 import { Context, Duration, Effect, Option, Schema } from 'effect'
 
 /** How long an entry lives: a `Duration` input such as `'1 hour'`. */
-export type Ttl = Duration.DurationInput
+export type Ttl = Duration.Input
 
 /** The options of `cached`. */
 export interface CachedOptions<A, I> {
@@ -58,7 +58,12 @@ export const makeCache = (store: CacheStore): CacheService => ({
         if (Option.isSome(hit)) return hit.value
         // shortcut: concurrent misses each run `effect`; add a per-key lock if one is expensive.
         const value = yield* effect
-        yield* store.set(key, yield* Effect.orDie(Schema.encodeEffect(json)(value)), Duration.decode(ttl), tags)
+        yield* store.set(
+          key,
+          yield* Effect.orDie(Schema.encodeEffect(json)(value)),
+          Duration.fromInputUnsafe(ttl),
+          tags,
+        )
         return value
       }),
 })

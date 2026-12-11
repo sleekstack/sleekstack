@@ -7,9 +7,9 @@ import {
   Cron,
   Duration,
   Effect,
-  Either,
   Layer,
   Option,
+  Result,
   Schema,
   type Scope,
 } from 'effect'
@@ -19,15 +19,18 @@ export interface Job {
   readonly _tag: string
 }
 
-/** A job's class: a `Schema.TaggedClass`, such as `class PruneTags extends Schema.TaggedClass<...>()(...)`. */
+/**
+ * A job's class: a `Schema.TaggedClass`, such as `class PruneTags extends Schema.TaggedClass<...>()(...)`. Its
+ * `identifier` is its tag, so give it no other identifier.
+ */
 export interface JobClass<A extends Job> extends Schema.Codec<A, any> {
-  readonly _tag: A['_tag']
+  readonly identifier: string
 }
 
 /** The options of `dispatch`. */
 export interface DispatchOptions {
   /** How long to wait before the job may run. Default none. */
-  readonly delay?: Duration.DurationInput
+  readonly delay?: Duration.Input
   /** Queue it only when no job with the same tag and input is waiting yet. Default false. */
   readonly unique?: boolean
 }
@@ -37,7 +40,7 @@ export interface HandleOptions {
   /** How many times the job runs before it is failed. Default 3. */
   readonly attempts?: number
   /** The wait before the first retry, doubled for each one after. Default 10 seconds. */
-  readonly backoff?: Duration.DurationInput
+  readonly backoff?: Duration.Input
 }
 
 interface Handler {
@@ -106,9 +109,9 @@ export interface JobsOptions {
   /** Whether this process runs a worker. Default `SLEEK_JOBS_WORKER`, else true. */
   readonly worker?: boolean
   /** How often an idle worker looks for due jobs. Default 1 second. */
-  readonly pollInterval?: Duration.DurationInput
+  readonly pollInterval?: Duration.Input
   /** How long a job may run before another worker may take it again (its worker is presumed dead). Default 5 minutes. */
-  readonly timeout?: Duration.DurationInput
+  readonly timeout?: Duration.Input
 }
 
 /**
@@ -177,10 +180,10 @@ export const jobsLayer = (options: JobsOptions = {}): Layer.Layer<Jobs, never, D
 
       // `SLEEK_JOBS_WORKER=false` keeps the worker off: a web process beside a `sleekstack jobs:work` one, or a CLI command.
       const worker =
-        options.worker ?? (yield* Config.boolean('SLEEK_JOBS_WORKER').pipe(Config.withDefault(true), Effect.orDie))
+        options.worker ?? (yield* Config.Boolean('SLEEK_JOBS_WORKER').pipe(Config.withDefault(true), Effect.orDie))
       const scheduled: ScheduledJob[] = []
       if (worker) {
-        const poll = Duration.decode(options.pollInterval ?? Duration.seconds(1))
+        const poll = Duration.fromInputUnsafe(options.pollInterval ?? Duration.seconds(1))
         yield* Effect.forkScoped(
           Effect.forever(
             Effect.flatMap(runPending, (ran) => (ran ? Effect.void : Effect.sleep(poll))).pipe(
@@ -261,7 +264,7 @@ export const dispatch = (job: Job, options?: DispatchOptions): Effect.Effect<voi
  */
 export const queued = <A extends Job>(job: JobClass<A>): Effect.Effect<ReadonlyArray<A>, never, Db> =>
   Effect.flatMap(Db, (sql) =>
-    sql<{ payload: string }>`SELECT payload FROM sleek_jobs WHERE tag = ${job._tag} ORDER BY id`.pipe(
+    sql<{ payload: string }>`SELECT payload FROM sleek_jobs WHERE tag = ${job.identifier} ORDER BY id`.pipe(
       Effect.flatMap(Effect.forEach((row) => Schema.decodeUnknownEffect(Schema.fromJsonString(job))(row.payload))),
       Effect.orDie,
     ),
@@ -283,11 +286,11 @@ export const handle = <A extends Job, R>(
     Effect.gen(function* () {
       const jobs = yield* Jobs
       const context = yield* Effect.context<R>()
-      yield* jobs.register(job._tag, {
+      yield* jobs.register(job.identifier, {
         decode: Schema.decodeUnknownEffect(Schema.fromJsonString(job)),
         run: (j) => Effect.provide(handler(j as A), context),
         attempts: options.attempts ?? 3,
-        backoff: Duration.decode(options.backoff ?? Duration.seconds(10)),
+        backoff: Duration.fromInputUnsafe(options.backoff ?? Duration.seconds(10)),
       })
     }),
   )
@@ -311,7 +314,8 @@ export const schedule = (
   Layer.effectDiscard(
     Effect.gen(function* () {
       const cron = Cron.parse(expression, options.tz ?? 'UTC')
-      if (Either.isLeft(cron)) return yield* Effect.dieMessage(`schedule: "${expression}" is not a cron expression`)
-      yield* (yield* Jobs).schedule(`${job._tag}@${expression}`, cron.right, job)
+      if (Result.isFailure(cron))
+        return yield* Effect.die(new Error(`schedule: "${expression}" is not a cron expression`))
+      yield* (yield* Jobs).schedule(`${job._tag}@${expression}`, cron.success, job)
     }),
   )

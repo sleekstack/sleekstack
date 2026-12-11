@@ -1,4 +1,4 @@
-import { Context, type Duration, Effect, Layer, PubSub, type Scope, Schema, Stream } from 'effect'
+import { Context, type Duration, Effect, Layer, PubSub, Queue, type Scope, Schema, Stream } from 'effect'
 
 /** The app's live channels: what is published on a channel reaches every open stream that follows it. */
 export interface RealtimeService {
@@ -23,7 +23,7 @@ export const memoryRealtime: Layer.Layer<Realtime> = Layer.effect(
     publish: (channel, data) => Effect.asVoid(PubSub.publish(pubsub, { channel, json: JSON.stringify(data) })),
     subscribe: (channel) =>
       Effect.map(PubSub.subscribe(pubsub), (queue) =>
-        Stream.fromQueue(queue).pipe(
+        Stream.fromSubscription(queue).pipe(
           Stream.filter((m) => m.channel === channel),
           Stream.map((m) => m.json),
         ),
@@ -38,7 +38,7 @@ export const publish = (channel: string, data: unknown): Effect.Effect<void, nev
 /** The options of `sse`. */
 export interface SseOptions {
   /** How often a comment line keeps an idle stream open through proxies. Default 15 seconds. */
-  readonly heartbeat?: Duration.DurationInput
+  readonly heartbeat?: Duration.Input
 }
 
 const encoder = new TextEncoder()
@@ -53,7 +53,7 @@ export const sse = (channel: string, options: SseOptions = {}): Effect.Effect<Re
     const realtime = yield* Realtime
     const runtime = yield* Effect.context<never>()
     // The subscription outlives this Effect: the body's Stream owns it and closes it when the client goes away.
-    const events = Stream.unwrapScoped(
+    const events = Stream.unwrap(
       Effect.map(realtime.subscribe(channel), (messages) =>
         Stream.merge(
           Stream.concat(
@@ -65,7 +65,7 @@ export const sse = (channel: string, options: SseOptions = {}): Effect.Effect<Re
         ),
       ),
     )
-    const body = Stream.toReadableStreamRuntime(
+    const body = Stream.toReadableStreamWith(
       Stream.map(events, (s) => encoder.encode(s)),
       runtime,
     )
@@ -87,14 +87,14 @@ export const sse = (channel: string, options: SseOptions = {}): Effect.Effect<Re
 export const follow = <A, I>(url: string, schema: Schema.Codec<A, I>): Stream.Stream<A> => {
   if (typeof EventSource === 'undefined') return Stream.empty
   const decode = Schema.decodeUnknownOption(Schema.fromJsonString(schema))
-  return Stream.asyncPush<A>((emit) =>
+  return Stream.callback<A>((queue) =>
     Effect.acquireRelease(
       Effect.sync(() => {
         const source = new EventSource(url)
         source.onmessage = (event) => {
           // A message that does not decode is dropped: an older server may still be sending the old shape.
           const value = decode(event.data)
-          if (value._tag === 'Some') emit.single(value.value)
+          if (value._tag === 'Some') Queue.offerUnsafe(queue, value.value)
         }
         return source
       }),

@@ -1,7 +1,8 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { Effect, Layer, Option, Redacted, TestClock, TestContext } from 'effect'
+import { Effect, Layer, Option, Redacted } from 'effect'
+import { TestClock } from 'effect/testing'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import sharp from 'sharp'
 import { diskStorage, memoryStorage, readUpload, Storage, UploadError } from '../index'
@@ -20,7 +21,7 @@ const run = <A, E>(effect: Effect.Effect<A, E, Storage>, options: { private?: bo
       effect,
       Layer.merge(
         diskStorage({ root, publicPath: '/uploads', secret: Redacted.make('s3cret'), ...options }),
-        TestContext.TestContext,
+        TestClock.layer(),
       ),
     ),
   )

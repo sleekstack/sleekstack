@@ -42,7 +42,9 @@ export const catalogSchema = <C extends Catalog>(source: C): Schema.Codec<C, unk
         key,
         typeof message === 'string'
           ? Schema.String.pipe(
-              Schema.filter((text) => varsOf(text) === varsOf(message) || `needs the variables of "${message}"`),
+              Schema.check(
+                Schema.makeFilter((text) => varsOf(text) === varsOf(message) || `needs the variables of "${message}"`),
+              ),
             )
           : PluralSchema,
       ]),

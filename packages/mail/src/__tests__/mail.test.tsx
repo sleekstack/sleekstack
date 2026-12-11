@@ -32,10 +32,7 @@ describe('mail', () => {
   it('the log mailer writes a preview to open in a browser', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'mail-'))
     const lines: string[] = []
-    const logger = Logger.replace(
-      Logger.defaultLogger,
-      Logger.make(({ message }) => lines.push(String(message))),
-    )
+    const logger = Logger.layer([Logger.make(({ message }) => lines.push(String(message)))])
     await Effect.runPromise(send(mail).pipe(Effect.provide(logMailer({ from, previews: dir })), Effect.provide(logger)))
     const [file] = readdirSync(dir)
     expect(readFileSync(path.join(dir, file!), 'utf8')).toContain('Welcome, ann')

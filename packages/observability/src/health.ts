@@ -3,7 +3,7 @@ import { Duration, Effect } from 'effect'
 /** The options of `health`. */
 export interface HealthOptions {
   /** How long one check may take before it counts as failed. Default 5 seconds. */
-  readonly timeout?: Duration.DurationInput
+  readonly timeout?: Duration.Input
 }
 
 /** The body `health` answers with: `ok` when every check passed, and each check's result by name. */
@@ -25,7 +25,7 @@ export const health = <R>(
     Object.entries(checks),
     ([name, check]) =>
       check.pipe(
-        Effect.timeoutFail({ duration: options.timeout ?? Duration.seconds(5), onTimeout: () => 'timed out' }),
+        Effect.timeout(options.timeout ?? Duration.seconds(5)),
         Effect.as('ok' as const),
         Effect.catchCause((cause) =>
           Effect.as(Effect.logWarning(`health check "${name}" failed`, cause), 'error' as const),

@@ -1,4 +1,5 @@
-import { Effect, Layer, TestContext, type TestServices } from 'effect'
+import { Effect, Layer } from 'effect'
+import { TestClock } from 'effect/testing'
 
 /**
  * A test app's runner: each call runs `effect` over `layer` built afresh (an in-memory database is new for every test)
@@ -7,5 +8,5 @@ import { Effect, Layer, TestContext, type TestServices } from 'effect'
  */
 export const testRunner =
   <ROut, E>(layer: Layer.Layer<ROut, E>) =>
-  <A, E2>(effect: Effect.Effect<A, E2, ROut | TestServices.TestServices>): Promise<A> =>
-    Effect.runPromise(Effect.provide(effect, Layer.merge(Layer.orDie(layer), TestContext.TestContext)))
+  <A, E2>(effect: Effect.Effect<A, E2, ROut | TestClock.TestClock>): Promise<A> =>
+    Effect.runPromise(Effect.provide(effect, Layer.merge(Layer.orDie(layer), TestClock.layer())))

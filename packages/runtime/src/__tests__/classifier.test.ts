@@ -16,7 +16,7 @@ describe('isControlFlow', () => {
     await expect(runEffect(Effect.die(custom))).rejects.toBe(custom)
     expect(reported).toHaveLength(0)
     const err = await runEffect(Effect.die(redirect)).catch((e: unknown) => e)
-    expect(err).not.toBe(redirect)
+    expect(err).toBe(redirect)
     expect(reported).toHaveLength(1)
   })
 
@@ -24,7 +24,7 @@ describe('isControlFlow', () => {
     const reported: unknown[] = []
     configureRuntime({ layer: Layer.empty, onError: (c) => void reported.push(c) })
     const err = await runEffect(Effect.die(custom)).catch((e: unknown) => e)
-    expect(err).not.toBe(custom)
+    expect(err).toBe(custom)
     expect(reported).toHaveLength(1)
   })
 })

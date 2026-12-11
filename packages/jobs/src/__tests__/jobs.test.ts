@@ -1,17 +1,18 @@
 import { Db, sqlite } from '@sleekstack/db'
-import { Cause, ConfigProvider, Cron, Effect, Layer, Logger, Schema, TestClock, TestContext } from 'effect'
+import { Cause, ConfigProvider, Cron, Effect, Layer, Logger, Schema } from 'effect'
+import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
 import { dispatch, handle, Jobs, jobsLayer, queued, runPending, schedule } from '../index'
 
 class Greet extends Schema.TaggedClass<Greet>()('Greet', { name: Schema.String, at: Schema.DateFromString }) {}
 class Flaky extends Schema.TaggedClass<Flaky>()('Flaky', {}) {}
 
-const quiet = Logger.replace(Logger.defaultLogger, Logger.none)
+const quiet = Logger.layer([])
 
 /** Runs `body` over an in-memory database, the test clock and a queue with no worker, with `handlers` registered. */
 const run = <A>(handlers: Layer.Layer<never, never, any>, body: Effect.Effect<A, unknown, any>) => {
   const queue = jobsLayer({ worker: false }).pipe(Layer.provideMerge(sqlite({ filename: ':memory:' })))
-  const layer = handlers.pipe(Layer.provideMerge(queue), Layer.merge(TestContext.TestContext), Layer.merge(quiet))
+  const layer = handlers.pipe(Layer.provideMerge(queue), Layer.merge(TestClock.layer()), Layer.merge(quiet))
   return Effect.runPromise(Effect.provide(body, layer).pipe(Effect.orDie) as Effect.Effect<A>)
 }
 
@@ -145,7 +146,7 @@ describe('schedule', () => {
             counts.push((yield* rows('sleek_jobs')).length)
           }
           return counts
-        }).pipe(Effect.provide(nightly.pipe(Layer.provideMerge(queue))), Effect.provide(TestContext.TestContext)),
+        }).pipe(Effect.provide(nightly.pipe(Layer.provideMerge(queue))), Effect.provide(TestClock.layer())),
       ).pipe(Effect.orDie),
     )
     expect(queued).toEqual([0, 1, 2])
@@ -160,7 +161,7 @@ describe('schedule', () => {
         return (yield* jobs.schedules).map((s) => [s.name, s.job._tag, Cron.next(s.cron, new Date(0)).toISOString()])
       }).pipe(
         Effect.provide(nightly.pipe(Layer.provideMerge(queue))),
-        Effect.withConfigProvider(ConfigProvider.fromJson({ SLEEK_JOBS_WORKER: false })),
+        Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromUnknown({ SLEEK_JOBS_WORKER: false })),
         Effect.scoped,
       ),
     )

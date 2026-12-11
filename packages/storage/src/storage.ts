@@ -28,7 +28,7 @@ export interface StorageService {
   /** Where the file at `key` is served: `<publicPath>/<key>`. */
   readonly url: (key: Key) => string
   /** A URL to the file at `key` that works for `ttl` only, for a private storage. */
-  readonly signedUrl: (key: Key, ttl: Duration.DurationInput) => Effect.Effect<string>
+  readonly signedUrl: (key: Key, ttl: Duration.Input) => Effect.Effect<string>
   /**
    * The answer to a `GET` of the file at `key`: the file, else 404. A private storage answers 404 unless `request`
    * carries a valid signature from `signedUrl`. Files are sandboxed (no script runs from one) and cached. A PNG, JPEG,

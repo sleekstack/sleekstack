@@ -1,5 +1,6 @@
 import { sqlite } from '@sleekstack/db'
-import { Duration, Effect, Layer, Option, Schema, TestClock, TestContext } from 'effect'
+import { Duration, Effect, Layer, Option, Schema } from 'effect'
+import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
 import { Cache, cached, databaseCache, invalidate, memoryCache, rateLimit, revalidatePath } from '../index'
 
@@ -10,7 +11,7 @@ const stores = [
 
 describe.each(stores)('%s cache', (_, layer) => {
   const run = <A>(effect: Effect.Effect<A, never, Cache>) =>
-    Effect.runPromise(Effect.provide(effect, Layer.merge(layer, TestContext.TestContext)))
+    Effect.runPromise(Effect.provide(effect, Layer.merge(layer, TestClock.layer())))
 
   /** A counter read through the cache at `key`: how many times the effect actually ran. */
   const counter = () => {
@@ -98,7 +99,7 @@ describe('rateLimit', () => {
         const blocked = yield* login()
         yield* TestClock.adjust('45 seconds')
         return [...first, blocked, yield* login()].map((e) => (e._tag === 'Failure' ? e.failure.retryAfter : 'ok'))
-      }).pipe(Effect.provide(Layer.merge(memoryCache, TestContext.TestContext))),
+      }).pipe(Effect.provide(Layer.merge(memoryCache, TestClock.layer()))),
     )
     expect(result).toEqual(['ok', 'ok', 45, 'ok'])
   })

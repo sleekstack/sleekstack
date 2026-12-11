@@ -8,17 +8,9 @@ class Log extends Context.Service<Log, string[]>()('Log') {}
 
 const run = (listeners: Layer.Layer<never, never, any>, effect: Effect.Effect<void, never, any>) => {
   const log: string[] = []
-  const layer = listeners.pipe(
-    Layer.provideMerge(eventsLayer),
-    Layer.provideMerge(Layer.succeed(Log, log)),
-    Layer.provide(
-      Logger.replace(
-        Logger.defaultLogger,
-        Logger.make(({ message }) => log.push(`logged ${message}`)),
-      ),
-    ),
-  )
-  return Effect.runPromise(Effect.provide(effect, layer) as Effect.Effect<void>).then(() => log)
+  const layer = listeners.pipe(Layer.provideMerge(eventsLayer), Layer.provideMerge(Layer.succeed(Log, log)))
+  const logger = Logger.layer([Logger.make(({ message }) => log.push(`logged ${message}`))])
+  return Effect.runPromise(Effect.provide(effect, Layer.merge(layer, logger)) as Effect.Effect<void>).then(() => log)
 }
 
 const record = (line: string) => Effect.flatMap(Log, (log) => Effect.sync(() => log.push(line)))

@@ -1,4 +1,5 @@
-import { Clock, Context, Effect, Layer, TestClock } from 'effect'
+import { Clock, Context, Effect, Layer } from 'effect'
+import { TestClock } from 'effect/testing'
 import { expect, it } from 'vitest'
 import { testRunner } from '../index'
 

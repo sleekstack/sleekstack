@@ -7,7 +7,8 @@ export interface Event {
 
 /** An event's class: a `Schema.TaggedClass`, such as `class UserRegistered extends Schema.TaggedClass<...>()(...)`. */
 export interface EventClass<A extends Event> {
-  readonly _tag: A['_tag']
+  /** The class's tag: a `TaggedClass` given no other identifier. */
+  readonly identifier: string
   new (...args: any): A
 }
 
@@ -33,9 +34,7 @@ export const eventsLayer: Layer.Layer<Events> = Layer.sync(Events, () => {
       Effect.forEach(
         [...(listeners.get(event._tag) ?? [])],
         (listener) =>
-          Effect.catchCause(listener(event), (cause) =>
-            Effect.logError(`a listener of ${event._tag} failed`, cause),
-          ),
+          Effect.catchCause(listener(event), (cause) => Effect.logError(`a listener of ${event._tag} failed`, cause)),
         { discard: true },
       ),
     subscribe: (tag, listener) =>
@@ -65,6 +64,6 @@ export const listen = <A extends Event, R>(
     Effect.gen(function* () {
       const bus = yield* Events
       const context = yield* Effect.context<R>()
-      yield* bus.subscribe(event._tag, (e) => Effect.provide(handler(e as A), context))
+      yield* bus.subscribe(event.identifier, (e) => Effect.provide(handler(e as A), context))
     }),
   )

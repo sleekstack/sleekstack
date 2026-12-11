@@ -20,10 +20,6 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
-  "dependencies": {
-    "@effect/opentelemetry": "^4.2.1",
-    "@opentelemetry/api": "^1.9.0"
-  },
   "peerDependencies": {
     "effect": "^4.2.1"
   },
