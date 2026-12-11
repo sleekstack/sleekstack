@@ -6,7 +6,7 @@ export const wrap = (next: Effect.Effect<Response, unknown, Viewer>, request: Re
   next.pipe(
     Effect.provideService(Viewer, request.headers.get('x-viewer') ?? 'anonymous'),
     Effect.catchIf(
-      (e) => (e as { readonly _tag?: string })._tag === 'ParseError',
+      (e) => (e as { readonly _tag?: string })._tag === 'SchemaError',
       () => Effect.succeed(new Response(null, { status: 422 })),
     ),
   )

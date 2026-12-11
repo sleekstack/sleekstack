@@ -594,7 +594,7 @@ const actionRuns = new WeakMap<Atom.Atom<any>, { run: (event: ActionEvent) => un
 /**
  * `useAction(run)`, like React's `useActionState`: `[result, action]`. Pass `action` as a form's `action` prop; `result` is
  * a `Result` atom of `run`'s outcome — `Initial`, `waiting` (the last value kept) while a run is in flight, then `Success`
- * or `Failure` (a typed failure, such as a Schema `ParseError` from decoding `formData`). A failure is not reported to the
+ * or `Failure` (a typed failure, such as a Schema `SchemaError` from decoding `formData`). A failure is not reported to the
  * mount's `onError`. `run` is an Effect-returning or generator function; the newest closure runs. Takes a slot like `useLocal`.
  */
 export function useAction<Y extends Effect.Effect<any, any, any>, A>(

@@ -55,7 +55,7 @@ describe('defineRecord', () => {
     ])
   })
 
-  it('a decode failure is a typed ParseError and leaves the previous value', async () => {
+  it('a decode failure is a typed SchemaError and leaves the previous value', async () => {
     const s = makeAtomStore()
     await run(s, Post.push({ id: '1', title: 'a', likes: '1' }))
     const out = await run(s, Post.push({ id: '1', title: 'b', likes: 'many' }))

@@ -176,7 +176,7 @@ export type ${name} = typeof ${name}.Type
 import { Effect } from 'effect'
 
 /** ${words(arg)[0]!.toUpperCase() + words(arg).slice(1)}: runs once per database. Replace the failure with its statements. */
-export default Effect.flatMap(Db, (_sql) => Effect.dieMessage('${migration}: not written yet'))
+export default Effect.flatMap(Db, (_sql) => Effect.die(new Error('${migration}: not written yet')))
 `,
       ],
     ]

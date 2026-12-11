@@ -126,8 +126,9 @@ const PRIMITIVE = {
 /** A path or query value read from its text: a finite decimal (no `NaN`, `Infinity`, hex or exponent); `true` or `false`. */
 const FROM_STRING = {
   number:
-    'Schema.transform(Schema.String.pipe(Schema.check(Schema.isPattern(/^-?\\d+(\\.\\d+)?$/))), Schema.Finite, { strict: true, decode: Number, encode: String })',
-  boolean: 'Schema.BooleanFromString',
+    'Schema.String.check(Schema.isPattern(/^-?\\d+(\\.\\d+)?$/)).pipe(Schema.decodeTo(Schema.Finite, SchemaTransformation.numberFromString))',
+  boolean:
+    "Schema.Literals(['true', 'false']).pipe(Schema.decodeTo(Schema.Boolean, SchemaTransformation.transform({ decode: (s) => s === 'true', encode: String })))",
 }
 
 /** JSON drops an `undefined` property, so a property that may be `undefined` may also be absent on the wire. */
@@ -189,7 +190,7 @@ const entriesCode = (contracts: readonly Contract[], root: string) => {
   const { alias, imports } = importMap(root)
   // Before `imports()`: printing the entries fills the import map.
   const entries = contracts.map((c) => `  ${entryCode(c, alias)},\n`).join('')
-  return `import { Schema } from 'effect'
+  return `import { Schema, SchemaTransformation } from 'effect'
 import { serverClients, taggedError } from '${START_CLIENT}'
 ${imports()}const entries = [
 ${entries}]
@@ -221,7 +222,7 @@ const rpcDeclaration = (rpc: readonly RpcService[], dir: string) => {
   export interface ${name} {
     readonly '${RPC}': ${JSON.stringify(name)}
   }
-  export const ${name}: import('effect').Context.Tag<${name}, import('@sleekstack/start').GeneratedServiceShape<${shape}>>`
+  export const ${name}: import('effect').Context.Service<${name}, import('@sleekstack/start').GeneratedServiceShape<${shape}>>`
   })
   return `declare module '${RPC}' {${tags.join('')}
 }
@@ -482,7 +483,7 @@ const appCode = (
     .reduce<string | undefined>((before, next) => (before ? `Layer.provideMerge(${next}, ${before})` : next), undefined)
   const notFound = pages?.notFound ? 'routes.notFound' : '() => jsx(Fragment, {})'
   const run = middleware ? alias(middleware, 'default') : undefined
-  return `import { ${layer ? 'Layer, ' : ''}Schema } from 'effect'
+  return `import { ${layer ? 'Layer, ' : ''}Schema, SchemaTransformation } from 'effect'
 import { bind, ${pages ? 'router, ' : ''}segments } from '@sleekstack/router'
 ${rpc.length ? `import { serviceLayer } from '@sleekstack/start'\nimport { taggedError } from '${START_CLIENT}'\n` : ''}${pages ? `import * as routes from 'virtual:sleekstack/routes'\n` : ''}${pages && !pages.notFound ? `import { Fragment, jsx } from '@sleekstack/ui/jsx-runtime'\n` : ''}${imports()}const options = (file, m) => ({ file, wrap: m.wrap })
 const controllers = [

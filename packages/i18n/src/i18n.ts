@@ -96,7 +96,7 @@ export interface Messages<C extends Catalog> {
 /**
  * `source`, in `locale`, with its `translations` by locale. Each translation is decoded with `catalogSchema(source)`
  * when this runs (at module load): a missing or unknown key, a plural where text belongs or a changed variable throws
- * the `ParseError`, so a broken catalog never starts.
+ * the `SchemaError`, so a broken catalog never starts.
  */
 export const messages = <C extends Catalog>(
   locale: string,

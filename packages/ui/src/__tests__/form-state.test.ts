@@ -108,7 +108,7 @@ describe('useAction / useFormStatus', () => {
     expect(onError).not.toHaveBeenCalled()
   })
 
-  it('a Schema decode failure of formData is a typed ParseError failure', async () => {
+  it('a Schema decode failure of formData is a typed SchemaError failure', async () => {
     const Input = Schema.Struct({ n: Schema.FiniteFromString })
     const seen: Array<Result.Result<unknown, Schema.SchemaError>> = []
     await go(

@@ -178,7 +178,7 @@ const makeDraft = (spec: AnyDraftSpec, src: unknown, s: AtomStore): DraftBox => 
  * functions by identity) or `Equal`, so a literal or `{ ...Spec }` rebuilt by every run is no change; a class instance
  * that is not `Equal` is compared by identity. `reset()` re-seeds from the current source. `errors`, `valid` and `dirty` are atoms
  * computed only when read. `toDto()` validates with the schema and runs `spec.toDto`: yield it
- * in a Form Action handler and its `ParseError` or service failure lands in `useAction`'s `Result`.
+ * in a Form Action handler and its `SchemaError` or service failure lands in `useAction`'s `Result`.
  *
  * The same Draft, with the same `field(name)` atoms, on every run; its atoms are released with the instance, and another
  * `spec` on a later run re-seeds it. Takes a slot like `useLocal`, so call it unconditionally. Outside a component it

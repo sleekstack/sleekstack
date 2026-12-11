@@ -13,7 +13,7 @@ import { libId } from './extract'
 
 const TAGGED_ERROR = 'effect/Data#TaggedError'
 const SCHEMA_TAGGED_ERROR = 'effect/Schema#TaggedError'
-const SCHEMA_TAGGED_ERROR_CLASS = 'effect/Schema#TaggedErrorClass'
+const SCHEMA_CLASS = 'effect/Schema#Class'
 const SCHEMA_TYPE = 'effect/Schema#Type'
 const EFFECT = 'effect/Effect#Effect'
 const GEN = 'start/class#Gen'
@@ -103,12 +103,15 @@ export const taggedErrorBase = (
 ): { readonly schema: false; readonly fields: ts.TypeNode | undefined } | { readonly schema: true } | undefined => {
   const ext = c.heritageClauses?.find((h) => h.token === ts.SyntaxKind.ExtendsKeyword)?.types[0]
   if (ext && ts.isIdentifier(ext.expression)) {
-    // A package's compiled class: `extends X_base`, declared `Schema.TaggedErrorClass<...>` in its .d.ts.
+    // A package's compiled class: `extends X_base`, declared `Schema.Class<X, ..., YieldableError>` in its .d.ts.
     const base = checker.getSymbolAtLocation(ext.expression)?.valueDeclaration
     const type = base && ts.isVariableDeclaration(base) ? base.type : undefined
     const name = type && ts.isTypeReferenceNode(type) ? type.typeName : undefined
     const id = name && libId(checker.getSymbolAtLocation(ts.isQualifiedName(name) ? name.right : name), checker)
-    return id === SCHEMA_TAGGED_ERROR_CLASS ? { schema: true } : undefined
+    const inherited = type && ts.isTypeReferenceNode(type) ? type.typeArguments?.[2] : undefined
+    return id === SCHEMA_CLASS && inherited && /\bYieldableError\b/.test(inherited.getText())
+      ? { schema: true }
+      : undefined
   }
   if (!ext || !ts.isCallExpression(ext.expression)) return undefined
   const callee = ext.expression.expression
@@ -232,10 +235,10 @@ export const methodSchema = (
       )
     const exported = exportName(sf, target)
     if (!exported) return cannot(`to "${name}", which "${file}" does not export as a value`)
-    // `Schema.Top`: a Schema of any type, `never` included (invariance keeps `never` out of `Any`).
+    // `Schema.Top`: a Schema of any type, `never` included.
     const all = checker
-      .getSymbolAtLocation(schemaNamespaceOf(n)!.name)
-      ?.exports?.get(ts.escapeLeadingUnderscores('All'))
+      .getSymbolAtLocation(schemaNamespaceOf(n)!.getSourceFile())
+      ?.exports?.get(ts.escapeLeadingUnderscores('Top'))
     if (!all || !checker.isTypeAssignableTo(checker.getTypeOfSymbol(target), checker.getDeclaredTypeOfSymbol(all)))
       return cannot(`to "${name}", which is not a Schema`)
     return { kind: 'ref', file, name: exported }

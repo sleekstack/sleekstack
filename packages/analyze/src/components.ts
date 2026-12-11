@@ -80,7 +80,7 @@ export function analyzeComponents(opts: { readonly project: string }): Component
 
   /**
    * `[A, E, R]` members of an `Effect<A, E, R>` type (or a union of them, as a ternary returns), else undefined. A generator
-   * component's type reads the same way: its yielded `YieldWrap<Effect<_, E, R>>`s add to `E` / `R`, and what it returns
+   * component's type reads the same way: its yielded `Effect<_, E, R>`s add to `E` / `R`, and what it returns
    * (an `Effect<A, E, R>`, or a plain `A`) gives `A`.
    */
   const effectArgs = (t: ts.Type): [ts.Type[], ts.Type[], ts.Type[]] | undefined => {
@@ -89,9 +89,7 @@ export function analyzeComponents(opts: { readonly project: string }): Component
       if (m.getSymbol()?.getName() === 'Generator') {
         const [y, r] = checker.getTypeArguments(m as ts.TypeReference)
         for (const w of members(y)) {
-          const inner =
-            w.getSymbol()?.getName() === 'YieldWrap' ? checker.getTypeArguments(w as ts.TypeReference)[0] : undefined
-          const a = inner && (effectArgsOf(inner) ?? varianceArgs(inner))
+          const a = effectArgsOf(w) ?? varianceArgs(w)
           if (!a) return undefined
           out[1].push(...a[1])
           out[2].push(...a[2])
@@ -111,7 +109,7 @@ export function analyzeComponents(opts: { readonly project: string }): Component
   }
   /** `[A, E, R]` of anything Effect-shaped that is not an `Effect` itself (a Tag, an Option, ...), from its variance struct. */
   const varianceArgs = (m: ts.Type): [ts.Type[], ts.Type[], ts.Type[]] | undefined => {
-    const v = m.getProperties().find((p) => p.getName().startsWith('__@EffectTypeId'))
+    const v = m.getProperty('~effect/Effect')
     const struct = v && checker.getTypeOfSymbol(v)
     if (!struct) return undefined
     const arg = (name: string) => {
