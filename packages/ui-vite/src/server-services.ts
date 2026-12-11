@@ -647,6 +647,16 @@ export const serverServices = (options: ServerServicesOptions = {}): Plugin => {
     for (let at = importerOf(env, id); at && !chain.includes(at); at = importerOf(env, at)) chain.unshift(at)
     return chain
   }
+  /** Build only: the server-only modules the browser build loaded, per environment. */
+  const serverOnly = new WeakMap<Environment, Set<string>>()
+  const serverOnlyOf = (env: Environment) => serverOnly.get(env) ?? serverOnly.set(env, new Set()).get(env)!
+  /** Why `id` may not be in `env`'s browser build, naming its import chain; none when the chain starts at a test. */
+  const serverOnlyError = (env: Environment, id: string, testFile: RegExp) => {
+    const chain = chainOf(env, id).map(rel)
+    return testFile.test(chain[0]!)
+      ? undefined
+      : `sleekstack: the server-only "${rel(id)}" is in the browser build: ${chain.join(' -> ')}. Import its contract instead, or use \`import type\`.`
+  }
   /** A file relative to the root; a virtual module as its id. */
   const rel = (id: string) => {
     const file = id.replace(/^\0/, '')
@@ -709,6 +719,16 @@ ${g.declaration}${controllersDeclaration(d.controllers, d.classes, dir)}`
       handler: (id, importer) =>
         id !== STAND_IN ? `\0${id}` : importer && START_MODULE.test(importer) ? `\0${SERVER_APP}` : null,
     },
+    async buildEnd(error) {
+      const ids = serverOnly.get(this.environment)
+      serverOnly.delete(this.environment)
+      if (error || !ids?.size) return
+      const { TEST_FILE } = await analyzer()
+      for (const id of ids) {
+        const message = serverOnlyError(this.environment, id, TEST_FILE)
+        if (message) return this.error(message)
+      }
+    },
     moduleParsed(info) {
       const parents = parentsOf(this.environment)
       for (const child of [...info.importedIds, ...info.dynamicallyImportedIds])
@@ -727,11 +747,10 @@ ${g.declaration}${controllersDeclaration(d.controllers, d.classes, dir)}`
           if (this.environment.config.consumer !== 'client') return null
           const { isServerOnly, TEST_FILE } = await analyzer()
           if (!isServerOnly(id, { appDir, modulesDir })) return null
-          const chain = chainOf(this.environment, id).map(rel)
-          if (!TEST_FILE.test(chain[0]!))
-            this.error(
-              `sleekstack: the server-only "${rel(id)}" is in the browser build: ${chain.join(' -> ')}. Import its contract instead, or use \`import type\`.`,
-            )
+          // A build reports at its end: an importer's `moduleParsed` may come after this load, and the chain needs it.
+          if (this.environment.mode !== 'dev') return (void serverOnlyOf(this.environment).add(id), null)
+          const message = serverOnlyError(this.environment, id, TEST_FILE)
+          if (message) this.error(message)
           return null
         }
         const g = await current()
