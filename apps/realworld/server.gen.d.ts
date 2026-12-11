@@ -64,6 +64,7 @@ declare module 'virtual:sleek/server-app' {
     readonly "/manifest.webmanifest": "/manifest.webmanifest"
     readonly "/robots.txt": "/robots.txt"
     readonly "/sitemap.xml": "/sitemap.xml"
+    readonly "/sitemap/[file]": "/sitemap/:file"
     readonly "/uploads": "/uploads"
     readonly "/uploads/[...key]": "/uploads/*key"
   }
@@ -91,6 +92,7 @@ declare module 'virtual:sleek/server-app' {
     readonly "/manifest.webmanifest": typeof import("./app/manifest.webmanifest/route")
     readonly "/robots.txt": typeof import("./app/robots.txt/route")
     readonly "/sitemap.xml": typeof import("./app/sitemap.xml/route")
+    readonly "/sitemap/[file]": typeof import("./app/sitemap/[file]/route")
     readonly "/uploads": typeof import("./app/uploads/route")
     readonly "/uploads/[...key]": typeof import("./app/uploads/[...key]/route")
   }
