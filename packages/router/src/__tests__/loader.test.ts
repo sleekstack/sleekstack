@@ -23,7 +23,7 @@ let calls = 0
 // A Date only survives the transfer through its schema; two Pendings read the one loader.
 const user = loader(
   'user',
-  Schema.Struct({ name: Schema.String, born: Schema.Date }),
+  Schema.Struct({ name: Schema.String, born: Schema.DateFromString }),
   Effect.promise(async () => (calls++, { name: 'Ada', born: new Date('1815-12-10') })),
 )
 const Page = () => Effect.map(useLoader(user), (u) => el('b', {}, `${u.name}:${u.born.getUTCFullYear()}`))
@@ -88,18 +88,20 @@ describe('useLoader', () => {
       Effect.promise(() => gate.then(() => 'ok')).pipe(Effect.onInterrupt(() => Effect.sync(() => interrupted++))),
     )
     const run = Effect.gen(function* () {
-      const first = yield* Effect.fork(useLoader(shared))
-      const second = yield* Effect.fork(useLoader(shared))
-      yield* Effect.yieldNow()
+      const first = yield* Effect.forkChild(useLoader(shared))
+      const second = yield* Effect.forkChild(useLoader(shared))
+      yield* Effect.yieldNow
       yield* Fiber.interrupt(first)
       open()
       const ok = yield* Fiber.join(second)
-      const third = yield* Effect.fork(
+      const third = yield* Effect.forkChild(
         useLoader(
           loader('stuck', Schema.String, Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(() => stopped++)))),
         ),
       )
-      yield* Effect.yieldNow()
+      // Its load is forked in turn: let both start before the interrupt.
+      yield* Effect.yieldNow
+      yield* Effect.yieldNow
       yield* Fiber.interrupt(third)
       return ok
     })

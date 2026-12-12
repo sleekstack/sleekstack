@@ -15,7 +15,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "effect": "^3.22.6"
+    "effect": "^4.2.1"
   },
   "devDependencies": {
     "@types/node": "^22.20.1",

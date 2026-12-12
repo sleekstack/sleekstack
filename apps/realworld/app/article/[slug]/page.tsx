@@ -3,7 +3,7 @@ import { type DraftSpec, useDraft } from '@sleekstack/model'
 import { Link, useLoader } from '@sleekstack/router'
 import { useAction, useAtomValue, useFormStatus, useLocal, useSetAtom } from '@sleekstack/ui'
 import { formPost } from '@sleekstack/start/client'
-import { Effect, Either, Option } from 'effect'
+import { Effect, Option, Result } from 'effect'
 import { table } from 'virtual:sleekstack/routes'
 import { Article, FavoriteButton, formatDate, markdown, type Toggle, useArticle } from '../../../modules/articles'
 import { ArticlesApi, CommentsApi } from 'virtual:sleek/rpc'
@@ -140,7 +140,7 @@ const CommentForm = function* ({ slug, me, onAdded }: { slug: string; me: Accoun
 const CommentCard = function* ({ slug, id, me }: { slug: string; id: string; me: Account | null }) {
   const api = yield* CommentsApi
   const [deleted, remove] = yield* useAction(() =>
-    Effect.zipRight(api.delete({ slug, id: Number(id) }), CommentRecord.evict(id)),
+    Effect.andThen(api.delete({ slug, id: Number(id) }), CommentRecord.evict(id)),
   )
   const { pending } = yield* useFormStatus(deleted)
   const outcome = yield* useAtomValue(deleted)
@@ -200,11 +200,11 @@ const Comments = function* ({
 }: {
   slug: string
   me: Account | null
-  listed: Either.Either<ReadonlyArray<Comment>, unknown>
+  listed: Result.Result<ReadonlyArray<Comment>, unknown>
 }) {
   const [posted, setPosted] = yield* useLocal<Posted | null>(null)
-  if (listed._tag === 'Left') return <div>The comments could not be loaded: try again.</div>
-  const base = listed.right
+  if (listed._tag === 'Failure') return <div>The comments could not be loaded: try again.</div>
+  const base = listed.success
   yield* enterComments(base)
   const postedIds = (p: Posted | null) => (p?.base === base ? p.ids : [])
   const ids = [...postedIds(posted), ...base.map((c) => String(c.id))]
@@ -236,9 +236,9 @@ const ArticleView = function* () {
   const loaded = yield* useLoader(article)
   const me = yield* Effect.orElseSucceed(useLoader(viewer), () => null)
   const a = yield* useArticle(loaded)
-  const listed = yield* Effect.either(useLoader(comments))
+  const listed = yield* Effect.result(useLoader(comments))
   // The byline's and the comments' authors in one entry: the article's load orders them against follows.
-  const commenters = Either.getOrElse(listed, () => []).map((c) => c.author)
+  const commenters = Result.getOrElse(listed, () => []).map((c) => c.author)
   yield* enterProfiles(loaded, [loaded.author, ...commenters])
   return (
     <div class="article-page">

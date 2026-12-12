@@ -10,7 +10,7 @@ const withDb = <A, E>(file: string, f: (sql: Db) => Effect.Effect<A, E>) =>
 
 const now = new Date(0).toISOString()
 const seed = (sql: Db) =>
-  Effect.zipRight(
+  Effect.andThen(
     sql`INSERT INTO users (id, email, username, password_hash) VALUES (1, 'a@x.io', 'a', 'h')`,
     sql`INSERT INTO articles (id, slug, title, description, body, author_id, created_at, updated_at)
       VALUES (1, 's', 't', 'd', 'b', 1, ${now}, ${now})`,

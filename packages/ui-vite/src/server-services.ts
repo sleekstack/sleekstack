@@ -126,8 +126,9 @@ const PRIMITIVE = {
 /** A path or query value read from its text: a finite decimal (no `NaN`, `Infinity`, hex or exponent); `true` or `false`. */
 const FROM_STRING = {
   number:
-    'Schema.transform(Schema.String.pipe(Schema.pattern(/^-?\\d+(\\.\\d+)?$/)), Schema.Finite, { strict: true, decode: Number, encode: String })',
-  boolean: 'Schema.BooleanFromString',
+    'Schema.String.check(Schema.isPattern(/^-?\\d+(\\.\\d+)?$/)).pipe(Schema.decodeTo(Schema.Finite, SchemaTransformation.numberFromString))',
+  boolean:
+    "Schema.Literals(['true', 'false']).pipe(Schema.decodeTo(Schema.Boolean, SchemaTransformation.transform({ decode: (s) => s === 'true', encode: String })))",
 }
 
 /** JSON drops an `undefined` property, so a property that may be `undefined` may also be absent on the wire. */
@@ -150,13 +151,13 @@ export const printSchema = (t: TypeSchema | TaggedErrorSchema, alias: Alias): st
     case 'literal':
       return `Schema.Literal(${JSON.stringify(t.value)})`
     case 'union':
-      return `Schema.Union(${t.members.map((m) => printSchema(m, alias)).join(', ')})`
+      return `Schema.Union([${t.members.map((m) => printSchema(m, alias)).join(', ')}])`
     case 'array': {
       const array = `Schema.Array(${printSchema(t.element, alias)})`
       return t.readonly ? array : `Schema.mutable(${array})`
     }
     case 'record': {
-      const record = `Schema.Record({ key: Schema.String, value: ${printSchema(t.value, alias)} })`
+      const record = `Schema.Record(Schema.String, ${printSchema(t.value, alias)})`
       return t.readonly ? record : `Schema.mutable(${record})`
     }
     case 'object':
@@ -173,7 +174,7 @@ export const printSchema = (t: TypeSchema | TaggedErrorSchema, alias: Alias): st
 const errorSchema = (errors: readonly TaggedErrorSchema[], alias: Alias) =>
   errors.length === 0
     ? ''
-    : `, error: ${errors.length === 1 ? printSchema(errors[0]!, alias) : `Schema.Union(${errors.map((e) => printSchema(e, alias)).join(', ')})`}`
+    : `, error: ${errors.length === 1 ? printSchema(errors[0]!, alias) : `Schema.Union([${errors.map((e) => printSchema(e, alias)).join(', ')}])`}`
 
 /** One registry entry (`ServerServiceEntry` of `@sleekstack/start`) as an expression. */
 const entryCode = (c: Contract, alias: Alias) =>
@@ -189,7 +190,7 @@ const entriesCode = (contracts: readonly Contract[], root: string) => {
   const { alias, imports } = importMap(root)
   // Before `imports()`: printing the entries fills the import map.
   const entries = contracts.map((c) => `  ${entryCode(c, alias)},\n`).join('')
-  return `import { Schema } from 'effect'
+  return `import { Schema, SchemaTransformation } from 'effect'
 import { serverClients, taggedError } from '${START_CLIENT}'
 ${imports()}const entries = [
 ${entries}]
@@ -221,7 +222,7 @@ const rpcDeclaration = (rpc: readonly RpcService[], dir: string) => {
   export interface ${name} {
     readonly '${RPC}': ${JSON.stringify(name)}
   }
-  export const ${name}: import('effect').Context.Tag<${name}, import('@sleekstack/start').GeneratedServiceShape<${shape}>>`
+  export const ${name}: import('effect').Context.Service<${name}, import('@sleekstack/start').GeneratedServiceShape<${shape}>>`
   })
   return `declare module '${RPC}' {${tags.join('')}
 }
@@ -318,7 +319,7 @@ const readRpc = async (project: string, root: string, serverDir: string, dirs: A
       `sleekstack: RPC File ${unread} is not in the TypeScript project of the Vite root, so its methods cannot be read; include it in tsconfig.json`,
     )
   const tags = services.map(
-    (s) => `export const ${s.contract.name} = Context.GenericTag(${JSON.stringify(s.contract.name)})\n`,
+    (s) => `export const ${s.contract.name} = Context.Service(${JSON.stringify(s.contract.name)})\n`,
   )
   return { services, code: `import { Context } from 'effect'\n${tags.join('')}` }
 }
@@ -482,7 +483,7 @@ const appCode = (
     .reduce<string | undefined>((before, next) => (before ? `Layer.provideMerge(${next}, ${before})` : next), undefined)
   const notFound = pages?.notFound ? 'routes.notFound' : '() => jsx(Fragment, {})'
   const run = middleware ? alias(middleware, 'default') : undefined
-  return `import { ${layer ? 'Layer, ' : ''}Schema } from 'effect'
+  return `import { ${layer ? 'Layer, ' : ''}Schema, SchemaTransformation } from 'effect'
 import { bind, ${pages ? 'router, ' : ''}segments } from '@sleekstack/router'
 ${rpc.length ? `import { serviceLayer } from '@sleekstack/start'\nimport { taggedError } from '${START_CLIENT}'\n` : ''}${pages ? `import * as routes from 'virtual:sleekstack/routes'\n` : ''}${pages && !pages.notFound ? `import { Fragment, jsx } from '@sleekstack/ui/jsx-runtime'\n` : ''}${imports()}const options = (file, m) => ({ file, wrap: m.wrap })
 const controllers = [
@@ -547,7 +548,7 @@ const controllersDeclaration = (
 /**
  * Serves the modules an app's server code turns into:
  *
- * - `virtual:sleek/rpc`: one Tag per RPC File (`*.rpc.ts` under `serverDir`), `Context.GenericTag(<name>)`, the one Tag
+ * - `virtual:sleek/rpc`: one Tag per RPC File (`*.rpc.ts` under `serverDir`), `Context.Service(<name>)`, the one Tag
  *   object pages and server code import.
  * - `virtual:sleek/server` (default export: `serverClients(...)`, a Layer providing every RPC Tag over the wire) and
  *   `virtual:sleek/server-registry` (default export: the entries for `start({ services })`).
@@ -646,6 +647,16 @@ export const serverServices = (options: ServerServicesOptions = {}): Plugin => {
     for (let at = importerOf(env, id); at && !chain.includes(at); at = importerOf(env, at)) chain.unshift(at)
     return chain
   }
+  /** Build only: the server-only modules the browser build loaded, per environment. */
+  const serverOnly = new WeakMap<Environment, Set<string>>()
+  const serverOnlyOf = (env: Environment) => serverOnly.get(env) ?? serverOnly.set(env, new Set()).get(env)!
+  /** Why `id` may not be in `env`'s browser build, naming its import chain; none when the chain starts at a test. */
+  const serverOnlyError = (env: Environment, id: string, testFile: RegExp) => {
+    const chain = chainOf(env, id).map(rel)
+    return testFile.test(chain[0]!)
+      ? undefined
+      : `sleekstack: the server-only "${rel(id)}" is in the browser build: ${chain.join(' -> ')}. Import its contract instead, or use \`import type\`.`
+  }
   /** A file relative to the root; a virtual module as its id. */
   const rel = (id: string) => {
     const file = id.replace(/^\0/, '')
@@ -708,6 +719,16 @@ ${g.declaration}${controllersDeclaration(d.controllers, d.classes, dir)}`
       handler: (id, importer) =>
         id !== STAND_IN ? `\0${id}` : importer && START_MODULE.test(importer) ? `\0${SERVER_APP}` : null,
     },
+    async buildEnd(error) {
+      const ids = serverOnly.get(this.environment)
+      serverOnly.delete(this.environment)
+      if (error || !ids?.size) return
+      const { TEST_FILE } = await analyzer()
+      for (const id of ids) {
+        const message = serverOnlyError(this.environment, id, TEST_FILE)
+        if (message) return this.error(message)
+      }
+    },
     moduleParsed(info) {
       const parents = parentsOf(this.environment)
       for (const child of [...info.importedIds, ...info.dynamicallyImportedIds])
@@ -726,11 +747,10 @@ ${g.declaration}${controllersDeclaration(d.controllers, d.classes, dir)}`
           if (this.environment.config.consumer !== 'client') return null
           const { isServerOnly, TEST_FILE } = await analyzer()
           if (!isServerOnly(id, { appDir, modulesDir })) return null
-          const chain = chainOf(this.environment, id).map(rel)
-          if (!TEST_FILE.test(chain[0]!))
-            this.error(
-              `sleekstack: the server-only "${rel(id)}" is in the browser build: ${chain.join(' -> ')}. Import its contract instead, or use \`import type\`.`,
-            )
+          // A build reports at its end: an importer's `moduleParsed` may come after this load, and the chain needs it.
+          if (this.environment.mode !== 'dev') return (void serverOnlyOf(this.environment).add(id), null)
+          const message = serverOnlyError(this.environment, id, TEST_FILE)
+          if (message) this.error(message)
           return null
         }
         const g = await current()

@@ -20,7 +20,7 @@ import {
 } from '../index'
 import { requestServices } from '../services'
 
-class Greeting extends Context.Tag('Greeting')<Greeting, string>() {}
+class Greeting extends Context.Service<Greeting, string>()('Greeting') {}
 
 const greeted = loader('greeted', Schema.String, Greeting)
 
@@ -66,10 +66,10 @@ const echo: ControllerEntry = {
   methods: { POST: { run: (input: { body: unknown }) => Effect.succeed(input.body), body: Schema.Unknown } },
 }
 
-class Pages extends Context.Tag('Pages')<Pages, PageStore>() {}
+class Pages extends Context.Service<Pages, PageStore>()('Pages') {}
 const kept = new Map<string, { readonly value: string; readonly tags: ReadonlyArray<string> }>()
 const pageStore: PageStore = {
-  get: (key) => Effect.sync(() => Option.fromNullable(kept.get(key)?.value)),
+  get: (key) => Effect.sync(() => Option.fromNullishOr(kept.get(key)?.value)),
   set: (key, value, _ttl, tags) => Effect.sync(() => void kept.set(key, { value, tags })),
 }
 
@@ -162,7 +162,7 @@ describe('middleware', () => {
       cookies.get('gate') === 'closed'
         ? redirectResponse('/login')
         : new URL(request.url).pathname === '/old'
-          ? { rewrite: '/', headers: { 'x-routed': 'rewritten' } }
+          ? { rewrite: '/?middleware=1&source=old', headers: { 'x-routed': 'rewritten' } }
           : { headers: { 'x-routed': 'as-is' } },
     ),
   )
@@ -174,11 +174,10 @@ describe('middleware', () => {
     const closed = await get('/', 'gate=closed')
     expect([closed.status, closed.headers.get('location')]).toEqual([302, '/login'])
     const old = await get('/old')
-    expect([old.status, old.headers.get('x-routed'), await old.text()]).toEqual([
-      200,
-      'rewritten',
-      expect.stringContaining('<p>hello</p>'),
-    ])
+    const html = await old.text()
+    expect([old.status, old.headers.get('x-routed'), old.headers.get('location')]).toEqual([200, 'rewritten', null])
+    expect(html).toContain('<template data-sleek-rewrite="%2F%3Fmiddleware%3D1%26source%3Dold" data-sleek-base=""></template>')
+    expect(html).toContain('<p>hello</p>')
     const missing = await get('/nope')
     expect([missing.status, missing.headers.get('x-routed')]).toEqual([404, 'as-is'])
   })
@@ -238,6 +237,23 @@ describe('page cache', () => {
     expect((await get('/de/missing')).text).toBe('missing')
   })
 
+  it('adds the rewrite target to a shared page only when serving its alias', async () => {
+    const aliased = start({
+      router: shared,
+      pageCache: { cache: Pages, sessions: ['sid'] },
+      bases: ['/de'],
+      rewrites: [{ source: '/alias', destination: '/de/shared' }],
+    })
+    const getHtml = async (path: string) => (await aliased.fetch(new Request(`http://x.test${path}?ref=alias`))).text()
+    const alias = await getHtml('/alias')
+    const direct = await getHtml('/de/shared')
+    expect(alias).toBe(
+      '<template data-sleek-rewrite="%2Fshared%3Fref%3Dalias" data-sleek-base="%2Fde"></template>' + direct,
+    )
+    expect(direct).not.toContain('data-sleek-rewrite')
+    expect(await getHtml('/alias')).toBe(alias)
+  })
+
   it('keeps no page that sets a cookie or has no revalidate', async () => {
     await get('/flash')
     await get('/own')
@@ -283,12 +299,11 @@ describe('redirects, rewrites and headers', () => {
   })
 
   it('rewrites before middleware, which sees the new path; header rules merge, later ones winning', async () => {
-    const home = await get('/home')
-    expect([home.status, await home.text(), home.headers.get('x-seen')]).toEqual([
-      200,
-      expect.stringContaining('<p>hello</p>'),
-      '/',
-    ])
+    const home = await get('/home?ref=%2F&slot=1')
+    const html = await home.text()
+    expect([home.status, home.headers.get('x-seen'), home.headers.get('location')]).toEqual([200, '/', null])
+    expect(html).toContain('<template data-sleek-rewrite="%2F%3Fref%3D%252F%26slot%3D1" data-sleek-base=""></template>')
+    expect(html).toContain('<p>hello</p>')
     expect([home.headers.get('x-a'), home.headers.get('x-b')]).toEqual(['1', '2'])
   })
 })
@@ -333,7 +348,7 @@ describe('request logs', () => {
       await call('/')
       await call('/nope')
       const lines = info.mock.calls.flat().map(String).join('\n')
-      expect(lines).toMatch(/level=INFO .*message="GET \/ 200" request=\d+ms/)
+      expect(lines).toMatch(/INFO .*request=\d+ms:\nGET \/ 200/)
       expect(lines).toContain('GET /nope 404')
     } finally {
       info.mockRestore()

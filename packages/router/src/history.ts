@@ -31,7 +31,7 @@ export type StartOptions<R = never> = AppLayer<R> & {
    * from the server state. The app owns it: the router never disposes it, not even in `dispose()`. Without it each page
    * gets a new Store, disposed when the page goes.
    */
-  readonly store?: Store['Type']
+  readonly store?: Store['Service']
   /**
    * The path the app's pages sit under (`/de`), `''` for none: routes match without it, the address bar shows it, and
    * the pages read it as `Base`. A link outside it, or with `hreflang`, loads its document.
@@ -61,28 +61,34 @@ export const startRouter = async <T extends RouteTable, R>(
   // The layer check is the signature's; inside, pages run under the merged layers.
   const r: Router = router
   const { container, store } = opts
-  const prefix = opts.base ?? ''
+  const hydrate = container.hasChildNodes()
+  const marker = container.querySelector<HTMLTemplateElement>(':scope > template[data-sleek-rewrite]')
+  const notFound = container.querySelector(':scope > template[data-sleek-not-found]')
+  let rewritten = marker ? decodeURIComponent(marker.dataset.sleekRewrite!) : undefined
+  const prefix = marker ? decodeURIComponent(marker.dataset.sleekBase!) : (opts.base ?? '')
+  marker?.remove()
+  notFound?.remove()
   const base = Layer.merge(opts.layer ?? Layer.empty, Layer.succeed(Base, prefix))
   const all = new Map<string, Held>()
   // An error file's retry shows the current page again, its loaders run fresh.
   const retry = Layer.succeed(
     Retry,
-    Effect.promise(() => go(shown, 'replace')),
+    Effect.promise(() => go(rewritten ?? shown, 'replace', rewritten !== undefined)),
   )
   const loaders = Layer.merge(withLoaders(all).pipe(Layer.provideMerge(base)), retry)
   const scrolls = new Map<string, number>()
   const newKey = () => Math.random().toString(36).slice(2)
   let key: string = history.state?.key ?? newKey()
-  history.replaceState({ ...history.state, key }, '')
+  history.replaceState({ ...history.state, key, sleekRewrite: rewritten }, '')
   history.scrollRestoration = 'manual'
   // The app path of a URL on this origin (without the base), or `undefined` for one outside the base.
   const local = (pathname: string) => stripBase(prefix, pathname)
   const here = (u: URL | Location) => (local(u.pathname) ?? u.pathname) + u.search
-  // The pathname and search of the page shown; a history step within it (a fragment) is not a navigation.
+  // The visible pathname and search, separate from the route that a rewrite shows.
   let shown = here(location)
-  let nav: Fiber.RuntimeFiber<void, unknown> | undefined
+  let nav: Fiber.Fiber<void, unknown> | undefined
   // The latest navigation's record, which its loaders and the page it shows read through `Navigating`.
-  let current: Navigating['Type'] | undefined
+  let current: Navigating['Service'] | undefined
   let mounted: Mounted | undefined
   // The routed page shown (not an intercepted one in a slot): what an intercepting route keeps on screen.
   let page: { readonly code: PageCode; readonly match: Match } | undefined
@@ -113,7 +119,7 @@ export const startRouter = async <T extends RouteTable, R>(
     mounted = await mount(app, { container, layer: route ? Layer.merge(layer, route) : layer, onError, store })
   }
 
-  const go = (href: string, mode: Mode): Promise<void> => {
+  const go = (href: string, mode: Mode, keepAddress = false): Promise<void> => {
     scrolls.set(key, scrollY)
     if (mode === 'pop') key = history.state?.key ?? newKey()
     if (nav) Effect.runFork(Fiber.interrupt(nav))
@@ -122,8 +128,8 @@ export const startRouter = async <T extends RouteTable, R>(
     const settled = (h: Held) => !h.load && h.expires === undefined
     const stale = new Set([...all.values()].filter(settled))
     if (current) delete current.stale
-    const rec: Navigating['Type'] = (current = { stale })
-    const intercept = interceptOf(href)
+    const rec: Navigating['Service'] = (current = { stale })
+    const intercept = keepAddress ? undefined : interceptOf(href)
     const under = page
     const run = Effect.gen(function* () {
       const exit = yield* Effect.exit(
@@ -137,8 +143,10 @@ export const startRouter = async <T extends RouteTable, R>(
       const res = exit.value
       if (res._tag === 'External') return location.assign(res.href)
       const shownHref = withBase(prefix, res.href)
+      rewritten = keepAddress && res.href === href ? href : undefined
       if (mode === 'push') history.pushState({ key: (key = newKey()) }, '', shownHref)
-      else if (mode === 'replace' || res.href !== href) history.replaceState({ key }, '', shownHref)
+      else if (rewritten === undefined && (mode === 'replace' || res.href !== href))
+        history.replaceState({ key }, '', shownHref)
       const { pathname } = new URL(res.href, location.href)
       // Intercepted: the page shown stays, with the intercepting page (under its own route) in the slot.
       const slotted =
@@ -154,7 +162,7 @@ export const startRouter = async <T extends RouteTable, R>(
           : [view(res.code), routeLayer(res.match)]
       if (!slotted) page = res._tag === 'Page' ? { code: res.code, match: res.match } : undefined
       const kept = slotted ? under!.match.pathname : pathname
-      shown = here(new URL(res.href, location.href))
+      shown = here(location)
       yield* Effect.promise(() => show(app, route, rec))
       // Shown, unless a newer navigation has started and owns the map: drop the stale results nothing replaced and those
       // of other pathnames (redirect hops, the page left); results still loading fresh are read as they are from now.
@@ -184,11 +192,24 @@ export const startRouter = async <T extends RouteTable, R>(
     ev.preventDefault()
     void go(path + url.search + url.hash, 'push')
   }
-  const onPop = () => here(location) !== shown && void go(here(location) + location.hash, 'pop')
+  const onPop = () => {
+    const address = here(location)
+    // Native fragment entries have no state of their own. Keep the rewrite when the document URL did not change.
+    if (address === shown && rewritten !== undefined && !history.state?.key) {
+      history.replaceState({ ...history.state, key, sleekRewrite: rewritten }, '')
+      return
+    }
+    const state = history.state?.sleekRewrite
+    const target = typeof state === 'string' ? state : undefined
+    if (address !== shown || target !== rewritten)
+      void go(target ?? address + location.hash, 'pop', target !== undefined)
+  }
   // Server markup is hydrated once its page's code is loaded, so the first render matches it. The router listens only
   // after that load: until then a link click is the browser's to follow, as before any script ran.
-  const hydrate = container.hasChildNodes()
-  const first = match(r.table, local(location.pathname) ?? location.pathname, location.search)
+  const target = rewritten === undefined ? undefined : new URL(rewritten, location.origin)
+  const first = notFound
+    ? Option.none()
+    : match(r.table, target?.pathname ?? local(location.pathname) ?? location.pathname, target?.search ?? location.search)
   const firstCode =
     hydrate && Option.isSome(first) ? await Effect.runPromise(loadPage(r.pages[first.value.name]!)) : undefined
   if (firstCode && Option.isSome(first)) page = { code: firstCode, match: first.value }

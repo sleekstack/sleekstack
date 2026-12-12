@@ -40,10 +40,9 @@ export interface NotificationsService {
 }
 
 /** The app's notifications: provided by `notificationsLayer`. */
-export class Notifications extends Context.Tag('@sleekstack/notifications/Notifications')<
-  Notifications,
-  NotificationsService
->() {}
+export class Notifications extends Context.Service<Notifications, NotificationsService>()(
+  '@sleekstack/notifications/Notifications',
+) {}
 
 const table = (id: string) => `CREATE TABLE IF NOT EXISTS sleek_notifications (
   id ${id},
@@ -101,7 +100,7 @@ export const notificationsLayer: Layer.Layer<Notifications, never, Db | Mailer |
           if (options.mail)
             yield* mailer
               .send(options.mail)
-              .pipe(Effect.catchAll((e) => Effect.logWarning(`the ${notice.kind} notification mail failed`, e)))
+              .pipe(Effect.catch((e) => Effect.logWarning(`the ${notice.kind} notification mail failed`, e)))
         }),
       inbox: (recipient, limit = 20) =>
         sql<Row>`SELECT * FROM sleek_notifications WHERE recipient = ${String(recipient)}
@@ -124,7 +123,7 @@ export const notificationsLayer: Layer.Layer<Notifications, never, Db | Mailer |
           now,
           (at) => sql`UPDATE sleek_notifications SET read_at = ${at}
             WHERE recipient = ${String(recipient)} AND read_at IS NULL`,
-        ).pipe(Effect.orDie, Effect.zipRight(publishUnread(recipient))),
+        ).pipe(Effect.orDie, Effect.andThen(publishUnread(recipient))),
     }
     return service
   }),

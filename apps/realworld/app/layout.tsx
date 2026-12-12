@@ -2,7 +2,7 @@
 import { type AtomStore, Result } from '@sleekstack/core'
 import { Link, type Metadata, useLoader } from '@sleekstack/router'
 import { type Child, Store, useAtomValue } from '@sleekstack/ui'
-import { Effect, Either, Option } from 'effect'
+import { Effect, Option } from 'effect'
 import { table } from 'virtual:sleekstack/routes'
 import { evictArticles } from '../modules/articles'
 import { evictComments } from '../modules/comments'
@@ -104,8 +104,8 @@ const Header = function* () {
 /** Every page inside the header (which reads `viewer` and `unread`, so this layout declares them) and the footer. */
 export default function* Layout({ children }: { children?: Child }) {
   // A viewer the browser could not load leaves the records as they are.
-  const user = yield* Effect.either(useLoader(viewer))
-  if (Either.isRight(user)) yield* evictForViewer(user.right)
+  const user = yield* Effect.result(useLoader(viewer))
+  if (user._tag === 'Success') yield* evictForViewer(user.success)
   return (
     <>
       <Header />

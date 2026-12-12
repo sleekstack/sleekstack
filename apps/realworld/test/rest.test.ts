@@ -1,6 +1,6 @@
 import { authSecret } from '@sleekstack/auth'
 import { UnsupportedMediaType } from '@sleekstack/start'
-import { Effect, Layer, type ParseResult, Schema } from 'effect'
+import { Effect, Layer, Schema } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 import { DbLive } from '../modules/shared/services/db'
 import { wrap } from '../app/api/_defaults'
@@ -239,7 +239,7 @@ describe('auth and request errors', () => {
     })
     expect(await api('POST', 'users/login', { body: { email: 'a@x.io', password: 'p' } })).toEqual({
       status: 422,
-      body: { errors: { user: ['is missing'] } },
+      body: { errors: { user: ['Missing key'] } },
     })
   })
 
@@ -325,7 +325,7 @@ describe('auth and request errors', () => {
   })
 
   it('the directory wrap answers a body without application/json 415, a failed decode 404 (params) or 422', async () => {
-    const answer = async (error: UnsupportedMediaType | ParseResult.ParseError) => {
+    const answer = async (error: UnsupportedMediaType | Schema.SchemaError) => {
       const request = new Request('http://conduit.test/api/x', { method: 'POST' })
       const response = await Effect.runPromise(
         wrap(Effect.fail(error), request).pipe(Effect.provide(Layer.merge(DbLive(':memory:'), authSecret()))),
@@ -333,13 +333,13 @@ describe('auth and request errors', () => {
       return { status: response.status, body: await response.json() }
     }
     // The decode failure the HTTP face gives: issue paths start at the input part.
-    const decodeError = <A, I>(schema: Schema.Schema<A, I>, input: unknown) =>
-      Effect.runSync(Effect.flip(Schema.decodeUnknown(schema)(input)))
+    const decodeError = <A, I>(schema: Schema.Codec<A, I>, input: unknown) =>
+      Effect.runSync(Effect.flip(Schema.decodeUnknownEffect(schema)(input)))
     expect(await answer(new UnsupportedMediaType())).toEqual({
       status: 415,
       body: { errors: { body: ['must be application/json'] } },
     })
-    const Params = Schema.Struct({ params: Schema.Struct({ id: Schema.NumberFromString }) })
+    const Params = Schema.Struct({ params: Schema.Struct({ id: Schema.FiniteFromString }) })
     const Body = Schema.Struct({ body: Schema.Struct({ user: Schema.Struct({ email: Schema.String }) }) })
     expect(await answer(decodeError(Params, { params: { id: 'x' } }))).toEqual({
       status: 404,
@@ -347,7 +347,7 @@ describe('auth and request errors', () => {
     })
     expect(await answer(decodeError(Body, { body: { user: {} } }))).toEqual({
       status: 422,
-      body: { errors: { 'user.email': ['is missing'] } },
+      body: { errors: { 'user.email': ['Missing key'] } },
     })
   })
 })

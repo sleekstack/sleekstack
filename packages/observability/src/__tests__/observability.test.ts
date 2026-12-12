@@ -4,7 +4,7 @@ import { Config, Effect, Layer, Logger } from 'effect'
 import { describe, expect, it } from 'vitest'
 import { health, tracing } from '../index'
 
-const quiet = Logger.replace(Logger.defaultLogger, Logger.none)
+const quiet = Logger.layer([])
 
 describe('health', () => {
   const answer = async (checks: Record<string, Effect.Effect<unknown, unknown>>) => {

@@ -4,9 +4,12 @@ import { Context, Effect } from 'effect'
 import type { Page } from './resolve'
 
 /** What fills each named slot of the page shown: the router sets it for an intercepted navigation. */
-export class Slots extends Context.Reference<Slots>()('@sleekstack/router/Slots', {
-  defaultValue: (): Readonly<Record<string, Effect.Effect<Node, any, any>>> => ({}),
-}) {}
+export const Slots = Context.Reference<Readonly<Record<string, Effect.Effect<Node, any, any>>>>(
+  '@sleekstack/router/Slots',
+  {
+    defaultValue: () => ({}),
+  },
+)
 
 /**
  * A layout's `@name` slot: what the router put in it, else `fallback` (the slot's `default` file), else nothing.

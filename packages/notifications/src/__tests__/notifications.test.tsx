@@ -1,7 +1,8 @@
 import { sqlite } from '@sleekstack/db'
 import { memoryMailer, SentMail } from '@sleekstack/mail'
 import { memoryRealtime, Realtime } from '@sleekstack/realtime'
-import { Chunk, Effect, Fiber, Layer, Stream, TestClock, TestContext } from 'effect'
+import { Effect, Fiber, Layer, Stream } from 'effect'
+import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
 import { Notifications, notificationsChannel, notificationsLayer, notify } from '../index'
 
@@ -13,7 +14,7 @@ const run = <A,>(body: Effect.Effect<A, never, Notifications | SentMail | Realti
         Layer.provideMerge(
           Layer.mergeAll(sqlite({ filename: ':memory:' }), memoryMailer({ from: 'app@x.io' }), memoryRealtime),
         ),
-        Layer.merge(TestContext.TestContext),
+        Layer.merge(TestClock.layer()),
         Layer.orDie,
       ),
     ),
@@ -26,17 +27,17 @@ describe('notifications', () => {
     const counts = await run(
       Effect.gen(function* () {
         const realtime = yield* Realtime
-        const fiber = yield* Effect.fork(
+        const fiber = yield* Effect.forkChild(
           Effect.scoped(
             Effect.flatMap(realtime.subscribe(notificationsChannel(1)), (s) => Stream.runCollect(Stream.take(s, 3))),
           ),
         )
-        yield* Effect.yieldNow()
+        yield* Effect.yieldNow
         yield* notify(1, followed)
         yield* notify(2, followed)
         yield* notify(1, followed)
         yield* Effect.flatMap(Notifications, (n) => n.markAllRead(1))
-        return Chunk.toArray(yield* Fiber.join(fiber))
+        return yield* Fiber.join(fiber)
       }),
     )
     expect(counts).toEqual(['1', '2', '0'])
@@ -68,7 +69,7 @@ describe('notifications', () => {
 
   it('a notification with a mail sends it too', async () => {
     const sent = await run(
-      Effect.zipRight(
+      Effect.andThen(
         notify(1, followed, { mail: { to: 'ann@x.io', subject: 'New follower', body: <p>bob followed you</p> } }),
         SentMail,
       ),

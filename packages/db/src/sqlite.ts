@@ -1,17 +1,17 @@
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync, type SQLInputValue, type StatementSync } from 'node:sqlite'
-import * as Reactivity from '@effect/experimental/Reactivity'
-import { Migrator, SqlClient, Statement } from '@effect/sql'
-import type { Connection } from '@effect/sql/SqlConnection'
-import { SqlError as SqlErrorClass } from '@effect/sql/SqlError'
-import { Effect, Layer, Scope, Stream } from 'effect'
+import { Effect, Layer, Scope, Semaphore, Stream } from 'effect'
+import * as Reactivity from 'effect/reactivity/Reactivity'
+import { Migrator, SqlClient, Statement } from 'effect/sql'
+import type { Connection } from 'effect/sql/SqlConnection'
+import { classifySqliteError, SqlError as SqlErrorClass } from 'effect/sql/SqlError'
 
-/** The Tag of the app's database: `@effect/sql`'s `SqlClient`. A service declares it as a dependency and writes SQL. */
+/** The Tag of the app's database: `effect/sql`'s `SqlClient`. A service declares it as a dependency and writes SQL. */
 export const Db = SqlClient.SqlClient
 export type Db = SqlClient.SqlClient
 
-/** A failed query; its `cause` is what the driver threw (`UNIQUE constraint failed: ...`). */
+/** A failed query; its `reason` classifies it (`UniqueViolation`), and `reason.cause` is what the driver threw. */
 export type SqlError = SqlErrorClass
 
 /** A piece of SQL to put inside another query: a `sql` template, or one of its helpers such as `sql.and([...])`. */
@@ -38,7 +38,12 @@ const CACHE_SIZE = 500
 const bind = (params: ReadonlyArray<unknown>) =>
   params.map((p) => (typeof p === 'boolean' ? Number(p) : p === undefined ? null : p)) as SQLInputValue[]
 
-const failed = (message: string) => (cause: unknown) => new SqlErrorClass({ cause, message })
+const failed = (message: string) => (cause: unknown) => {
+  // node:sqlite names the SQLite result code `errcode`; the classifier reads `errno`.
+  if (cause instanceof Error && 'errcode' in cause) Object.assign(cause, { errno: cause.errcode })
+  const detail = cause instanceof Error ? `: ${cause.message}` : ''
+  return new SqlErrorClass({ reason: classifySqliteError(cause, { message: message + detail }) })
+}
 
 /**
  * A `SqlClient` over one `node:sqlite` connection to `filename`, with foreign keys on, closed with the scope. One query
@@ -81,6 +86,24 @@ export const makeSqlite = (
         },
         catch: failed('Failed to execute statement'),
       })
+    /** A statement's rows as arrays of column values. */
+    const values = (statement: () => StatementSync, params: ReadonlyArray<unknown>) =>
+      Effect.try({
+        try: () => {
+          const s = statement()
+          if (!s.columns().length) {
+            s.run(...bind(params))
+            return []
+          }
+          s.setReturnArrays(true)
+          try {
+            return s.all(...bind(params)) as unknown as ReadonlyArray<ReadonlyArray<unknown>>
+          } finally {
+            s.setReturnArrays(false)
+          }
+        },
+        catch: failed('Failed to execute statement'),
+      })
     const connection: Connection = {
       execute: (sql, params, transformRows) =>
         Effect.map(
@@ -88,23 +111,8 @@ export const makeSqlite = (
           (rows) => (transformRows ? transformRows(rows) : rows),
         ),
       executeRaw: (sql, params) => run(() => prepared(sql), params, true),
-      executeValues: (sql, params) =>
-        Effect.try({
-          try: () => {
-            const s = prepared(sql)
-            if (!s.columns().length) {
-              s.run(...bind(params))
-              return []
-            }
-            s.setReturnArrays(true)
-            try {
-              return s.all(...bind(params)) as unknown as ReadonlyArray<ReadonlyArray<unknown>>
-            } finally {
-              s.setReturnArrays(false)
-            }
-          },
-          catch: failed('Failed to execute statement'),
-        }),
+      executeValues: (sql, params) => values(() => prepared(sql), params),
+      executeValuesUnprepared: (sql, params) => values(() => db.prepare(sql), params),
       executeUnprepared: (sql, params, transformRows) =>
         Effect.map(
           run(() => db.prepare(sql), params),
@@ -118,20 +126,23 @@ export const makeSqlite = (
           ),
         ),
     }
-    const semaphore = yield* Effect.makeSemaphore(1)
+    const semaphore = yield* Semaphore.make(1)
     return yield* SqlClient.make({
       acquirer: semaphore.withPermits(1)(Effect.succeed(connection)),
       // A transaction takes the one permit until its scope closes, so no other query runs inside it.
       transactionAcquirer: Effect.uninterruptibleMask((restore) =>
         Effect.as(
-          Effect.zipRight(
+          Effect.andThen(
             restore(semaphore.take(1)),
             Effect.tap(Effect.scope, (scope) => Scope.addFinalizer(scope, semaphore.release(1))),
           ),
           connection,
         ),
       ),
+      onCommitFailure: (conn) =>
+        db.isTransaction ? Effect.asVoid(conn.executeUnprepared('ROLLBACK', [], undefined)) : Effect.void,
       compiler: Statement.makeCompilerSqlite(),
+      driver: 'sqlite',
       spanAttributes: [['db.system.name', 'sqlite']],
     })
   })
@@ -141,7 +152,7 @@ export const makeSqlite = (
  * `migrations` run before the Layer is built. A Layer File exports it as its default.
  */
 export const sqlite = (options: SqliteOptions): Layer.Layer<Db, SqlError | Migrator.MigrationError> =>
-  Layer.scoped(
+  Layer.effect(
     Db,
     Effect.gen(function* () {
       const client = yield* makeSqlite(options.filename)

@@ -30,6 +30,27 @@ export const sitemap = (entries: ReadonlyArray<SitemapEntry>): Response => {
   )
 }
 
+/** One sitemap file of a sitemap index: its absolute URL, and when it last changed. */
+export interface SitemapIndexEntry {
+  readonly url: string
+  readonly lastModified?: string | Date
+}
+
+/**
+ * A sitemap index (`application/xml`) of `sitemaps`, for a Controller at `/sitemap.xml` when the pages are split over
+ * several sitemap files (a file holds at most 50 000 URLs).
+ */
+export const sitemapIndex = (sitemaps: ReadonlyArray<SitemapIndexEntry>): Response => {
+  const entry = (e: SitemapIndexEntry) =>
+    `<sitemap><loc>${xml(e.url)}</loc>${
+      e.lastModified === undefined ? '' : `<lastmod>${new Date(e.lastModified).toISOString()}</lastmod>`
+    }</sitemap>`
+  return new Response(
+    `<?xml version="1.0" encoding="UTF-8"?>\n<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${sitemaps.map(entry).join('\n')}\n</sitemapindex>\n`,
+    { headers: { 'content-type': 'application/xml; charset=utf-8' } },
+  )
+}
+
 type OneOrMany = string | ReadonlyArray<string>
 
 /** A group of `robots.txt` rules: the crawlers it is for (default every one) and the paths they may or may not crawl. */

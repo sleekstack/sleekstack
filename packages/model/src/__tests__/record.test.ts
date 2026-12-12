@@ -1,20 +1,20 @@
 import { type AtomStore, makeAtomStore } from '@sleekstack/core'
 import { Store } from '@sleekstack/ui'
-import { Effect, Either, Option, ParseResult, Schema } from 'effect'
+import { Effect, Option, Result, Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
 import { defineRecord } from '../index'
 import { slotOf } from '../registry'
 
 const Post = defineRecord('post', {
-  fields: { id: Schema.String, title: Schema.String, likes: Schema.NumberFromString },
+  fields: { id: Schema.String, title: Schema.String, likes: Schema.FiniteFromString },
 })
 // A second definition of the same type, as another module might make.
 const PostAgain = defineRecord('post', {
-  fields: { id: Schema.String, title: Schema.String, likes: Schema.NumberFromString },
+  fields: { id: Schema.String, title: Schema.String, likes: Schema.FiniteFromString },
 })
 
 const run = <A, E>(s: AtomStore, e: Effect.Effect<A, E, Store>) =>
-  Effect.runPromise(Effect.either(Effect.provideService(e, Store, s)))
+  Effect.runPromise(Effect.result(Effect.provideService(e, Store, s)))
 const tick = () => new Promise((r) => setTimeout(r, 0))
 
 describe('defineRecord', () => {
@@ -55,11 +55,11 @@ describe('defineRecord', () => {
     ])
   })
 
-  it('a decode failure is a typed ParseError and leaves the previous value', async () => {
+  it('a decode failure is a typed SchemaError and leaves the previous value', async () => {
     const s = makeAtomStore()
     await run(s, Post.push({ id: '1', title: 'a', likes: '1' }))
     const out = await run(s, Post.push({ id: '1', title: 'b', likes: 'many' }))
-    expect(Either.isLeft(out) && ParseResult.isParseError(out.left)).toBe(true)
+    expect(Result.isFailure(out) && Schema.isSchemaError(out.failure)).toBe(true)
     expect(s.get(Post.atom('1'))).toEqual(Option.some({ id: '1', title: 'a', likes: 1 }))
   })
 

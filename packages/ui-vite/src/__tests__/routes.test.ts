@@ -192,7 +192,7 @@ import { notFound } from 'virtual:sleekstack/routes'
         'page.tsx': component('home'),
         'users/[id]/page.ts': `import { loader } from '@sleekstack/router'
 import { Context, Effect, Schema } from 'effect'
-export class Db extends Context.Tag('Db')<Db, { readonly name: string }>() {}
+export class Db extends Context.Service<Db, { readonly name: string }>()('Db') {}
 export const loaders = [loader('user', Schema.String, Db.pipe(Effect.map((db) => db.name)))]
 ${component('user')}`,
         'not-found.ts': component('nope'),
@@ -441,12 +441,12 @@ export const guard = loader('guard', Schema.String, redirect('/b'))
       contents: {
         'layout.ts': `import { loader } from '@sleekstack/router'
 import { Context, Effect, Schema } from 'effect'
-export class Db extends Context.Tag('Db')<Db, { readonly name: string }>() {}
+export class Db extends Context.Service<Db, { readonly name: string }>()('Db') {}
 export const loaders = [loader('user', Schema.String, Db.pipe(Effect.map((db) => db.name)))]
 ${layout('main')}`,
         'users/[id]/page.ts': `import { loader } from '@sleekstack/router'
 import { Context, Effect, Schema } from 'effect'
-export class Clock extends Context.Tag('Clock')<Clock, number>() {}
+export class Clock extends Context.Service<Clock, number>()('Clock') {}
 export const loaders = [loader('now', Schema.Number, Clock)]
 ${component('user')}`,
         'about/page.ts': component('about'),

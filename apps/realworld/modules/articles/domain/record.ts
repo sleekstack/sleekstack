@@ -11,10 +11,10 @@ type ArticleWire = Schema.Struct.Encoded<typeof fields>
 export const articleWire = (article: Article): ArticleWire => ({ ...article, id: article.slug })
 
 /** The Article record's Record Adapter; `find` fails as `ArticlesApi.get` does (its errors and the client's). */
-export class ArticleAdapter extends Context.Tag('realworld/articles/ArticleAdapter')<
+export class ArticleAdapter extends Context.Service<
   ArticleAdapter,
   RecordAdapter<ArticleWire, NotFound | Unauthorized | NetworkError | DecodeError>
->() {}
+>()('realworld/articles/ArticleAdapter') {}
 
 /** An article in the Identity Map, keyed by its slug; an article saves through `ArticlesApi`. */
 export const ArticleRecord = defineRecord('article', { fields, adapter: ArticleAdapter })

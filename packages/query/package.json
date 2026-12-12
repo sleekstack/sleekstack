@@ -25,13 +25,13 @@
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
-    "effect": "^3.22.6",
+    "effect": "^4.2.1",
     "@tanstack/query-core": "^5.104.1",
     "@sleekstack/ui": "workspace:*",
     "@sleekstack/core": "workspace:*"
   },
   "devDependencies": {
-    "effect": "^3.22.6",
+    "effect": "^4.2.1",
     "@tanstack/query-core": "^5.104.1",
     "@types/node": "^22.20.1",
     "vitest": "^4.1.12",

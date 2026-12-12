@@ -1,13 +1,11 @@
 import { Atom, type AtomStore, MissingDependency, Result } from '@sleekstack/core'
-import { Cause, Context, Data, Effect, ExecutionStrategy, Exit, Fiber, Option, Scope } from 'effect'
-import type { YieldWrap } from 'effect/Utils'
+import { Cause, Context, Data, Effect, Exit, Fiber, Option, Scope } from 'effect'
 import { type ActionEvent, handled as asEffect } from './handler'
 import type { Node, ReactiveNode, Ref } from './node'
 
 /** What a component returns: an Effect, or a generator that `yield*`s Effects and returns the element (run as `Effect.gen`). */
 export type ComponentResult =
-  | Effect.Effect<Node, any, any>
-  | Generator<YieldWrap<Effect.Effect<any, any, any>>, Effect.Effect<Node, any, any> | Node, any>
+  Effect.Effect<Node, any, any> | Generator<Effect.Effect<any, any, any>, Effect.Effect<Node, any, any> | Node, any>
 
 const isGenerator = (r: unknown): r is Generator<unknown, unknown, unknown> =>
   typeof r === 'object' && r !== null && typeof (r as { next?: unknown }).next === 'function' && !Effect.isEffect(r)
@@ -23,7 +21,7 @@ const call = <P>(type: (props: P) => ComponentResult, props: P): Effect.Effect<N
 }
 
 /** The mount's atom store. `mount` and `renderToString` provide it. */
-export class Store extends Effect.Tag('Store')<Store, AtomStore>() {}
+export class Store extends Context.Service<Store, AtomStore>()('Store') {}
 
 /** Atoms read by one run of a component instance; `id` is the instance's identity, the same object across its re-runs. */
 export class Reads extends Map<Atom.Atom<any>, unknown> {
@@ -33,27 +31,27 @@ export class Reads extends Map<Atom.Atom<any>, unknown> {
 }
 
 /** The reads of the component run in progress; `undefined` outside a wrapped instance. */
-export class Collector extends Context.Reference<Collector>()('@sleekstack/ui/Collector', {
-  defaultValue: (): Reads | undefined => undefined,
-}) {}
+export const Collector = Context.Reference<Reads | undefined>('@sleekstack/ui/Collector', {
+  defaultValue: () => undefined,
+})
 
 /**
  * Lifetime of a component run's resources. When set (by `mount`), each component run gets a child scope, so services
  * captured for a re-run stay alive; a run's scope closes when the next run of the same instance succeeds, when that run
  * fails, or with its parent.
  */
-export class RenderScope extends Context.Reference<RenderScope>()('@sleekstack/ui/RenderScope', {
-  defaultValue: (): Scope.Scope | undefined => undefined,
-}) {}
+export const RenderScope = Context.Reference<Scope.Scope | undefined>('@sleekstack/ui/RenderScope', {
+  defaultValue: () => undefined,
+})
 
 /**
  * The mount's own scope. A component run's scope normally forks `RenderScope` (the enclosing run's scope) and closes with it;
  * a scope that is lent (a keyed row, or any run that reads an atom) forks this instead, so a row the parent skips keeps its
  * resources when the parent's previous run closes. The renderer closes a lent scope when its row is replaced or removed.
  */
-export class MountScope extends Context.Reference<MountScope>()('@sleekstack/ui/MountScope', {
-  defaultValue: (): Scope.Scope | undefined => undefined,
-}) {}
+export const MountScope = Context.Reference<Scope.Scope | undefined>('@sleekstack/ui/MountScope', {
+  defaultValue: () => undefined,
+})
 
 /** Local-state slots of one instance id, kept in its parent's registry (`kids`) across re-runs of both. */
 export interface Slots {
@@ -94,16 +92,16 @@ export interface RunFrame {
   /** Child slots created by this run; disposed if the run is dropped. */
   pending?: Array<readonly [string, Slots]>
   /** Scopes lent to the mount by this run's children; closed if this run fails, forgotten once it succeeds (the node tree owns them). */
-  leased?: Array<Scope.CloseableScope>
+  leased?: Array<Scope.Closeable>
   /** `useEffect` work this run queued; the renderer runs it after the run's DOM is committed, and `dropSlots` discards it. */
   effects?: Array<() => void>
   /** The run called `useEffect` (on the server too), so its result is an instance node there as well as on the client. */
   effectful?: boolean
 }
 
-export class Frame extends Context.Reference<Frame>()('@sleekstack/ui/Frame', {
-  defaultValue: (): RunFrame | undefined => undefined,
-}) {}
+export const Frame = Context.Reference<RunFrame | undefined>('@sleekstack/ui/Frame', {
+  defaultValue: () => undefined,
+})
 
 export const makeFrame = (
   owner: Slots = {
@@ -219,7 +217,7 @@ export const useAtomValue = <A>(atom: Atom.Atom<A>): Effect.Effect<A, never, Sto
     if (!(first && scope)) return Effect.succeed(read())
     lend(scope)
     const release = s.retain(atom)
-    return Effect.zipRight(Scope.addFinalizer(scope, Effect.sync(release)), Effect.sync(read))
+    return Effect.andThen(Scope.addFinalizer(scope, Effect.sync(release)), Effect.sync(read))
   })
 
 /** Instance-local state: slot *n* is the *n*-th call of the run. Outside an instance, `initial` and a no-op setter. */
@@ -257,9 +255,10 @@ export const useLocal = <A>(
   })
 
 /** Where `useEffect` reports a failure of its effect or cleanup; set by the mount from its `onError`. */
-export class MountError extends Context.Reference<MountError>()('@sleekstack/ui/MountError', {
-  defaultValue: (): ((cause: Cause.Cause<unknown>) => void) | undefined => undefined,
-}) {}
+export const MountError = Context.Reference<((cause: Cause.Cause<unknown>) => void) | undefined>(
+  '@sleekstack/ui/MountError',
+  { defaultValue: () => undefined },
+)
 
 /** What an effect may return: nothing, a cleanup function, or an Effect (run in its own `Scope`, ended as the cleanup). */
 export type EffectResult<E = never, R = never> = void | (() => void) | Effect.Effect<void, E, R>
@@ -299,7 +298,7 @@ class EffectReads extends Reads {
 // In-flight renderer work (re-runs, effect and handler fibers, Pending content): `@sleekstack/testing`'s `flush` waits for zero.
 let inFlight = 0
 export const idle = (): boolean => inFlight === 0
-export const counted = <A, E>(fiber: Fiber.RuntimeFiber<A, E>): Fiber.RuntimeFiber<A, E> => {
+export const counted = <A, E>(fiber: Fiber.Fiber<A, E>): Fiber.Fiber<A, E> => {
   inFlight++
   fiber.addObserver(() => inFlight--)
   return fiber
@@ -327,7 +326,7 @@ const track = (
     stop = undefined
     counted(
       Effect.runFork(
-        Effect.zipRight(
+        Effect.andThen(
           end,
           Effect.sync(() => {
             closing = false
@@ -363,15 +362,15 @@ const track = (
           // Slot hooks (`useLocal`, ...) belong to components: inside an effect they get a frame of their own.
           Effect.provideService(Frame, makeFrame()),
           Effect.provide(ctx),
-          Effect.catchAllCause((cause) =>
-            Cause.isInterruptedOnly(cause) ? Effect.void : Effect.sync(() => report?.(cause)),
+          Effect.catchCause((cause) =>
+            Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.sync(() => report?.(cause)),
           ),
         ) as Effect.Effect<void>,
       ),
     )
-    stop = Effect.zipRight(
+    stop = Effect.andThen(
       Effect.sync(() => unsubs.splice(0).forEach((u) => u())),
-      Effect.zipRight(Fiber.interrupt(fiber), Scope.close(scope, Exit.void)),
+      Effect.andThen(Fiber.interrupt(fiber), endScope(scope, Exit.void)),
     )
   }
   start()
@@ -380,7 +379,7 @@ const track = (
     const last = stop
     stop = undefined
     Effect.runFork(
-      Effect.zipRight(
+      Effect.andThen(
         last ?? Effect.void,
         Effect.sync(() => held.forEach((release) => release())),
       ),
@@ -390,7 +389,7 @@ const track = (
 }
 
 /** The requirements a generator effect's yields add. */
-type YieldedContext<Y> = Y extends YieldWrap<Effect.Effect<any, any, infer R>> ? R : never
+type YieldedContext<Y> = Y extends Effect.Effect<any, any, infer R> ? R : never
 
 /**
  * `useEffect(fn, deps?)`, as in React: `fn` runs after the DOM of an instance's first run is committed and again when `deps` change (every run when
@@ -406,7 +405,7 @@ type YieldedContext<Y> = Y extends YieldWrap<Effect.Effect<any, any, infer R>> ?
  * Not run by `renderToString` / `renderToStream`. Takes a slot like `useLocal`, so call it unconditionally.
  * A run that is dropped (it failed, or a newer one replaced it) never runs its effects.
  */
-export function useEffect<Y extends YieldWrap<Effect.Effect<any, any, any>>>(
+export function useEffect<Y extends Effect.Effect<any, any, any>>(
   fn: () => Generator<Y, unknown, any>,
   deps?: ReadonlyArray<unknown>,
 ): Effect.Effect<void, never, Exclude<YieldedContext<Y>, Scope.Scope> | Store>
@@ -482,14 +481,13 @@ export function useEffect(fn: any, deps?: ReadonlyArray<unknown>): Effect.Effect
               (r as Effect.Effect<void, any, any>).pipe(
                 Effect.provideService(Scope.Scope, scope),
                 Effect.provide(ctx),
-                Effect.catchAllCause((cause) =>
-                  Cause.isInterruptedOnly(cause) ? Effect.void : Effect.sync(() => report?.(cause)),
+                Effect.catchCause((cause) =>
+                  Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.sync(() => report?.(cause)),
                 ),
               ) as Effect.Effect<void>,
             ),
           )
-          slot.cleanup = () =>
-            void Effect.runFork(Effect.zipRight(Fiber.interrupt(fiber), Scope.close(scope, Exit.void)))
+          slot.cleanup = () => void Effect.runFork(Effect.andThen(Fiber.interrupt(fiber), endScope(scope, Exit.void)))
         }
       } catch (e) {
         report?.(Cause.die(e))
@@ -500,7 +498,7 @@ export function useEffect(fn: any, deps?: ReadonlyArray<unknown>): Effect.Effect
 }
 
 /** The errors a generator's yields add. */
-type YieldedError<Y> = Y extends YieldWrap<Effect.Effect<any, infer E, any>> ? E : never
+type YieldedError<Y> = Y extends Effect.Effect<any, infer E, any> ? E : never
 
 // The latest `source` of each hook-made derived atom: a recompute uses the newest closure, not the first run's.
 const derivedSource = new WeakMap<Atom.Atom<any>, { source: any }>()
@@ -535,7 +533,7 @@ const deriveAtom = (box: { source: any }, ctx: Context.Context<never>): Atom.Ato
 export function useDerivedAtom<A, E, R>(
   effect: Effect.Effect<A, E, R>,
 ): Effect.Effect<Atom.Atom<Result.Result<A, E>>, never, R | Store>
-export function useDerivedAtom<Y extends YieldWrap<Effect.Effect<any, any, any>>, A>(
+export function useDerivedAtom<Y extends Effect.Effect<any, any, any>, A>(
   read: (get: Atom.Context) => Generator<Y, A, any>,
 ): Effect.Effect<Atom.Atom<Result.Result<A, YieldedError<Y>>>, never, YieldedContext<Y> | Store>
 export function useDerivedAtom<A, E, R>(
@@ -594,10 +592,10 @@ const actionRuns = new WeakMap<Atom.Atom<any>, { run: (event: ActionEvent) => un
 /**
  * `useAction(run)`, like React's `useActionState`: `[result, action]`. Pass `action` as a form's `action` prop; `result` is
  * a `Result` atom of `run`'s outcome — `Initial`, `waiting` (the last value kept) while a run is in flight, then `Success`
- * or `Failure` (a typed failure, such as a Schema `ParseError` from decoding `formData`). A failure is not reported to the
+ * or `Failure` (a typed failure, such as a Schema `SchemaError` from decoding `formData`). A failure is not reported to the
  * mount's `onError`. `run` is an Effect-returning or generator function; the newest closure runs. Takes a slot like `useLocal`.
  */
-export function useAction<Y extends YieldWrap<Effect.Effect<any, any, any>>, A>(
+export function useAction<Y extends Effect.Effect<any, any, any>, A>(
   run: (event: ActionEvent) => Generator<Y, A, any>,
 ): Effect.Effect<readonly [Atom.Atom<Result.Result<A, YieldedError<Y>>>, BoundAction<YieldedContext<Y>>], never, Store>
 export function useAction<A, E, R>(
@@ -756,9 +754,9 @@ export const useSetAtom = <R, W>(atom: Atom.Writable<R, W>): Effect.Effect<(valu
   Effect.map(store('useSetAtom'), (s) => (value: W) => s.set(atom, value))
 
 /** Run scopes of components that read no atoms, keyed by a fresh wrapper around their output; the renderer owns them. */
-export const runScopes = new WeakMap<Node, Scope.CloseableScope>()
+export const runScopes = new WeakMap<Node, Scope.Closeable>()
 
-export const owned = (child: Node, scope: Scope.CloseableScope): Node => {
+export const owned = (child: Node, scope: Scope.Closeable): Node => {
   const wrapped: Node = { _tag: 'Fragment', children: [child] }
   runScopes.set(wrapped, scope)
   return wrapped
@@ -768,10 +766,10 @@ export const owned = (child: Node, scope: Scope.CloseableScope): Node => {
 export const scopedRun = (run: Effect.Effect<Node, any, any>): Effect.Effect<Node, any, any> =>
   Effect.flatMap(RenderScope, (parent) =>
     parent
-      ? Effect.flatMap(Scope.fork(parent, ExecutionStrategy.sequential), (own) =>
+      ? Effect.flatMap(Scope.fork(parent, 'sequential'), (own) =>
           Effect.onExit(
             Effect.map(Effect.provideService(run, RenderScope, own), (n) => owned(n, own)),
-            (exit) => (Exit.isSuccess(exit) ? Effect.void : Scope.close(own, exit)),
+            (exit) => (Exit.isSuccess(exit) ? Effect.void : endScope(own, exit)),
           ),
         )
       : run,
@@ -780,12 +778,16 @@ export const scopedRun = (run: Effect.Effect<Node, any, any>): Effect.Effect<Nod
 /** What a `Pending` body emitted, keyed by its output; `instance` copies it onto the node as `pending`. */
 export const pendingOf = new WeakMap<Node, NonNullable<ReactiveNode['pending']>>()
 
-/** A scope that forks `parent` on first use. Used after it closed, it behaves like a closed scope: finalizers run at once. */
-class LazyScope {
-  readonly [Scope.ScopeTypeId] = Scope.ScopeTypeId
-  readonly [Scope.CloseableScopeTypeId] = Scope.CloseableScopeTypeId
-  readonly strategy = ExecutionStrategy.sequential
-  private inner: Scope.CloseableScope | undefined
+/**
+ * A scope that forks `parent` on first use. Used after it closed, it behaves like a closed scope: finalizers run at once.
+ * Effect's scope functions read and write `state`, which is the real scope's; a close goes through `close` (see
+ * `endScope`), so a held scope waits for its handler fibers.
+ */
+class LazyScope implements Scope.Closeable {
+  readonly ['~effect/Scope'] = '~effect/Scope' as const
+  readonly ['~effect/Scope/Closeable'] = '~effect/Scope/Closeable' as const
+  readonly strategy = 'sequential' as const
+  private inner: Scope.Closeable | undefined
   private closed = false
   private lent = false
   // Handler fibers running in this scope's context; a close waits for them.
@@ -793,17 +795,23 @@ class LazyScope {
   private deferred: Exit.Exit<unknown, unknown> | undefined
 
   constructor(
-    private parent: Scope.Scope,
+    // The scope this one forks: the enclosing run's, or the mount's once lent.
+    private up: Scope.Scope,
     private readonly lease: Scope.Scope | undefined,
     private readonly frame: RunFrame | undefined,
   ) {}
 
-  fork(strategy: ExecutionStrategy.ExecutionStrategy) {
-    return Effect.suspend(() => (this.real() as any).fork(strategy) as Effect.Effect<Scope.CloseableScope>)
+  // Never registered in a parent itself: its real scope is, so a close never removes a finalizer through this one.
+  get parent(): undefined {
+    return undefined
   }
 
-  addFinalizer(finalizer: Scope.Scope.Finalizer) {
-    return Effect.suspend(() => (this.real() as any).addFinalizer(finalizer) as Effect.Effect<void>)
+  get state(): Scope.Scope['state'] {
+    return this.real().state
+  }
+
+  set state(state: Scope.Scope['state']) {
+    this.real().state = state
   }
 
   close(exit: Exit.Exit<unknown, unknown>) {
@@ -818,7 +826,7 @@ class LazyScope {
   /** Keeps this scope and its lazy ancestors open until the returned release runs. */
   hold(): () => void {
     this.holds++
-    const up = this.parent instanceof LazyScope ? this.parent.hold() : undefined
+    const up = this.up instanceof LazyScope ? this.up.hold() : undefined
     return () => {
       if (--this.holds === 0 && this.deferred) {
         const exit = this.deferred
@@ -845,8 +853,8 @@ class LazyScope {
   lend(): void {
     if (this.lent || this.inner || !this.lease) return
     this.lent = true
-    this.parent = this.lease
-    if (this.frame) (this.frame.leased ??= []).push(this as unknown as Scope.CloseableScope)
+    this.up = this.lease
+    if (this.frame) (this.frame.leased ??= []).push(this as unknown as Scope.Closeable)
   }
 
   /** Safe for a parent that skips its owner to keep: not closed, and either unused or independent of the enclosing run. */
@@ -854,14 +862,17 @@ class LazyScope {
     return !this.closed && (!this.inner || this.lent)
   }
 
-  private real(): Scope.CloseableScope {
+  private real(): Scope.Closeable {
     if (this.inner) return this.inner
-    this.inner = Effect.runSync(Scope.fork(this.parent, ExecutionStrategy.sequential))
+    this.inner = Effect.runSync(Scope.fork(this.up, 'sequential'))
     if (this.closed) Effect.runSync(Scope.close(this.inner, Exit.void))
     return this.inner
   }
 }
 
+/** Closes `scope`: a lazy one through its own `close`, which waits for the handler fibers holding it. */
+export const endScope = (scope: Scope.Closeable, exit: Exit.Exit<unknown, unknown>): Effect.Effect<void> =>
+  scope instanceof LazyScope ? scope.close(exit) : Scope.close(scope, exit)
 const lazyScope = (parent: Scope.Scope, lease?: Scope.Scope, frame?: RunFrame): LazyScope =>
   new LazyScope(parent, lease, frame)
 /** Lends `scope` to the mount before its first use, when it is a lazy scope. */
@@ -872,11 +883,11 @@ export const lend = (scope: Scope.Scope | undefined): void => {
 export const holdScope = (scope: Scope.Scope | undefined): (() => void) =>
   scope instanceof LazyScope ? scope.hold() : () => {}
 /** Closes `scope` without a fiber when it is a lazy scope nothing used; true when that handled it. */
-export const closeIdle = (scope: Scope.CloseableScope): boolean =>
+export const closeIdle = (scope: Scope.Closeable): boolean =>
   (scope as unknown) instanceof LazyScope && (scope as unknown as LazyScope).closeIfIdle()
 /** Closes a run scope now: without a fiber when it was never used. */
-export const closeNow = (scope: Scope.CloseableScope): void => {
-  if (!closeIdle(scope)) Effect.runFork(Scope.close(scope, Exit.void))
+export const closeNow = (scope: Scope.Closeable): void => {
+  if (!closeIdle(scope)) Effect.runFork(endScope(scope, Exit.void))
 }
 
 /** A host element a component returned as-is: `jsx` tags its Effect, so a run that returns one read no atom and used no scope. */
@@ -911,12 +922,12 @@ const sameProps = (a: object, b: object): boolean => {
 }
 const sameServices = (a: Context.Context<never>, b: Context.Context<never>): boolean => {
   let n = 0
-  for (const [k, v] of a.unsafeMap) {
+  for (const [k, v] of a.mapUnsafe) {
     if (PER_RUN.has(k)) continue
     n++
-    if (!b.unsafeMap.has(k) || !Object.is(b.unsafeMap.get(k), v)) return false
+    if (!b.mapUnsafe.has(k) || !Object.is(b.mapUnsafe.get(k), v)) return false
   }
-  for (const k of b.unsafeMap.keys()) if (!PER_RUN.has(k)) n--
+  for (const k of b.mapUnsafe.keys()) if (!PER_RUN.has(k)) n--
   return n === 0
 }
 
@@ -1049,16 +1060,16 @@ export const instance = <P>(
       }
     } else slots = rootSlots ??= { atoms: [], releases: [], done: false }
     const frame = makeFrame(slots, self, parentFrame ? parentFrame.depth + 1 : 0)
-    const body = (own: Scope.CloseableScope | undefined): Effect.Effect<Node, any, any> => {
+    const body = (own: Scope.Closeable | undefined): Effect.Effect<Node, any, any> => {
       const reads = new Reads(slots)
       slots.running = true
       slots.called = false
       // One map copy for the three per-run services (Context.add copies per call).
-      const map = new Map(ctx.unsafeMap)
+      const map = new Map(ctx.mapUnsafe)
       map.set(Collector.key, reads)
       map.set(Frame.key, frame)
       if (own) map.set(RenderScope.key, own)
-      const inner = Context.unsafeMake(map)
+      const inner = Context.makeUnsafe(map)
       // One continuation: check the slot count, then build the node.
       return Effect.flatMap(
         Effect.provide(((e) => ((pre = undefined), e))(pre ?? call(type, effProps)), inner),
@@ -1114,14 +1125,14 @@ export const instance = <P>(
     // A keyed run is always an instance node, so its scope is lent to the mount at once; any run that reads an atom lends it then.
     const lazy = lazyScope(parent, Context.get(ctx, MountScope), first ? parentFrame : undefined)
     if (key !== undefined) lazy.lend()
-    const own = lazy as unknown as Scope.CloseableScope
+    const own = lazy as unknown as Scope.Closeable
     // A failed or interrupted run produces no node for the renderer to drop: its pending child slots and the scopes its children lent go here too.
     return Effect.onExit(body(own), (exit) =>
       Exit.isSuccess(exit)
         ? Effect.void
-        : Effect.zipRight(
+        : Effect.andThen(
             Effect.sync(() => dropSlots(frame)),
-            Scope.close(own, exit),
+            endScope(own, exit),
           ),
     )
   })

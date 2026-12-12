@@ -4,7 +4,7 @@ import { Duration, Effect, Option } from 'effect'
 /** The options of `session`. */
 export interface SessionOptions {
   /** How long the browser keeps the cookie. Default 30 days; match the token's own lifetime. */
-  readonly maxAge?: Duration.DurationInput
+  readonly maxAge?: Duration.Input
 }
 
 /** A session cookie: the signed-in user's token, out of reach of scripts. */
@@ -27,7 +27,7 @@ export const session = (name: string, options: SessionOptions = {}): Session => 
   const maxAge = Math.floor(Duration.toSeconds(options.maxAge ?? Duration.days(30)))
   return {
     name,
-    token: Effect.map(Cookies, (cookies) => Option.fromNullable(cookies.get(name))),
+    token: Effect.map(Cookies, (cookies) => Option.fromNullishOr(cookies.get(name))),
     start: (token) =>
       Effect.gen(function* () {
         const cookies = yield* Cookies

@@ -2,7 +2,7 @@ import { Atom } from '@sleekstack/core'
 import { Context, Effect, Schema } from 'effect'
 import { Link, loader, type LinkProps, routes } from '../index'
 
-class Db extends Context.Tag('Db')<Db, string>() {}
+class Db extends Context.Service<Db, string>()('Db') {}
 const table = routes({ home: '/' })
 const user = loader('user', Schema.String, Db)
 

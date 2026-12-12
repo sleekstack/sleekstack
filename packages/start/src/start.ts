@@ -9,9 +9,10 @@ import {
   type RouteTable,
   staticPaths,
   stripBase,
+  withPageRewrite,
 } from '@sleekstack/router'
 import { configureRuntime, runEffect } from '@sleekstack/runtime'
-import { Cause, Config, Effect, Exit, Layer, Logger, LogLevel, Runtime } from 'effect'
+import { Cause, Config, Effect, Exit, Layer, LogLevel, References } from 'effect'
 import type { DiscoveredApp } from './app'
 import { matchController, serveController } from './controller'
 import { type Middleware, type MiddlewareResult, withHeaders } from './middleware'
@@ -113,12 +114,14 @@ const devErrorPage = (error: unknown, status = 500): Response | undefined => {
     ? undefined
     : new Response(page, { status, headers: { 'content-type': 'text/html; charset=utf-8', [HEAD_HEADER]: '' } })
 }
-const squashed = (error: unknown) =>
-  Runtime.isFiberFailure(error) ? Cause.squash(error[Runtime.FiberFailureCauseId]) : error
-
 /** The minimum log level: `LOG_LEVEL` (`all`, `trace`, `debug`, `info`, `warn`, `error`, `fatal`, `off`), default `info`. */
-const logLevel = Layer.unwrapEffect(
-  Effect.map(Effect.orDie(Config.withDefault(Config.logLevel('LOG_LEVEL'), LogLevel.Info)), Logger.minimumLogLevel),
+const logLevel = Layer.unwrap(
+  Effect.gen(function* () {
+    const name = (yield* Effect.orDie(Config.withDefault(Config.String('LOG_LEVEL'), 'info'))).toLowerCase()
+    const level = LogLevel.values.find((l) => l.toLowerCase() === (name === 'off' ? 'none' : name))
+    if (!level) return yield* Effect.die(new Error(`LOG_LEVEL "${name}" is not a log level`))
+    return Layer.succeed(References.MinimumLogLevel, level)
+  }),
 )
 
 /** The status a request answered with: its `Response`'s, else 302 for a `Redirect`, 404 for a `NotFound`, else 500. */
@@ -190,7 +193,7 @@ export const start = <const T extends RouteTable, RP = never>(options: StartOpti
     return { base, path: stripBase(base, pathname)! }
   }
   const render = (router: Router, request: globalThis.Request) =>
-    Effect.flatMap(Effect.runtime<never>(), (runtime) =>
+    Effect.flatMap(Effect.context<never>(), (runtime) =>
       Effect.promise(async () => {
         let failure: Cause.Cause<unknown> | undefined
         const onError = (cause: Cause.Cause<unknown>) => {
@@ -280,10 +283,13 @@ export const start = <const T extends RouteTable, RP = never>(options: StartOpti
       const answer = Effect.gen(function* () {
         const response = yield* calls(routed)
         if (response) return response
-        const controller = matchController(app.controllers, new URL(routed.url).pathname)
-        return yield* controller
-          ? serveController(controller, routed, services.status, options.bodyLimit ?? BODY_LIMIT)
-          : page(router, routed)
+        const target = new URL(routed.url)
+        const controller = matchController(app.controllers, target.pathname)
+        if (controller) return yield* serveController(controller, routed, services.status, options.bodyLimit ?? BODY_LIMIT)
+        const rendered = yield* page(router, routed)
+        return target.pathname === url.pathname && target.search === url.search
+          ? rendered
+          : withPageRewrite(rendered, target, based(target.pathname).base)
       })
       return withHeaders(yield* answer, decided?.headers)
     }).pipe(
@@ -296,7 +302,7 @@ export const start = <const T extends RouteTable, RP = never>(options: StartOpti
       if (e instanceof Redirect)
         return answer(services.finish(new Response(null, { status: 302, headers: { location: e.to } })))
       if (e instanceof NotFound) return answer(services.finish(new Response(null, { status: 404 })))
-      const shown = (request.headers.get('accept') ?? '').includes('text/html') ? devErrorPage(squashed(e)) : undefined
+      const shown = (request.headers.get('accept') ?? '').includes('text/html') ? devErrorPage(e) : undefined
       return answer(services.finish(shown ?? new Response(null, { status: 500 })))
     } finally {
       services.runAfter()

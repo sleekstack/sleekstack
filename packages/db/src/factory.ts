@@ -17,7 +17,7 @@ export interface Factory<A, B, E, R> {
 /** The options of `factory`. */
 export interface FactoryOptions<A, I, B, E, R> {
   /** What a record's values must satisfy, such as the input Schema of the service that creates one. */
-  readonly schema: Schema.Schema<A, I>
+  readonly schema: Schema.Codec<A, I>
   /** The values of record number `n` (1, 2, ...): use `n` in what must be unique. */
   readonly defaults: (n: number) => A
   /** Creates a record from its values: usually the app's own service method, so a record is made as users make it. */
@@ -29,7 +29,7 @@ export interface FactoryOptions<A, I, B, E, R> {
  * factory's mistake is the test's bug.
  */
 export const factory = <A, I, B, E, R>(options: FactoryOptions<A, I, B, E, R>): Factory<A, B, E, R> => {
-  const validate = Schema.validateSync(options.schema)
+  const validate = Schema.decodeSync(Schema.toType(options.schema))
   let n = 0
   const make = (overrides: Partial<A> = {}) => validate({ ...options.defaults(++n), ...overrides })
   const create = (overrides?: Partial<A>) => Effect.suspend(() => options.create(make(overrides)))
@@ -63,7 +63,7 @@ export const seed = <E, R>(
       if (done.has(id)) continue
       const at = new Date(yield* Clock.currentTimeMillis).toISOString()
       yield* sql.withTransaction(
-        Effect.zipRight(seeders[id]!, sql`INSERT INTO sleek_seeds ${sql.insert({ id, ran_at: at })}`),
+        Effect.andThen(seeders[id]!, sql`INSERT INTO sleek_seeds ${sql.insert({ id, ran_at: at })}`),
       )
       ran.push(id)
     }

@@ -35,19 +35,21 @@ const varsOf = (text: string) => [...new Set(text.match(/\{\w+\}/g) ?? [])].sort
  * The Schema a translation of `source` decodes with: every key of `source`, each a plural where `source`'s is one, else
  * text with the same `{name}` variables. Decode it with `onExcessProperty: 'error'` to refuse unknown keys.
  */
-export const catalogSchema = <C extends Catalog>(source: C): Schema.Schema<C, unknown> =>
+export const catalogSchema = <C extends Catalog>(source: C): Schema.Codec<C, unknown> =>
   Schema.Struct(
     Object.fromEntries(
       Object.entries(source).map(([key, message]) => [
         key,
         typeof message === 'string'
           ? Schema.String.pipe(
-              Schema.filter((text) => varsOf(text) === varsOf(message) || `needs the variables of "${message}"`),
+              Schema.check(
+                Schema.makeFilter((text) => varsOf(text) === varsOf(message) || `needs the variables of "${message}"`),
+              ),
             )
           : PluralSchema,
       ]),
     ),
-  ) as unknown as Schema.Schema<C, unknown>
+  ) as unknown as Schema.Codec<C, unknown>
 
 /** Formats messages, dates and numbers for one locale. */
 export interface Translator<C extends Catalog> {
@@ -94,7 +96,7 @@ export interface Messages<C extends Catalog> {
 /**
  * `source`, in `locale`, with its `translations` by locale. Each translation is decoded with `catalogSchema(source)`
  * when this runs (at module load): a missing or unknown key, a plural where text belongs or a changed variable throws
- * the `ParseError`, so a broken catalog never starts.
+ * the `SchemaError`, so a broken catalog never starts.
  */
 export const messages = <C extends Catalog>(
   locale: string,

@@ -1,5 +1,6 @@
 import { eventsLayer, listen } from '@sleekstack/events'
-import { Effect, Layer, Option, TestClock } from 'effect'
+import { Effect, Layer, Option } from 'effect'
+import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
 import { actingAs, run } from './support'
 import { UserFollowed, UserRegistered, Viewer } from '../modules/identity'
@@ -45,7 +46,7 @@ describe('register and login', () => {
     ['a taken email in another case', { ...bob, email: 'Alice@X.io' }, { email: ['has already been taken'] }],
     ['a taken username in another case', { ...bob, username: 'ALICE' }, { username: ['has already been taken'] }],
   ])('rejects %s with field errors', async (_, input, errors) => {
-    const error = await run(Effect.zipRight(register(alice), failure(register(input))))
+    const error = await run(Effect.andThen(register(alice), failure(register(input))))
     expect(error).toMatchObject({ _tag: 'ValidationError', errors })
   })
 
@@ -66,7 +67,7 @@ describe('register and login', () => {
       { _tag: 'ValidationError', errors: { email: ["can't be blank"], password: ["can't be blank"] } },
     ],
   ])('refuses a login with %s', async (_, input, expected) => {
-    expect(await run(Effect.zipRight(register(alice), failure(login(input))))).toMatchObject(expected)
+    expect(await run(Effect.andThen(register(alice), failure(login(input))))).toMatchObject(expected)
   })
 })
 
@@ -201,7 +202,7 @@ describe('profiles and follows', () => {
 })
 
 describe('Viewer', () => {
-  const resolve = (token: string | undefined) => Effect.either(actingAs(token)(Viewer))
+  const resolve = (token: string | undefined) => Effect.result(actingAs(token)(Viewer))
 
   it('resolves a valid token to its user and no token to anonymous', async () => {
     const [signedIn, anonymous] = await run(
@@ -210,8 +211,8 @@ describe('Viewer', () => {
         return [yield* resolve(token), yield* resolve(undefined)] as const
       }),
     )
-    expect(signedIn).toMatchObject({ _tag: 'Right', right: Option.some({ id: 1 }) })
-    expect(anonymous).toMatchObject({ _tag: 'Right', right: Option.none() })
+    expect(signedIn).toMatchObject({ _tag: 'Success', success: Option.some({ id: 1 }) })
+    expect(anonymous).toMatchObject({ _tag: 'Success', success: Option.none() })
   })
 
   it.each([
@@ -232,7 +233,7 @@ describe('Viewer', () => {
         return yield* resolve(yield* spoil(token))
       }),
     )
-    expect(result).toMatchObject({ _tag: 'Left', left: { _tag: 'Unauthorized' } })
+    expect(result).toMatchObject({ _tag: 'Failure', failure: { _tag: 'Unauthorized' } })
   })
 })
 

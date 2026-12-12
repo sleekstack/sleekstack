@@ -24,11 +24,11 @@
     "nodemailer": "^10.6.6"
   },
   "peerDependencies": {
-    "effect": "^3.22.6",
+    "effect": "^4.2.1",
     "@sleekstack/ui": "workspace:*"
   },
   "devDependencies": {
-    "effect": "^3.22.6",
+    "effect": "^4.2.1",
     "@types/node": "^22.20.1",
     "vitest": "^4.1.12",
     "@sleekstack/ui": "workspace:*",

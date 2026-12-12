@@ -3,7 +3,7 @@ import { Route, useLoader } from '@sleekstack/router'
 import { Atom } from '@sleekstack/core'
 import { type Store, useAtomValue, useEffect, useLocal, useRef, useSetAtom } from '@sleekstack/ui'
 import { useWindowVirtualizer } from '@sleekstack/virtual'
-import { Effect, Runtime } from 'effect'
+import { Effect } from 'effect'
 import {
   type Article,
   ArticlePreview,
@@ -48,9 +48,9 @@ const loadedAtom = Atom.keepAlive(Atom.make<Loaded>({ key: OPEN, more: [], total
 export const InfiniteFeed = function* ({ source, published }: { source: ArticleSource; published: Published }) {
   const api = yield* ArticlesApi
   const services = yield* Effect.context<ArticlesApi | Route>()
-  const runtime = yield* Effect.runtime<Store>()
+  const runtime = yield* Effect.context<Store>()
   const user = yield* Effect.orElseSucceed(useLoader(viewer), () => null)
-  const first = yield* Effect.either(useLoader(source.first))
+  const first = yield* Effect.result(useLoader(source.first))
   const stale = yield* useStaleArticleLists()
   const { t } = yield* shell.use
   const loaded = yield* useAtomValue(loadedAtom)
@@ -63,9 +63,9 @@ export const InfiniteFeed = function* ({ source, published }: { source: ArticleS
   const key = `${published.since ?? ''}${OPEN}${published.until ?? ''}`
   const wanted = yield* useRef<string>(null)
   wanted.current = key
-  if (first._tag === 'Right') yield* enter(first.right, first.right.articles)
+  if (first._tag === 'Success') yield* enter(first.success, first.success.articles)
   const own = loaded.key === key ? loaded : { key, more: [], total: null }
-  const head = key === OPEN && first._tag === 'Right' ? first.right.articles : []
+  const head = key === OPEN && first._tag === 'Success' ? first.success.articles : []
   // The kept pages after a fresh first page: an article published since moves the first page's last ones into them.
   const fresh = new Set(head.map((a) => a.slug))
   const articles = [...head, ...own.more.filter((a) => !fresh.has(a.slug))]
@@ -82,7 +82,7 @@ export const InfiniteFeed = function* ({ source, published }: { source: ArticleS
   const rows = virtualizer.getVirtualItems()
   const last = rows.at(-1)?.index ?? -1
   // `null` until the range's first page is answered.
-  const total = key !== OPEN ? own.total : first._tag === 'Right' ? first.right.articlesCount : 0
+  const total = key !== OPEN ? own.total : first._tag === 'Success' ? first.success.articlesCount : 0
   yield* useEffect(() => {
     if (
       status !== 'idle' ||
@@ -93,7 +93,7 @@ export const InfiniteFeed = function* ({ source, published }: { source: ArticleS
     setStatus('loading')
     const paging = { ...published, limit: PAGE_SIZE, offset: articles.length }
     const page = loadArticles(Effect.provide(source.query(paging), services))
-    Runtime.runFork(runtime)(
+    Effect.runForkWith(runtime)(
       Effect.match(page, {
         onFailure: () => {
           setFailed(key)
@@ -115,17 +115,30 @@ export const InfiniteFeed = function* ({ source, published }: { source: ArticleS
       }),
     )
   }, [last, articles.length, status, key, failed])
-  if (first._tag === 'Left') return <div class="article-preview">{t('articlesFailed')}</div>
+  if (first._tag === 'Failure') return <div class="article-preview">{t('articlesFailed')}</div>
   const toggle: Toggle | null = user
-    ? (a) => (a.favorited ? api.unfavorite({ slug: a.slug }) : api.favorite({ slug: a.slug })).pipe(Effect.tap(stale))
+    ? (a) =>
+        (a.favorited ? api.unfavorite({ slug: a.slug }) : api.favorite({ slug: a.slug })).pipe(
+          Effect.tap(() => Effect.sync(stale)),
+        )
     : null
   const links = { table, ...previewTargets }
-  if (articles.length === 0)
+  const retry = (
+    <div class="article-preview">
+      {t('articlesFailed')}{' '}
+      <button class="btn btn-sm btn-outline-primary" type="button" onClick={() => setFailed(null)}>
+        {t('tryAgain')}
+      </button>
+    </div>
+  )
+  if (articles.length === 0) {
+    if (failed === key) return retry
     return total === null || status === 'loading' ? (
       <div class="article-preview">{t('loadingArticles')}</div>
     ) : (
       <ArticlePreviews articles={[]} toggle={toggle} links={links} />
     )
+  }
   const margin = virtualizer.options.scrollMargin
   const top = (rows[0]?.start ?? margin) - margin
   const bottom = virtualizer.getTotalSize() - ((rows.at(-1)?.end ?? margin) - margin)
@@ -139,14 +152,7 @@ export const InfiniteFeed = function* ({ source, published }: { source: ArticleS
         ))}
       </div>
       {status === 'loading' && <div class="article-preview">{t('loadingArticles')}</div>}
-      {failed === key && (
-        <div class="article-preview">
-          {t('articlesFailed')}{' '}
-          <button class="btn btn-sm btn-outline-primary" type="button" onClick={() => setFailed(null)}>
-            {t('tryAgain')}
-          </button>
-        </div>
-      )}
+      {failed === key && retry}
     </>
   )
 }

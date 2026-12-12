@@ -38,6 +38,24 @@ describe('sqlite', () => {
     expect(rows).toEqual([{ name: 'ada', admin: 1 }])
   })
 
+  it('rolls back a failed commit before the connection is reused', async () => {
+    await withDb(
+      ':memory:',
+      Effect.gen(function* () {
+        const sql = yield* Db
+        yield* sql`CREATE TABLE deferred_posts (
+          author_id INTEGER REFERENCES users(id) DEFERRABLE INITIALLY DEFERRED
+        )`
+        const error = yield* Effect.flip(sql.withTransaction(sql`INSERT INTO deferred_posts VALUES (999)`))
+        expect(String(error.reason.cause)).toContain('FOREIGN KEY constraint failed')
+        expect(yield* sql`SELECT author_id FROM deferred_posts`).toEqual([])
+
+        yield* sql.withTransaction(sql`INSERT INTO users (id, name, admin) VALUES (999, 'ada', 0)`)
+        expect(yield* sql`SELECT name FROM users`.values).toEqual([['ada']])
+      }),
+    )
+  })
+
   it('returns inserted ids, enforces foreign keys, and rolls a failed transaction back', async () => {
     const result = await withDb(
       ':memory:',
@@ -49,20 +67,25 @@ describe('sqlite', () => {
         const orphan = yield* Effect.flip(sql`INSERT INTO posts ${sql.insert({ author_id: 999 })}`)
         const rolledBack = yield* Effect.flip(
           sql.withTransaction(
-            Effect.zipRight(
+            Effect.andThen(
               sql`INSERT INTO users ${sql.insert({ name: 'bob', admin: false })}`,
               sql`INSERT INTO users ${sql.insert({ name: 'ada', admin: false })}`,
             ),
           ),
         )
         const names = yield* sql`SELECT name FROM users ORDER BY name`.values
-        return { id: user!.id, orphan: String(orphan.cause), rolledBack: String(rolledBack.cause), names }
+        return {
+          id: user!.id,
+          orphan: [orphan.reason._tag, String(orphan.reason.cause)],
+          rolledBack: [rolledBack.reason._tag, String(rolledBack.reason.cause)],
+          names,
+        }
       }),
     )
     expect(result).toEqual({
       id: 1,
-      orphan: expect.stringContaining('FOREIGN KEY constraint failed'),
-      rolledBack: expect.stringContaining('UNIQUE constraint failed: users.name'),
+      orphan: ['ConstraintError', expect.stringContaining('FOREIGN KEY constraint failed')],
+      rolledBack: ['UniqueViolation', expect.stringContaining('UNIQUE constraint failed: users.name')],
       names: [['ada']],
     })
   })

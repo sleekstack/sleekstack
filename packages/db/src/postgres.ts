@@ -1,6 +1,6 @@
-import { Migrator, SqlClient } from '@effect/sql'
 import { PgClient } from '@effect/sql-pg'
 import { Effect, Layer, Redacted } from 'effect'
+import { Migrator, SqlClient } from 'effect/sql'
 import { Db, type Migration, type SqlError, sqlite } from './sqlite.js'
 
 /** The options of `postgres`. */

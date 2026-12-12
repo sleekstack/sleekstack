@@ -1,7 +1,7 @@
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { main } from '../commands'
 
 let cwd = ''
@@ -13,7 +13,80 @@ beforeEach(() => {
   cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'sleek-cli-'))
   out = []
 })
-afterEach(() => fs.rmSync(cwd, { recursive: true, force: true }))
+afterEach(() => {
+  vi.unstubAllEnvs()
+  fs.rmSync(cwd, { recursive: true, force: true })
+})
+
+describe('app runtime', () => {
+  beforeEach(() => {
+    vi.stubEnv('SLEEK_JOBS_WORKER', undefined)
+    fs.writeFileSync(path.join(cwd, 'package.json'), '{}')
+    const vite = path.join(cwd, 'node_modules/vite')
+    fs.mkdirSync(vite, { recursive: true })
+    fs.writeFileSync(path.join(vite, 'package.json'), '{"main":"index.mjs"}')
+    fs.writeFileSync(
+      path.join(vite, 'index.mjs'),
+      `
+import { appendFileSync } from 'node:fs'
+import { join } from 'node:path'
+export function createServer({ root }) {
+  const log = (event) => appendFileSync(join(root, 'events'), event + '\\n')
+  const layer = () => log(process.env.SLEEK_JOBS_WORKER === 'true' ? 'worker started' : 'migrated')
+  const make = (layer) => {
+    let started = false
+    const context = async () => {
+      if (!started) layer()
+      started = true
+    }
+    return {
+      context,
+      runPromise: async (effect) => { await context(); return effect() },
+      dispose: async () => log('disposed'),
+    }
+  }
+  const modules = {
+    effect: { ManagedRuntime: { make }, Layer: {} },
+    'virtual:sleek/server-app': { default: { layer } },
+    '@sleekstack/db': { dropAllTables: () => log('dropped') },
+  }
+  return { ssrLoadModule: async (id) => modules[id], close: async () => log('closed') }
+}
+`,
+    )
+  })
+
+  it('initializes the Layer for db:migrate', async () => {
+    expect(await main(['db:migrate'], io())).toBe(0)
+    expect(read('events')).toBe('migrated\ndisposed\nclosed\n')
+    expect(out).toEqual(['migrated'])
+  })
+
+  it('initializes a new Layer after db:fresh drops the tables', async () => {
+    expect(await main(['db:fresh', '--force'], io())).toBe(0)
+    expect(read('events')).toBe('migrated\ndropped\ndisposed\nmigrated\ndisposed\nclosed\n')
+    expect(out).toEqual(['dropped every table and migrated'])
+  })
+
+  it('starts the worker before reporting readiness and disposes it on stop', async () => {
+    let stop!: () => void
+    const stopped = new Promise<void>((resolve) => (stop = resolve))
+    const output = io()
+    expect(
+      await main(['jobs:work'], {
+        ...output,
+        stopped,
+        out: (message) => {
+          expect(read('events')).toBe('worker started\n')
+          output.out(message)
+          stop()
+        },
+      }),
+    ).toBe(0)
+    expect(read('events')).toBe('worker started\ndisposed\nclosed\n')
+    expect(out).toEqual(['working jobs and schedules: Ctrl-C to stop'])
+  })
+})
 
 describe('make', () => {
   it('writes each kind of file where the app keeps it', async () => {

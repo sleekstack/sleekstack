@@ -9,11 +9,11 @@ type CommentWire = Schema.Struct.Encoded<typeof fields>
 export const commentWire = (comment: Comment): CommentWire => ({ ...comment, id: String(comment.id) })
 
 /** The Comment record's Record Adapter: every call is a defect, so no typed failure ever comes from it. */
-export class CommentAdapter extends Context.Tag('realworld/comments/CommentAdapter')<
+export class CommentAdapter extends Context.Service<
   CommentAdapter,
   // `never` is the truth, but `defineRecord` takes only an adapter whose errors accept `any` (the Tag is invariant).
   RecordAdapter<CommentWire, unknown>
->() {}
+>()('realworld/comments/CommentAdapter') {}
 
 /** A comment in the Identity Map, keyed by its id as a string; filled by `push` only, as no call reads one comment. */
 export const CommentRecord = defineRecord('comment', { fields, adapter: CommentAdapter })

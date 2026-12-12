@@ -20,12 +20,8 @@ export function libId(sym: ts.Symbol | undefined, checker: ts.TypeChecker): stri
       file,
     )
   if (own) return `${own[1]}/${own[2]}#${sym.name}`
-  if (/\/effect\/dist\/dts\/Context\.d\.ts$/.test(file)) return `effect/Context#${sym.name}`
-  if (/\/effect\/dist\/dts\/Data\.d\.ts$/.test(file)) return `effect/Data#${sym.name}`
-  if (/\/effect\/dist\/dts\/Effect\.d\.ts$/.test(file)) return `effect/Effect#${sym.name}`
-  if (/\/effect\/dist\/dts\/Layer\.d\.ts$/.test(file)) return `effect/Layer#${sym.name}`
-  if (/\/effect\/dist\/dts\/Schema\.d\.ts$/.test(file)) return `effect/Schema#${sym.name}`
-  if (/\/effect\/dist\/dts\/Stream\.d\.ts$/.test(file)) return `effect/Stream#${sym.name}`
+  const lib = /\/effect\/dist\/(Context|Data|Effect|Layer|Schema|Stream)\.d\.ts$/.exec(file)
+  if (lib) return `effect/${lib[1]}#${sym.name}`
   return undefined
 }
 

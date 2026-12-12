@@ -4,9 +4,9 @@ import { Context } from 'effect'
  * The path every page of this render sits under (`/de` for a locale segment), `''` for none. `handle` and
  * `startRouter` set it from their `base` option; `Link` puts it before a local `href`.
  */
-export class Base extends Context.Reference<Base>()('@sleekstack/router/Base', {
-  defaultValue: (): string => '',
-}) {}
+export const Base = Context.Reference<string>('@sleekstack/router/Base', {
+  defaultValue: () => '',
+})
 
 /** `href` under `base` when it is a path on this origin; any other `href` as it is. */
 export const withBase = (base: string, href: string): string =>

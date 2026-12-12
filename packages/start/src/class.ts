@@ -1,11 +1,10 @@
 import { Context, Effect, Layer } from 'effect'
-import type { YieldWrap } from 'effect/Utils'
 import type { ControllerMethodEntry } from './app'
 import { type Method, methods as httpMethods } from './controller'
 
-type Deps = Record<string, Context.Tag<any, any>>
-type Provided<D extends Deps> = { readonly [K in keyof D]: Context.Tag.Service<D[K]> }
-type Needs<D extends Deps> = Context.Tag.Identifier<D[keyof D]>
+type Deps = Record<string, Context.Service<any, any>>
+type Provided<D extends Deps> = { readonly [K in keyof D]: D[K]['Service'] }
+type Needs<D extends Deps> = D[keyof D]['Identifier']
 
 /**
  * The written return type of a generator method of a {@link Service} or a {@link Controller}: a `Generator` of yielded
@@ -26,15 +25,15 @@ type Needs<D extends Deps> = Context.Tag.Identifier<D[keyof D]>
  * export const program = Effect.gen(() => first(['a']))
  * ```
  */
-export type Gen<A, E = never, R = never> = Generator<YieldWrap<Effect.Effect<any, E, R>>, A, any>
+export type Gen<A, E = never, R = never> = Generator<Effect.Effect<any, E, R>, A, any>
 
 /** What a generator method asks of its caller: the Effect it runs as, needing the service itself too. */
 export type Call<Self, G> =
   G extends Generator<infer Y, infer A, any>
     ? Effect.Effect<
         A,
-        [Y] extends [never] ? never : [Y] extends [YieldWrap<Effect.Effect<any, infer E, any>>] ? E : never,
-        Self | ([Y] extends [never] ? never : [Y] extends [YieldWrap<Effect.Effect<any, any, infer R>>] ? R : never)
+        [Y] extends [never] ? never : [Y] extends [Effect.Effect<any, infer E, any>] ? E : never,
+        Self | ([Y] extends [never] ? never : [Y] extends [Effect.Effect<any, any, infer R>] ? R : never)
       >
     : never
 
@@ -58,7 +57,7 @@ export type ControllerMethodsOf<C extends abstract new (...args: any) => any> = 
 }
 
 type ServiceClass<Self, D extends Deps> = (new (provided: Provided<D>) => Provided<D>) &
-  Context.Tag<Self, Self> & { readonly Default: Layer.Layer<Self, never, Needs<D>> }
+  Context.Service<Self, Self> & { readonly Default: Layer.Layer<Self, never, Needs<D>> }
 
 type ControllerClass<D extends Deps> = (new (provided: Provided<D>) => Provided<D>) & {
   /**
@@ -143,7 +142,7 @@ const callerFile = (): string | undefined =>
  * import { Service } from '@sleekstack/start'
  * import { Context, Effect, Layer } from 'effect'
  *
- * class Clock extends Context.Tag('app/Clock')<Clock, { readonly now: () => number }>() {}
+ * class Clock extends Context.Service<Clock, { readonly now: () => number }>()('app/Clock') {}
  *
  * class Greeter extends Service<Greeter>()('app/Greeter', { clock: Clock }) {
  *   *greet(name: string) {
@@ -162,7 +161,7 @@ export const Service =
   <const D extends Deps = {}>(key: string, deps?: D): ServiceClass<Self, D> => {
     const file = callerFile()
     const declared: Deps = deps ?? {}
-    const tag = Context.GenericTag<Self, Self>(key)
+    const tag = Context.Service<Self, Self>(key)
     const layers = new WeakMap<object, Layer.Layer<any, never, any>>()
     const claimed = new WeakSet<object>()
 
@@ -230,7 +229,7 @@ export const Service =
  * export const three = accessors(Counter).add(1, 2).pipe(Effect.provide(Counter.Default))
  * ```
  */
-export const accessors = <Self>(service: Context.Tag<Self, Self>): Accessors<Self> =>
+export const accessors = <Self>(service: Context.Service<Self, Self>): Accessors<Self> =>
   new Proxy({} as Accessors<Self>, {
     get:
       (_, name: string) =>
@@ -255,7 +254,7 @@ const controllers = new WeakMap<object, Generators>()
  * import { Controller, type Gen } from '@sleekstack/start'
  * import { Context } from 'effect'
  *
- * class Greetings extends Context.Tag('app/Greetings')<Greetings, { readonly hello: string }>() {}
+ * class Greetings extends Context.Service<Greetings, { readonly hello: string }>()('app/Greetings') {}
  *
  * export default class extends Controller({ greetings: Greetings }) {
  *   *GET(input: { readonly params: { readonly name: string } }): Gen<string> {

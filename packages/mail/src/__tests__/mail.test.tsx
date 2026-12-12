@@ -22,7 +22,7 @@ const from = 'Conduit <no-reply@conduit.test>'
 describe('mail', () => {
   it('renders the JSX body to HTML with a plain-text copy, kept by the memory mailer', async () => {
     const [message] = await Effect.runPromise(
-      Effect.zipRight(send(mail), SentMail).pipe(Effect.provide(memoryMailer({ from }))),
+      Effect.andThen(send(mail), SentMail).pipe(Effect.provide(memoryMailer({ from }))),
     )
     expect(message).toMatchObject({ from, to: ['ann@x.io'], subject: 'Welcome' })
     expect(message!.html).toContain('<h1>Welcome, ann &amp; co</h1>')
@@ -32,10 +32,7 @@ describe('mail', () => {
   it('the log mailer writes a preview to open in a browser', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'mail-'))
     const lines: string[] = []
-    const logger = Logger.replace(
-      Logger.defaultLogger,
-      Logger.make(({ message }) => lines.push(String(message))),
-    )
+    const logger = Logger.layer([Logger.make(({ message }) => lines.push(String(message)))])
     await Effect.runPromise(send(mail).pipe(Effect.provide(logMailer({ from, previews: dir })), Effect.provide(logger)))
     const [file] = readdirSync(dir)
     expect(readFileSync(path.join(dir, file!), 'utf8')).toContain('Welcome, ann')

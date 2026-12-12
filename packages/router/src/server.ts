@@ -1,5 +1,5 @@
 import { type Node, renderToStream, renderToString } from '@sleekstack/ui'
-import { Cause, Effect, Exit, Layer, Option, Runtime } from 'effect'
+import { Cause, Context, Effect, Exit, Layer, Option } from 'effect'
 import { Base, stripBase, withBase } from './base'
 import { fill, match, routeLayer, type RouteTable } from './index'
 import { type Held, Loaders, withLoaders } from './loader'
@@ -11,9 +11,9 @@ export interface HandleOptions {
   readonly onError?: (cause: Cause.Cause<unknown>) => void
   /**
    * Runs the loaders and the render on this runtime, so they see its FiberRefs and services (`start` passes the
-   * request fiber's `Effect.runtime()`). Default: Effect's own.
+   * request fiber's `Effect.context()`). Default: Effect's own.
    */
-  readonly runtime?: Runtime.Runtime<never>
+  readonly runtime?: Context.Context<never>
   /**
    * The path the request's page sits under (`/de`): matched without it, its redirects put back under it, and read as
    * `Base` by the render. Default `''`.
@@ -28,6 +28,21 @@ const HTML = { 'content-type': 'text/html; charset=utf-8' }
  * tags), so it also tells a page from a Controller's own HTML.
  */
 export const HEAD_HEADER = 'x-sleek-head'
+
+/** Adds the server rewrite target to a page response without buffering its body. */
+export const withPageRewrite = (response: Response, target: URL, base: string): Response => {
+  if (!response.body || !response.headers.has(HEAD_HEADER)) return response
+  const href = (stripBase(base, target.pathname) ?? target.pathname) + target.search
+  const marker = `<template data-sleek-rewrite="${encodeURIComponent(href)}" data-sleek-base="${encodeURIComponent(base)}"></template>`
+  const body = response.body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      start: (out) => out.enqueue(new TextEncoder().encode(marker)),
+    }),
+  )
+  const headers = new Headers(response.headers)
+  headers.delete('content-length')
+  return new Response(body, { status: response.status, statusText: response.statusText, headers })
+}
 
 // A loader error with a numeric `status` (an HTTP error, say) sets the response status; any other is a 500.
 const statusOf = (e: unknown): number => {
@@ -52,9 +67,9 @@ export const handle = async <T extends RouteTable>(
   const redirectTo = (to: string) => new Response(null, { status: 302, headers: { location: withBase(base, to) } })
   const href = (stripBase(base, url.pathname) ?? url.pathname) + url.search
   const all = new Map<string, Held>()
-  const runtime = opts.runtime ?? Runtime.defaultRuntime
+  const runtime = opts.runtime ?? Context.empty()
   const based = Layer.succeed(Base, base)
-  const exit = await Runtime.runPromiseExit(runtime)(
+  const exit = await Effect.runPromiseExitWith(runtime)(
     Effect.provide(resolve(r, href, url.origin, true), Layer.merge(Layer.succeed(Loaders, all), based)),
   )
   const fail = (cause: Cause.Cause<unknown>) => (opts.onError?.(cause), new Response(null, { status: 500 }))
@@ -62,12 +77,13 @@ export const handle = async <T extends RouteTable>(
   const res = exit.value
   if (res.href !== href) return redirectTo(res.href)
   const loaders = Layer.merge(withLoaders(all), based)
-  const notFoundPage = (): Promise<Response> => render(r.notFound(), loaders, 404)
+  const notFoundPage = (): Promise<Response> => render(r.notFound(), loaders, 404, false, true)
   const render = async (
     page: Effect.Effect<Node, any, any>,
     layer: Layer.Layer<any, any>,
     status: number,
     stream = false,
+    notFound = false,
   ): Promise<Response> => {
     // A loader the page reads without declaring it on its route can still redirect or not-find: the string render
     // answers it like a declared one.
@@ -90,7 +106,7 @@ export const handle = async <T extends RouteTable>(
         ? await renderToStream(page, { layer, onError, runtime, navigateOn, onHead })
         : await renderToString(page, { layer, onError, runtime, onHead })
     } catch (error) {
-      const e = Runtime.isFiberFailure(error) ? Cause.squash(error[Runtime.FiberFailureCauseId]) : error
+      const e = error
       if (!isControl(e)) return fail(Cause.die(error))
       ctl ??= e
     }
@@ -98,7 +114,10 @@ export const handle = async <T extends RouteTable>(
     if (ctl && status !== 404) return notFoundPage()
     // A loader's server error an `error` file rendered is still reported.
     if (status >= 500 && 'error' in res) opts.onError?.(Cause.fail(res.error))
-    const body = typeof html === 'string' ? html : html.pipeThrough(new TextEncoderStream())
+    const body =
+      typeof html === 'string'
+        ? `${notFound ? '<template data-sleek-not-found></template>' : ''}${html}`
+        : html.pipeThrough(new TextEncoderStream())
     // Every page carries the header, empty when it has no head tags: it marks a page for the document wrapper.
     return new Response(body, { status, headers: { ...HTML, [HEAD_HEADER]: encodeURIComponent(head) } })
   }

@@ -4,7 +4,7 @@ import type { Effect, Layer, Schema } from 'effect'
 import type { Method } from './controller'
 import type { ServerServiceEntry } from './service'
 
-type AnySchema = Schema.Schema<any, any, never>
+type AnySchema = Schema.Codec<any, any, never>
 
 /**
  * One Controller Method as the discovered app carries it: the exported function and the Schemas read from its
@@ -38,7 +38,7 @@ export interface ControllerMethodEntry {
  * ```ts
  * import { Context, Effect } from 'effect'
  *
- * class Viewer extends Context.Tag('Viewer')<Viewer, { readonly id: string }>() {}
+ * class Viewer extends Context.Service<Viewer, { readonly id: string }>()('Viewer') {}
  * declare const viewerFrom: (request: Request) => { readonly id: string }
  *
  * export const wrap = (

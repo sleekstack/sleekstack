@@ -1,11 +1,11 @@
 import type { Atom } from '@sleekstack/core'
 import { Store } from '@sleekstack/ui/internal'
-import { type Context, Effect, Option, type ParseResult, Schema } from 'effect'
+import { type Context, Effect, Option, Schema } from 'effect'
 import { type AdapterTag, type FindError, findOf, ingest, type RecordAdapter } from './adapter'
 import { recordAtom, slotOf } from './registry'
 
 /** What `defineRecord` takes: Effect Schema fields, with a string `id`. */
-export type RecordFields = Schema.Struct.Fields & { readonly id: Schema.Schema<string, any, any> }
+export type RecordFields = Schema.Struct.Fields & { readonly id: Schema.Codec<string, any, any> }
 
 /** A record type made by `defineRecord`: one shared value per id in each Store. */
 export interface RecordDefinition<T extends string, F extends RecordFields> {
@@ -16,7 +16,11 @@ export interface RecordDefinition<T extends string, F extends RecordFields> {
   /** Decodes `wire` with the fields' Schema and replaces the record of its id; a failure writes nothing. */
   readonly push: (
     wire: Schema.Struct.Encoded<F>,
-  ) => Effect.Effect<Schema.Schema.Type<Schema.Struct<F>>, ParseResult.ParseError, Store | Schema.Struct.Context<F>>
+  ) => Effect.Effect<
+    Schema.Schema.Type<Schema.Struct<F>>,
+    Schema.SchemaError,
+    Store | Schema.Struct.DecodingServices<F>
+  >
   /** Empties the record of `id`; its atom stays, and a later `push` fills it again. */
   readonly evict: (id: string) => Effect.Effect<void, never, Store>
 }
@@ -39,8 +43,8 @@ export interface AdaptedRecord<
     id: string,
   ) => Effect.Effect<
     Schema.Schema.Type<Schema.Struct<F>>,
-    FindError<Ad> | ParseResult.ParseError,
-    Store | Context.Tag.Identifier<Ad> | Schema.Struct.Context<F>
+    FindError<Ad> | Schema.SchemaError,
+    Store | Ad['Identifier'] | Schema.Struct.DecodingServices<F>
   >
 }
 
@@ -53,7 +57,7 @@ export interface AdaptedRecord<
 export function defineRecord<
   const T extends string,
   F extends RecordFields,
-  Ad extends Context.Tag<any, RecordAdapter<Schema.Struct.Encoded<F>>>,
+  Ad extends Context.Service<any, RecordAdapter<Schema.Struct.Encoded<F>>>,
 >(type: T, def: { readonly fields: F; readonly adapter: Ad }): AdaptedRecord<T, F, Ad>
 export function defineRecord<const T extends string, F extends RecordFields>(
   type: T,
@@ -65,7 +69,7 @@ export function defineRecord<const T extends string, F extends RecordFields>(
 ): RecordDefinition<T, F> {
   type A = Schema.Schema.Type<Schema.Struct<F>>
   const schema = Schema.Struct(def.fields)
-  const decodeRaw = Schema.decodeUnknown(schema)
+  const decodeRaw = Schema.decodeUnknownEffect(schema)
   const decode = (wire: unknown) => decodeRaw(wire)
   const idOf = (record: A) => (record as unknown as { readonly id: string }).id
   const base: RecordDefinition<T, F> = {

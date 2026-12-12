@@ -17,7 +17,7 @@ export const asViewer = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.provide(
       effect,
       ViewerLive(Option.getOrUndefined(token)).pipe(
-        Layer.catchAll(() => Layer.effect(Viewer, Effect.as(conduitSession.end, Option.none()))),
+        Layer.catch(() => Layer.effect(Viewer, Effect.as(conduitSession.end, Option.none()))),
       ),
     ),
   )

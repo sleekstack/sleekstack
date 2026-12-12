@@ -84,7 +84,7 @@ describe('renderToStream', () => {
     const transfer = Layer.succeed((await import('../index')).Transfer, {
       dehydrate: () => state,
       hydrate: (s: unknown) => void (state = s as number),
-    } satisfies Transfer['Type'])
+    } satisfies Transfer['Service'])
     const app = Effect.tap(page(gate, inner), () => Effect.sync(() => void (state = 7)))
     const streamed = (await chunks(await renderToStream(app, { layer: transfer }))).join('')
     expect(streamed).toMatch(
@@ -107,10 +107,13 @@ describe('renderToStream', () => {
       '<div><!--sleek-p:1-->wait<!--/sleek-p:1--></div>',
     )
     expect(onError).toHaveBeenCalledOnce()
-    const navigateOn = () => '/login?next="x"'
-    expect((await chunks(await renderToStream(fails('moved'), { layer: Layer.empty, navigateOn }))).join('')).toContain(
-      '<template data-sleek-swap="1" data-sleek-to="/login?next=%22x%22"></template>',
-    )
+    const to = `/login?next=%2Fa&label="<x>'"#done`
+    const navigateOn = () => to
+    const html = (await chunks(await renderToStream(fails('moved'), { layer: Layer.empty, navigateOn }))).join('')
+    expect(html).toContain('data-sleek-to="/login?next=%2Fa&amp;label=&quot;&lt;x&gt;&#39;&quot;#done"')
+    const container = document.createElement('div')
+    container.innerHTML = html
+    expect(container.querySelector('template')?.getAttribute('data-sleek-to')).toBe(to)
   })
 
   it('rejects like renderToString when the shell fails; a Pending without stream is awaited', async () => {

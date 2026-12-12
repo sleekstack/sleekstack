@@ -13,9 +13,15 @@ The app's scripts build it and start it:
 
 <include>../../../realworld/package.json</include>
 
+## HTTPS reverse proxy
+
+If a reverse proxy terminates HTTPS, set `SLEEK_PUBLIC_ORIGIN` when you start the standalone server, for example `https://conduit.example`. With a custom Node entry, pass the same value as `serve`'s `publicOrigin` option. Include the port if it is not the default. Do not include a path, query, credentials, or fragment.
+
+Node still listens over HTTP. The adapter uses the configured origin for request URLs and does not trust forwarded host or protocol headers. Same-origin checks still apply. Keep the Node port private so requests must pass through the proxy. Without a configured origin, the adapter uses the direct HTTP origin.
+
 ## Docker
 
-The realworld image builds the workspace and runs the server, which also runs the job worker: one process, one container. The database and uploads live in the `/data` volume. `PUBLIC_CONDUIT_URL` is a build argument, because [public variables](/docs/config#public-variables) are written into the browser build:
+The realworld image builds the workspace and runs the server, which also runs the job worker: one process, one container. The database and uploads live in the `/data` volume. `PUBLIC_CONDUIT_URL` is a build argument, because [public variables](/docs/config#public-variables) are written into the browser build. When you supply the argument, the image also sets `SLEEK_PUBLIC_ORIGIN` to that value:
 
 <include>../../../realworld/Dockerfile</include>
 

@@ -13,7 +13,7 @@ export interface RateLimitOptions {
   /** The hits allowed in one window. */
   readonly limit: number
   /** The window, opened by its first hit. */
-  readonly window: Duration.DurationInput
+  readonly window: Duration.Input
 }
 
 /** Counts one hit on `key` in `store`; past `limit` in the window it fails with `TooManyRequests`. */
@@ -21,7 +21,7 @@ export const limitIn =
   (store: CacheStore) =>
   ({ key, limit, window }: RateLimitOptions): Effect.Effect<void, TooManyRequests> =>
     Effect.gen(function* () {
-      const { count, resetAt } = yield* store.hit(`rate:${key}`, Duration.decode(window))
+      const { count, resetAt } = yield* store.hit(`rate:${key}`, Duration.fromInputUnsafe(window))
       if (count <= limit) return
       const now = yield* Clock.currentTimeMillis
       return yield* new TooManyRequests({ retryAfter: Math.max(1, Math.ceil((resetAt - now) / 1000)) })

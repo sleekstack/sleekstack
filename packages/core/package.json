@@ -21,10 +21,10 @@
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
-    "effect": "^3.22.6"
+    "effect": "^4.2.1"
   },
   "devDependencies": {
-    "effect": "^3.22.6",
+    "effect": "^4.2.1",
     "vitest": "^4.1.12"
   }
 }

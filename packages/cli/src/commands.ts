@@ -49,7 +49,8 @@ App (load the app through its Vite config):
   prerender [origin]                Renders the pages' staticParams paths into server.ts's page cache
 Build:
   build                             dist/client (the browser build) and dist/server/index.js, a standalone Node server
-                                    of server.ts: \`node dist/server/index.js\` listens on PORT (default 3000)`
+                                    of server.ts: \`node dist/server/index.js\` listens on PORT (default 3000)
+                                    Set SLEEK_PUBLIC_ORIGIN when a reverse proxy terminates HTTPS.`
 
 const kebab = (s: string) =>
   s
@@ -176,7 +177,7 @@ export type ${name} = typeof ${name}.Type
 import { Effect } from 'effect'
 
 /** ${words(arg)[0]!.toUpperCase() + words(arg).slice(1)}: runs once per database. Replace the failure with its statements. */
-export default Effect.flatMap(Db, (_sql) => Effect.dieMessage('${migration}: not written yet'))
+export default Effect.flatMap(Db, (_sql) => Effect.die(new Error('${migration}: not written yet')))
 `,
       ],
     ]
@@ -274,6 +275,7 @@ const loadApp = async (cwd: string): Promise<App> => {
       const app = (await load('virtual:sleek/server-app')).default
       const runtime = ManagedRuntime.make(app.layer ?? Layer.empty)
       try {
+        await runtime.context()
         return await use((effect) => runtime.runPromise(effect))
       } finally {
         await runtime.dispose()
@@ -397,7 +399,10 @@ const build = async (io: Io): Promise<number> => {
           id === `\0${NODE_ENTRY}`
             ? `import { serve } from '@sleekstack/start/node'
 import { app } from ${serverTs}
-const server = serve(app, { client: new URL('../client/', import.meta.url) })
+const server = serve(app, {
+  client: new URL('../client/', import.meta.url),
+  publicOrigin: process.env.SLEEK_PUBLIC_ORIGIN || undefined,
+})
 server.on('listening', () => console.log('listening on', server.address()))
 `
             : undefined,

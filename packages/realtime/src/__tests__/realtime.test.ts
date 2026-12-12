@@ -1,4 +1,4 @@
-import { Chunk, Effect, Fiber, Schema, Stream } from 'effect'
+import { Effect, Fiber, Schema, Stream } from 'effect'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { follow, memoryRealtime, publish, sse } from '../index'
 
@@ -28,7 +28,7 @@ describe('follow', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it('is empty without EventSource (on the server)', async () => {
-    expect(Chunk.toArray(await Effect.runPromise(Stream.runCollect(follow('/live', Schema.Number))))).toEqual([])
+    expect(await Effect.runPromise(Stream.runCollect(follow('/live', Schema.Number)))).toEqual([])
   })
 
   it('decodes each message of the EventSource, drops a bad one, and closes it when done', async () => {
@@ -50,11 +50,11 @@ describe('follow', () => {
     )
     const values = await Effect.runPromise(
       Effect.gen(function* () {
-        const fiber = yield* Effect.fork(Stream.runCollect(Stream.take(follow('/live', Schema.Number), 2)))
-        yield* Effect.yieldNow()
+        const fiber = yield* Effect.forkChild(Stream.runCollect(Stream.take(follow('/live', Schema.Number), 2)))
+        yield* Effect.yieldNow
         const source = sources[0]!
         for (const data of ['1', '"x"', '2']) source.onmessage!({ data })
-        return Chunk.toArray(yield* Fiber.join(fiber))
+        return yield* Fiber.join(fiber)
       }),
     )
     expect(values).toEqual([1, 2])

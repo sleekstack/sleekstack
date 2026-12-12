@@ -70,7 +70,7 @@ const ArticleTable = function* ({ loaded }: { loaded: ReadonlyArray<Article> }) 
   const title = table.getColumn('title')!
   const selected = table.getSelectedRowIds()
   const [deleted, remove] = yield* useAction(function* () {
-    const [refused, gone] = yield* Effect.partition(selected, (slug) => Effect.as(api.delete({ slug }), slug))
+    const [gone, refused] = yield* Effect.partition(selected, (slug) => Effect.as(api.delete({ slug }), slug))
     setArticles((all) => all.filter((a) => !gone.includes(a.slug)))
     table.setRowSelection(Object.fromEntries(selected.filter((s) => !gone.includes(s)).map((s) => [s, true])))
     if (gone.length > 0) stale()
@@ -83,7 +83,7 @@ const ArticleTable = function* ({ loaded }: { loaded: ReadonlyArray<Article> }) 
     <section class="my-articles">
       <h2>My Articles</h2>
       <ErrorList errors={errors} />
-      <form action={remove} class="form-inline">
+      <div class="form-inline">
         <input
           class="form-control form-control-sm title-filter"
           type="search"
@@ -92,10 +92,12 @@ const ArticleTable = function* ({ loaded }: { loaded: ReadonlyArray<Article> }) 
           value={(title.getFilterValue() as string | undefined) ?? ''}
           onInput={(e) => title.setFilterValue(e.currentTarget.value)}
         />
-        <button class="btn btn-sm btn-outline-danger" type="submit" disabled={pending || selected.length === 0}>
-          {`Delete selected (${selected.length})`}
-        </button>
-      </form>
+        <form action={remove} style="display: inline">
+          <button class="btn btn-sm btn-outline-danger" type="submit" disabled={pending || selected.length === 0}>
+            {`Delete selected (${selected.length})`}
+          </button>
+        </form>
+      </div>
       <table class="table">
         <thead>
           <tr>

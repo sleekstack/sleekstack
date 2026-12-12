@@ -1,5 +1,5 @@
 import type { Atom, Result } from '@sleekstack/core'
-import { Context, Data, Effect, type ParseResult, Schema } from 'effect'
+import { Context, Data, Effect, Schema } from 'effect'
 import { expectTypeOf } from 'vitest'
 import { type BoundAction, type Store, useAction } from '@sleekstack/ui'
 import { type DraftSpec, useDraft } from '../index'
@@ -7,7 +7,7 @@ import { type DraftSpec, useDraft } from '../index'
 type Model = { readonly name: string; readonly age: number }
 type Form = { readonly name: string; readonly age: string }
 type Body = { readonly id: string; readonly name: string; readonly age: number }
-class Ids extends Context.Tag('Ids')<Ids, { readonly next: () => string }>() {}
+class Ids extends Context.Service<Ids, { readonly next: () => string }>()('Ids') {}
 class Taken extends Data.TaggedError('Taken')<{}> {}
 
 const FormSchema = Schema.Struct({ name: Schema.String, age: Schema.String })
@@ -44,7 +44,7 @@ const Note = { schema: () => Schema.String, create: () => '', toDto: Effect.succ
   string
 >
 const When = {
-  schema: () => Schema.DateFromSelf,
+  schema: () => Schema.Date,
   create: () => new Date(0),
   toDto: Effect.succeed,
 } satisfies DraftSpec<Date, Date>
@@ -62,7 +62,7 @@ class Secret {
   constructor(readonly name: string) {}
 }
 const specOf = <D>(create: () => D) => ({
-  schema: () => Schema.Any as Schema.Schema<D>,
+  schema: () => Schema.Any as Schema.Codec<D, D>,
   create,
   toDto: Effect.succeed,
 })
@@ -108,10 +108,10 @@ export function* typed() {
   void (yield* useDraft(Edit, 'Ada'))
 
   // R9: toDto's E and R flow into a Form Action handler and its Result
-  expectTypeOf(edit.toDto()).toEqualTypeOf<Effect.Effect<Body, ParseResult.ParseError | Taken, Ids | Store>>()
+  expectTypeOf(edit.toDto()).toEqualTypeOf<Effect.Effect<Body, Schema.SchemaError | Taken, Ids | Store>>()
   const [result, action] = yield* useAction(function* () {
     return yield* edit.toDto()
   })
-  expectTypeOf(result).toEqualTypeOf<Atom.Atom<Result.Result<Body, ParseResult.ParseError | Taken>>>()
+  expectTypeOf(result).toEqualTypeOf<Atom.Atom<Result.Result<Body, Schema.SchemaError | Taken>>>()
   expectTypeOf(action).toEqualTypeOf<BoundAction<Ids | Store>>()
 }

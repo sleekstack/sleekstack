@@ -97,13 +97,19 @@ type EventProp<K extends string> = `on${K extends keyof CamelEvents ? CamelEvent
  * Error and requirement types stay open; `sleekstack check` reads them.
  */
 export type EventHandler<Ev, _K extends string = string> =
-  | ((event: Ev) => Effect.Effect<unknown, any, any> | Generator<any, unknown, any> | void)
-  | Effect.Effect<unknown, any, any>
+  ((event: Ev) => AnyEffect | Generator<any, unknown, any> | void) | Effect.Effect<unknown, any, any>
+
+/**
+ * Any Effect, naming no error or requirement type: as a handler's return type it gives no contextual type, so
+ * `x.pipe(Effect.catchTag(...))` inside a handler still infers its error from `x`.
+ */
+interface AnyEffect {
+  readonly [Effect.TypeId]: unknown
+}
 
 /** A form `action`: like an `onSubmit` handler, but it gets the submit snapshot with `formData` (a Promise result is rejected). */
 export type FormAction =
-  | ((event: ActionEvent) => Effect.Effect<unknown, any, any> | Generator<any, unknown, any> | void)
-  | Effect.Effect<unknown, any, any>
+  ((event: ActionEvent) => AnyEffect | Generator<any, unknown, any> | void) | Effect.Effect<unknown, any, any>
 
 /** `on*` props over an element's event map, each event's `currentTarget` narrowed to the element. */
 type EventAttrs<El, Map> = {

@@ -1,4 +1,4 @@
-import { Schema } from 'effect'
+import { Schema, Struct } from 'effect'
 import { Profile } from '../../identity'
 
 /** An article as the viewer sees it: `favorited` and `author.following` are false for an anonymous viewer. */
@@ -42,18 +42,18 @@ export const ArticleDraft = Schema.Struct({
 export type ArticleDraft = typeof ArticleDraft.Type
 
 /** A partial update: an absent field stays as it is; a new title gives a new slug. */
-export const UpdateArticle = Schema.partial(NewArticle)
+export const UpdateArticle = NewArticle.mapFields(Struct.map(Schema.optional))
 export type UpdateArticle = typeof UpdateArticle.Type
 
 /** `limit` and `offset` arrive as query strings on REST; a non-numeric one is a `ValidationError`. */
-const PageParam = Schema.optional(Schema.Union(Schema.String, Schema.Number))
+const PageParam = Schema.optional(Schema.Union([Schema.String, Schema.Number]))
 
 /** Paging for a list or the feed: `limit` defaults to 20 and clamps to [1, 100], `offset` to 0 and at least 0. */
 export const Page = Schema.Struct({ limit: PageParam, offset: PageParam })
 export type Page = typeof Page.Type
 
 /** A UTC calendar day, `2026-01-31`. */
-const Day = Schema.String.pipe(Schema.pattern(/^\d{4}-\d{2}-\d{2}$/))
+const Day = Schema.String.pipe(Schema.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/)))
 
 /**
  * List filters, combined with AND: a tag, an author's username, the username of someone who favorited it, and the

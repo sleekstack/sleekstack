@@ -1,6 +1,6 @@
 import { type Child, type Node, Pending, type Store, type Transfer } from '@sleekstack/ui'
 import { jsx } from '@sleekstack/ui/jsx-runtime'
-import { Cause, Data, Effect, type Layer, Option } from 'effect'
+import { Cause, Data, Effect, type Layer, Option, Result } from 'effect'
 import { match, type Route, routeLayer, type Match, type RouteTable } from './index'
 import { keyOf, type Loader, Loaders, useLoader } from './loader'
 import type { Intercept } from './slots'
@@ -83,7 +83,7 @@ const failed = (e: LazyLoadError): PageCode => ({ render: () => Effect.fail(e) }
 
 /** `page`'s code, or one whose render fails with the load's `LazyLoadError`. */
 export const loadPage = (page: Page): Effect.Effect<PageCode> =>
-  Effect.catchAll(codeOf(page), (e) => Effect.succeed(failed(e)))
+  Effect.catch(codeOf(page), (e) => Effect.succeed(failed(e)))
 
 /** The routed page under its `Pending`: a loader read suspends to `fallback`; its error fails the render. */
 export const view = (page: PageCode): Effect.Effect<Node, never, never> =>
@@ -150,18 +150,18 @@ export const isControl = (e: unknown): e is Redirect | NotFound => e instanceof 
 
 /** The redirect or not-found in `cause`, also when a renderer reported it wrapped as a defect. */
 export const controlOf = (cause: Cause.Cause<unknown>): Redirect | NotFound | undefined => {
-  const e = Cause.failureOption(cause)
+  const e = Cause.findErrorOption(cause)
   if (Option.isSome(e)) return isControl(e.value) ? e.value : undefined
-  const d = Cause.dieOption(cause)
-  if (Option.isNone(d)) return undefined
-  return Cause.isCause(d.value) ? controlOf(d.value) : isControl(d.value) ? d.value : undefined
+  const d = Cause.findDefect(cause)
+  if (Result.isFailure(d)) return undefined
+  return Cause.isCause(d.success) ? controlOf(d.success) : isControl(d.success) ? d.success : undefined
 }
 
 // Runs `l`; a failure other than control flow is held for the page's read to replay (so the loader runs once) and
 // returned as the page's error.
 const run = (l: Loader<any, any, any, any>, pathname: string) =>
-  Effect.catchAllCause(Effect.as(useLoader(l), Option.none<unknown>()), (cause) => {
-    const e = Cause.failureOption(cause)
+  Effect.catchCause(Effect.as(useLoader(l), Option.none<unknown>()), (cause) => {
+    const e = Cause.findErrorOption(cause)
     if (Option.isSome(e) && isControl(e.value)) return Effect.fail(e.value)
     return Effect.flatMap(Loaders, (all) =>
       Effect.as(
@@ -189,24 +189,24 @@ export const resolve = (
       if (url.origin !== origin) return { _tag: 'External', href } as const
       const m = match(r.table, url.pathname, url.search)
       if (Option.isNone(m)) return { _tag: 'NotFound', href } as const
-      const code = yield* Effect.either(codeOf(r.pages[m.value.name]!))
-      if (code._tag === 'Left')
-        return { _tag: 'Page', match: m.value, href, code: failed(code.left), error: code.left } as const
-      const { loaders = [], deferred = [] } = code.right
+      const code = yield* Effect.result(codeOf(r.pages[m.value.name]!))
+      if (code._tag === 'Failure')
+        return { _tag: 'Page', match: m.value, href, code: failed(code.failure), error: code.failure } as const
+      const { loaders = [], deferred = [] } = code.success
       const blocking = streaming ? loaders.filter((l) => !deferred.includes(l)) : loaders
       const loads = Effect.forEach(blocking, (l) => run(l, url.pathname), { concurrency: 'unbounded' })
-      const step = yield* loads.pipe(Effect.provide(routeLayer(m.value)), Effect.either)
-      if (step._tag === 'Right') {
-        const error = step.right.find(Option.isSome)
+      const step = yield* loads.pipe(Effect.provide(routeLayer(m.value)), Effect.result)
+      if (step._tag === 'Success') {
+        const error = step.success.find(Option.isSome)
         return {
           _tag: 'Page',
           match: m.value,
           href,
-          code: code.right,
+          code: code.success,
           ...(error ? { error: error.value } : {}),
         } as const
       }
-      const ctl = step.left as Redirect | NotFound
+      const ctl = step.failure as Redirect | NotFound
       if (ctl._tag === 'NotFound') return { _tag: 'NotFound', href } as const
       if (hops >= MAX_REDIRECTS) return yield* new RedirectLoop({ to: ctl.to })
       href = ctl.to

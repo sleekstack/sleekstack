@@ -1,5 +1,6 @@
 import { AuthSecret } from '@sleekstack/auth'
-import { Effect, TestClock } from 'effect'
+import { Effect } from 'effect'
+import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
 import { actingAs, run } from './support'
 import { articles } from './articles-effects'
@@ -82,4 +83,4 @@ describe('comments', () => {
   })
 })
 
-type Seeded = Effect.Effect.Success<typeof seeded>
+type Seeded = Effect.Success<typeof seeded>

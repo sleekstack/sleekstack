@@ -1,5 +1,5 @@
 import { bind, segments } from '@sleekstack/router'
-import { Data, Effect, ParseResult, Schema, SchemaAST } from 'effect'
+import { Data, Effect, Schema, SchemaAST, SchemaIssue } from 'effect'
 import type { ControllerEntry, ControllerMethodEntry } from './app'
 import { BODY_LIMIT, DecodeError, decodeError, readBody } from './wire'
 
@@ -66,27 +66,27 @@ export const matchController = (
   return undefined
 }
 
-type AnySchema = Schema.Schema<any, any, never>
+type AnySchema = Schema.Codec<any, any, never>
 
 const parts = ['params', 'query', 'body'] as const
 
 const isArray = (ast: SchemaAST.AST): boolean =>
-  SchemaAST.isTupleType(ast) ||
+  SchemaAST.isArrays(ast) ||
   (SchemaAST.isUnion(ast) && ast.types.some(isArray)) ||
-  (SchemaAST.isSuspend(ast) && isArray(ast.f()))
+  (SchemaAST.isSuspend(ast) && isArray(ast.thunk()))
 
 /** Whether `key` of the encoded object `ast` is an array: its property, else an index signature, in any union member. */
 const isArrayAt = (ast: SchemaAST.AST, key: string): boolean => {
   switch (ast._tag) {
-    case 'TypeLiteral': {
+    case 'Objects': {
       const named = ast.propertySignatures.find((p) => p.name === key)
       return named ? isArray(named.type) : ast.indexSignatures.some((s) => isArray(s.type))
     }
     case 'Union':
       return ast.types.some((member) => isArrayAt(member, key))
     case 'Suspend':
-      return isArrayAt(ast.f(), key)
-    // `encodedAST` leaves no refinement or transformation; a class is its encoded struct.
+      return isArrayAt(ast.thunk(), key)
+    // `toEncoded` leaves no refinement or transformation; a class is its encoded struct.
     default:
       return false
   }
@@ -94,7 +94,7 @@ const isArrayAt = (ast: SchemaAST.AST, key: string): boolean => {
 
 /** The URL's query for `schema`: a repeated key gives all its values when its encoded type is an array, else the last. */
 const queryOf = (url: URL, schema: AnySchema) => {
-  const ast = SchemaAST.encodedAST(schema.ast)
+  const ast = SchemaAST.toEncoded(schema.ast)
   const query: Record<string, string | string[]> = Object.create(null)
   for (const [key, value] of url.searchParams) query[key] = isArrayAt(ast, key) ? [...(query[key] ?? []), value] : value
   return query
@@ -103,9 +103,9 @@ const queryOf = (url: URL, schema: AnySchema) => {
 const isJson = (contentType: string | null) => contentType?.split(';')[0].trim().toLowerCase() === 'application/json'
 
 const notJson = (text: string) =>
-  new ParseResult.ParseError({
-    issue: new ParseResult.Pointer('body', text, new ParseResult.Type(Schema.Unknown.ast, text, 'is not valid JSON')),
-  })
+  new Schema.SchemaError(
+    new SchemaIssue.Pointer(['body'], new SchemaIssue.InvalidValue({ message: 'is not valid JSON' }, text)),
+  )
 
 /** The JSON body, checked in order: content type, size within `limit`, JSON. An empty body is `undefined`. */
 const readJson = (request: Request, limit: number) =>
@@ -133,7 +133,7 @@ const decodeInput = (
       if (body !== undefined) raw.body = body
     }
     const fields = Object.fromEntries(parts.flatMap((part) => (method[part] ? [[part, method[part]]] : [])))
-    return yield* Schema.decodeUnknown(Schema.Struct(fields), { errors: 'all' })(raw)
+    return yield* Schema.decodeUnknownEffect(Schema.Struct(fields), { errors: 'all' })(raw)
   })
 
 // Statuses whose answer has no body.
@@ -147,7 +147,7 @@ const encode = (method: ControllerMethodEntry, value: unknown, set: number | und
   Effect.gen(function* () {
     if (value instanceof Response) return value
     const status = set ?? (value === undefined ? 204 : 200)
-    const body = method.success ? yield* Effect.orDie(Schema.encode(method.success)(value)) : value
+    const body = method.success ? yield* Effect.orDie(Schema.encodeEffect(method.success)(value)) : value
     return body === undefined || NULL_BODY.has(status)
       ? new Response(null, { status })
       : Response.json(body, { status })
@@ -155,7 +155,7 @@ const encode = (method: ControllerMethodEntry, value: unknown, set: number | und
 
 /** The answer to a routing or decode failure that no `wrap` handled; any other failure stays one. */
 const unhandled = (e: unknown): Effect.Effect<Response, unknown> => {
-  if (ParseResult.isParseError(e))
+  if (Schema.isSchemaError(e))
     return Effect.succeed(Response.json(Schema.encodeSync(DecodeError)(decodeError(e)), { status: 400 }))
   if (e instanceof InvalidPathEncoding) return Effect.succeed(new Response(null, { status: 404 }))
   if (e instanceof MethodNotAllowed)
@@ -201,6 +201,6 @@ export const serveController = (
     (next, options) => (options.wrap ? options.wrap(next, request) : next),
     face,
   )
-  const answer = Effect.catchAll(wrapped, unhandled)
+  const answer = Effect.catch(wrapped, unhandled)
   return method === 'HEAD' ? Effect.map(answer, withoutBody) : answer
 }

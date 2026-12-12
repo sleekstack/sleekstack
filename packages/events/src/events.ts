@@ -7,7 +7,8 @@ export interface Event {
 
 /** An event's class: a `Schema.TaggedClass`, such as `class UserRegistered extends Schema.TaggedClass<...>()(...)`. */
 export interface EventClass<A extends Event> {
-  readonly _tag: A['_tag']
+  /** The class's tag: a `TaggedClass` given no other identifier. */
+  readonly identifier: string
   new (...args: any): A
 }
 
@@ -23,7 +24,7 @@ export interface EventBus {
 }
 
 /** The app's event bus: provided by `eventsLayer`. */
-export class Events extends Context.Tag('@sleekstack/events/Events')<Events, EventBus>() {}
+export class Events extends Context.Service<Events, EventBus>()('@sleekstack/events/Events') {}
 
 /** An in-process `Events`: listeners run in the publisher's process, in the order they subscribed. */
 export const eventsLayer: Layer.Layer<Events> = Layer.sync(Events, () => {
@@ -33,9 +34,7 @@ export const eventsLayer: Layer.Layer<Events> = Layer.sync(Events, () => {
       Effect.forEach(
         [...(listeners.get(event._tag) ?? [])],
         (listener) =>
-          Effect.catchAllCause(listener(event), (cause) =>
-            Effect.logError(`a listener of ${event._tag} failed`, cause),
-          ),
+          Effect.catchCause(listener(event), (cause) => Effect.logError(`a listener of ${event._tag} failed`, cause)),
         { discard: true },
       ),
     subscribe: (tag, listener) =>
@@ -61,10 +60,10 @@ export const listen = <A extends Event, R>(
   event: EventClass<A>,
   handler: (event: A) => Effect.Effect<void, unknown, R>,
 ): Layer.Layer<never, never, Events | R> =>
-  Layer.scopedDiscard(
+  Layer.effectDiscard(
     Effect.gen(function* () {
       const bus = yield* Events
       const context = yield* Effect.context<R>()
-      yield* bus.subscribe(event._tag, (e) => Effect.provide(handler(e as A), context))
+      yield* bus.subscribe(event.identifier, (e) => Effect.provide(handler(e as A), context))
     }),
   )

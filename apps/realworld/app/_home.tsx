@@ -43,7 +43,7 @@ export const ArticleFeed = function* ({ source }: { source: ArticleSource }) {
   const services = yield* Effect.context<ArticlesApi | Route>()
   const { pathname } = yield* Route
   const user = yield* Effect.orElseSucceed(useLoader(viewer), () => null)
-  const first = yield* Effect.either(useLoader(source.first))
+  const first = yield* Effect.result(useLoader(source.first))
   const picked = yield* useAtomValue(pageAtom)
   const pick = yield* useSetAtom(pageAtom)
   const { t } = yield* shell.use
@@ -52,11 +52,14 @@ export const ArticleFeed = function* ({ source }: { source: ArticleSource }) {
   const list = yield* useArticleList(
     { path: pathname, page, viewer: user?.username ?? null },
     Effect.provide(source.query({ limit: PAGE_SIZE, offset: page * PAGE_SIZE }), services),
-    page === 0 && first._tag === 'Right' ? first.right : undefined,
+    page === 0 && first._tag === 'Success' ? first.success : undefined,
   )
-  if (first._tag === 'Left') return <LoadFailed />
+  if (first._tag === 'Failure') return <LoadFailed />
   const toggle: Toggle | null = user
-    ? (a) => (a.favorited ? api.unfavorite({ slug: a.slug }) : api.favorite({ slug: a.slug })).pipe(Effect.tap(stale))
+    ? (a) =>
+        (a.favorited ? api.unfavorite({ slug: a.slug }) : api.favorite({ slug: a.slug })).pipe(
+          Effect.tap(() => Effect.sync(stale)),
+        )
     : null
   return (
     <>
@@ -68,7 +71,7 @@ export const ArticleFeed = function* ({ source }: { source: ArticleSource }) {
         <ArticlePreviews articles={list.data.articles} toggle={toggle} links={{ table, ...previewTargets }} />
       )}
       <Pagination
-        count={first.right.articlesCount}
+        count={first.success.articlesCount}
         size={PAGE_SIZE}
         page={page}
         onPick={(next) => pick({ path: pathname, page: next })}
@@ -119,7 +122,7 @@ const tagRoute: FeedRoute = {
 const SEARCH_MS = 250
 
 const Sidebar = function* () {
-  const tags = yield* Effect.either(useLoader(popularTags))
+  const tags = yield* Effect.result(useLoader(popularTags))
   const { t } = yield* shell.use
   const [query, setQuery] = yield* useLocal('')
   const search = yield* useDebouncer((text: string) => setQuery(text.trim().toLowerCase()), { wait: SEARCH_MS })
@@ -133,11 +136,11 @@ const Sidebar = function* () {
         placeholder={t('searchTags')}
         onInput={(e) => search.maybeExecute(e.currentTarget.value)}
       />
-      {tags._tag === 'Left' ? (
+      {tags._tag === 'Failure' ? (
         <div>{t('tagsFailed')}</div>
       ) : (
         <div class="tag-list">
-          {tags.right
+          {tags.success
             .filter((tag) => tag.toLowerCase().includes(query))
             .map((t) => (
               <Link key={t} table={table} {...tagRoute} href={tagHref(t)} class="tag-pill tag-default">

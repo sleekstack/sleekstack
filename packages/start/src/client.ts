@@ -21,7 +21,7 @@ const stub =
   (id: string, schemas: ServerServiceMethodSchemas) =>
   (input: unknown): Effect.Effect<unknown, unknown> =>
     Effect.gen(function* () {
-      const encoded = yield* Effect.mapError(Schema.encode(schemas.input)(input), decodeError)
+      const encoded = yield* Effect.mapError(Schema.encodeEffect(schemas.input)(input), decodeError)
       const response = yield* Effect.tryPromise({
         try: async (signal) => {
           const res = await fetch(prefix + id, {
@@ -77,7 +77,7 @@ export const serverClients = <const Entries extends ReadonlyArray<ServerServiceE
  * it posts the form's named fields to that method when no script has run (`a[b]` names nest); a hidden `_next` field
  * names where a success goes. Once the page's script runs, the form's `action` handles the submit instead.
  */
-export const formPost = <S>(service: Context.Tag<any, S>, method: keyof S & string) => ({
+export const formPost = <S>(service: Context.Service<any, S>, method: keyof S & string) => ({
   formaction: `${formPrefix}${service.key}.${method}`,
   formmethod: 'post',
 })

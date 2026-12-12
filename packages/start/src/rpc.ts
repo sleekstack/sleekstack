@@ -31,22 +31,22 @@ type RequirementsOf<Methods> = {
  * import { Context, Effect } from 'effect'
  *
  * const methods = { ping: (): Effect.Effect<string> => Effect.succeed('pong') }
- * class Pinger extends Context.Tag('Pinger')<Pinger, GeneratedServiceShape<typeof methods>>() {}
+ * class Pinger extends Context.Service<Pinger, GeneratedServiceShape<typeof methods>>()('Pinger') {}
  *
  * export const PingerLive = serviceLayer(Pinger, methods)
  * ```
  */
 export function serviceLayer<Id, Methods extends GeneratedMethods>(
-  tag: Context.Tag<Id, GeneratedServiceShape<NoInfer<Methods>>>,
+  tag: Context.Service<Id, GeneratedServiceShape<NoInfer<Methods>>>,
   methods: Methods,
 ): Layer.Layer<Id, never, Exclude<RequirementsOf<Methods>, RequestServices>>
 export function serviceLayer<Id, Methods extends GeneratedMethods>(
-  tag: Context.Tag<Id, GeneratedServiceShape<NoInfer<Methods>>>,
+  tag: Context.Service<Id, GeneratedServiceShape<NoInfer<Methods>>>,
   methods: Methods,
   wrap: RpcWrap | undefined,
 ): Layer.Layer<Id, never, any>
 export function serviceLayer(
-  tag: Context.Tag<any, any>,
+  tag: Context.Service<any, any>,
   methods: GeneratedMethods,
   wrap?: RpcWrap,
 ): Layer.Layer<unknown, never, any> {

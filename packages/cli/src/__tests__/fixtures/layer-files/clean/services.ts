@@ -1,4 +1,4 @@
 import { Context } from 'effect'
 
-export class Config extends Context.Tag('Config')<Config, { readonly url: string }>() {}
-export class Db extends Context.Tag('Db')<Db, { readonly url: string }>() {}
+export class Config extends Context.Service<Config, { readonly url: string }>()('Config') {}
+export class Db extends Context.Service<Db, { readonly url: string }>()('Db') {}

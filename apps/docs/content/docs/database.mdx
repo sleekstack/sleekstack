@@ -3,7 +3,7 @@ title: Database
 description: SQL on Effect with @sleekstack/db, on SQLite or Postgres, with migrations, transactions, factories and seeders.
 ---
 
-`@sleekstack/db` is the app's SQL database, built on [`@effect/sql`](https://github.com/Effect-TS/effect/tree/main/packages/sql). `Db` is its service Tag (`@effect/sql`'s `SqlClient`): a server service declares it and writes SQL as tagged templates, whose values are always bound as parameters. `sqlite(options)` is the Layer of `Db` over Node's built-in `node:sqlite`, so there is no native module to install.
+`@sleekstack/db` is the app's SQL database, built on `effect/sql`. `Db` is its service Tag (`effect/sql`'s `SqlClient`): a server service declares it and writes SQL as tagged templates, whose values are always bound as parameters. `sqlite(options)` is the Layer of `Db` over Node's built-in `node:sqlite`, so there is no native module to install.
 
 ## The database Layer
 

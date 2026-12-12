@@ -1,13 +1,14 @@
-import { Clock, Context, Effect, Layer, TestClock } from 'effect'
+import { Clock, Context, Effect, Layer } from 'effect'
+import { TestClock } from 'effect/testing'
 import { expect, it } from 'vitest'
 import { testRunner } from '../index'
 
-class Counter extends Context.Tag('Counter')<Counter, { n: number }>() {}
+class Counter extends Context.Service<Counter, { n: number }>()('Counter') {}
 
 it('builds the layer afresh for every run, with the test clock standing still', async () => {
   const run = testRunner(Layer.sync(Counter, () => ({ n: 0 })))
   const bump = Effect.map(Counter, (c) => ++c.n)
-  expect([await run(Effect.zipRight(bump, bump)), await run(bump)]).toEqual([2, 1])
+  expect([await run(Effect.andThen(bump, bump)), await run(bump)]).toEqual([2, 1])
   expect(
     await run(
       Effect.gen(function* () {

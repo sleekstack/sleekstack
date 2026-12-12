@@ -111,7 +111,7 @@ const RESERVED_SLUGS = new Set(['feed'])
 
 // SQLite's and Postgres's words for the slug's UNIQUE index refusing a row.
 const slugTaken = (error: SqlError) =>
-  /UNIQUE constraint failed: articles\.slug|articles_slug_key/.test(String(error.cause))
+  /UNIQUE constraint failed: articles\.slug|articles_slug_key/.test(String(error.reason.cause))
 
 /**
  * Runs `write` with the first free slug for `title` (`x`, `x-2`, `x-3`, ...); the UNIQUE index decides "free", and a
@@ -133,12 +133,12 @@ const withSlug = <A>(sql: Db, title: string, write: (slug: string) => Effect.Eff
 const cleanTags = (tagList: ReadonlyArray<string>) => [...new Set(tagList.map((t) => t.trim()).filter(Boolean))].sort()
 
 const setTags = (sql: Db, articleId: number, tagList: ReadonlyArray<string>) =>
-  Effect.zipRight(
+  Effect.andThen(
     sql`DELETE FROM article_tags WHERE article_id = ${articleId}`,
     Effect.forEach(
       cleanTags(tagList),
       (name) =>
-        Effect.zipRight(
+        Effect.andThen(
           sql`INSERT INTO tags (name) VALUES (${name}) ON CONFLICT DO NOTHING`,
           sql`INSERT INTO article_tags (article_id, tag_id) SELECT ${articleId}, id FROM tags WHERE name = ${name}`,
         ),
@@ -247,7 +247,7 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
 
   /** After a write that may leave a tag unused: the cached list dropped, and a prune queued. */
   get tagsChanged() {
-    return Effect.zipRight(this.cache.invalidate(TAGS), this.jobs.dispatch(new PruneTags(), { unique: true }))
+    return Effect.andThen(this.cache.invalidate(TAGS), this.jobs.dispatch(new PruneTags(), { unique: true }))
   }
 
   /** Publishes an article by the signed-in viewer, under a slug made unique from its title. */

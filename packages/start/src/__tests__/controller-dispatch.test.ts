@@ -22,14 +22,14 @@ const entry = (
   options: ControllerEntry['options'] = [],
 ): ControllerEntry => ({ route: pattern, pattern, methods, options })
 
-const params = Schema.Record({ key: Schema.String, value: Schema.String })
+const params = Schema.Record(Schema.String, Schema.String)
 const echo: ControllerMethodEntry = { params, run: ({ params }) => Effect.succeed(params) }
 const answer = (value: unknown): ControllerMethodEntry => ({ run: () => Effect.succeed(value) })
 
 // Maps every failure to a JSON 418 naming it, and marks each answer it runs.
 const wrap: Wrap = (next) =>
   next.pipe(
-    Effect.catchAll((e: { _tag: string }) => Effect.succeed(Response.json({ error: e._tag }, { status: 418 }))),
+    Effect.catch((e: { _tag: string }) => Effect.succeed(Response.json({ error: e._tag }, { status: 418 }))),
     Effect.map((res) => {
       const headers = new Headers(res.headers)
       headers.set('x-wrapped', '1')

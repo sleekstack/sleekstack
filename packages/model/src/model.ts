@@ -12,7 +12,7 @@ import type { Effect, Schema } from 'effect'
  * `schema` and `create` are pure. `src` carries both the seed and any context; `void` when there is neither.
  */
 export type DraftSpec<D, Dto, Src = void, E = never, R = never> = {
-  schema(src: Src): Schema.Schema<D, D>
+  schema(src: Src): Schema.Codec<D, D>
   create(src: Src): D
   toDto(draft: D, src: Src): Effect.Effect<Dto, E, R>
 }

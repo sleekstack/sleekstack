@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { Atom, makeAtomStore, Result } from '@sleekstack/core'
-import { Cause, Context, Data, Deferred, Effect, Either, Layer, Option, ParseResult, Schema } from 'effect'
+import { Cause, Context, Data, Deferred, Effect, Layer, Option, Result as EffectResult, Schema } from 'effect'
 const act = async <T>(f: () => T | Promise<T>): Promise<T> => await f()
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { mount, type Mounted, Store, useAction, useAtomValue, useFormStatus } from '@sleekstack/ui'
@@ -22,13 +22,15 @@ type Profile = { readonly name: string; readonly age: number }
 type ProfileForm = { readonly name: string; readonly age: string }
 type ProfileBody = { readonly name: string; readonly age: number; readonly at: number }
 
-class Clock extends Context.Tag('Clock')<Clock, { readonly now: number }>() {}
+class Clock extends Context.Service<Clock, { readonly now: number }>()('Clock') {}
 class Rejected extends Data.TaggedError('Rejected')<{}> {}
 
 const count = { decodes: 0 }
 const ProfileFormSchema = Schema.Struct({
-  name: Schema.String.pipe(Schema.filter((s) => (count.decodes++, s.trim() !== '' || 'Enter a name'))),
-  age: Schema.String.pipe(Schema.pattern(/^\d+$/, { message: () => 'Enter a number' })),
+  name: Schema.String.pipe(
+    Schema.check(Schema.makeFilter((s) => (count.decodes++, s.trim() !== '' || 'Enter a name'))),
+  ),
+  age: Schema.String.pipe(Schema.check(Schema.isPattern(/^\d+$/, { message: 'Enter a number' }))),
 })
 
 const ProfileDraft = {
@@ -165,7 +167,7 @@ describe('useDraft', () => {
     const { store, draft } = await editor()
     const run = (e: ReturnType<ProfileDraftAtoms['toDto']>) =>
       Effect.runPromise(
-        Effect.either(e.pipe(Effect.provideService(Clock, { now: 7 }), Effect.provideService(Store, store))),
+        Effect.result(e.pipe(Effect.provideService(Clock, { now: 7 }), Effect.provideService(Store, store))),
       )
     expect(store.get(draft.errors)).toEqual({})
     expect(store.get(draft.valid)).toBe(true)
@@ -173,12 +175,12 @@ describe('useDraft', () => {
     store.set(draft.value, { name: ' ', age: 'x' })
     expect(store.get(draft.errors)).toEqual({ name: ['Enter a name'], age: ['Enter a number'] })
     expect(store.get(draft.valid)).toBe(false)
-    expect(Either.getLeft(await run(draft.toDto()))).toEqual(Option.some(expect.any(ParseResult.ParseError)))
+    expect(EffectResult.getFailure(await run(draft.toDto()))).toEqual(Option.some(expect.any(Schema.SchemaError)))
 
     store.set(draft.value, { name: ' Grace ', age: '7' })
-    expect(await run(draft.toDto())).toEqual(Either.right({ name: 'Grace', age: 7, at: 7 }))
+    expect(await run(draft.toDto())).toEqual(EffectResult.succeed({ name: 'Grace', age: 7, at: 7 }))
     store.set(draft.field('name'), 'reject')
-    expect(await run(draft.toDto())).toEqual(Either.left(new Rejected()))
+    expect(await run(draft.toDto())).toEqual(EffectResult.fail(new Rejected()))
   })
 
   it('R8: a re-run reuses the Draft and its field atoms; another spec re-seeds', async () => {
@@ -275,7 +277,7 @@ describe('useDraft composition', () => {
   it("R9: a Form Action handler yields draft.toDto() into useAction's Result; useFormStatus reads its pending state", async () => {
     const model = Atom.make<Profile>({ name: 'Ada', age: 36 })
     const gate = Effect.runSync(Deferred.make<void>())
-    const seen: Array<Result.Result<ProfileBody, ParseResult.ParseError | Rejected>> = []
+    const seen: Array<Result.Result<ProfileBody, Schema.SchemaError | Rejected>> = []
     let draft!: ProfileDraftAtoms
     const Form = function* () {
       draft = yield* useDraft(ProfileDraft, model)
@@ -293,14 +295,14 @@ describe('useDraft composition', () => {
     const out = () => container.querySelector('output')!.textContent
     const failure = () => {
       const r = seen.at(-1)!
-      return Result.isFailure(r) ? Option.getOrThrow(Cause.failureOption(r.cause)) : undefined
+      return Result.isFailure(r) ? Option.getOrThrow(Cause.findErrorOption(r.cause)) : undefined
     }
 
     store.set(draft.field('age'), 'x')
     await submit()
     await flush()
     expect(out()).toBe('Failure:false')
-    expect(failure()).toBeInstanceOf(ParseResult.ParseError)
+    expect(failure()).toBeInstanceOf(Schema.SchemaError)
 
     store.set(draft.field('age'), '37')
     store.set(draft.field('name'), 'reject')

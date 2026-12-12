@@ -60,7 +60,7 @@
   },
   "peerDependencies": {
     "@sleekstack/ui": "workspace:*",
-    "effect": "^3.22.6",
+    "effect": "^4.2.1",
     "vite": "^8.1.6"
   },
   "devDependencies": {
@@ -72,7 +72,7 @@
     "@types/mdast": "^4.0.4",
     "@types/node": "^22.20.1",
     "@vitejs/plugin-react": "^6.0.2",
-    "effect": "^3.22.6",
+    "effect": "^4.2.1",
     "jsdom": "^29.1.1",
     "vite": "^8.1.6",
     "vitest": "^4.1.12"

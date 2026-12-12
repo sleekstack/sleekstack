@@ -1,7 +1,7 @@
 import { Effect, Schema } from 'effect'
 
 /** Field errors keyed by field name, as the RealWorld `{errors: {...}}` body carries them. */
-const FieldErrors = Schema.Record({ key: Schema.String, value: Schema.Array(Schema.String) })
+const FieldErrors = Schema.Record(Schema.String, Schema.Array(Schema.String))
 
 /** The input breaks a rule (blank field, taken email or username): REST 422. */
 export class ValidationError extends Schema.TaggedError<ValidationError>()('ValidationError', {

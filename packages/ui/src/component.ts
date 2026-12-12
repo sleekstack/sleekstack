@@ -1,4 +1,4 @@
-import { Cause, Effect, Exit, Layer, Option, Runtime } from 'effect'
+import { Cause, Context, Effect, Exit, Layer, Option, Result } from 'effect'
 import type { Node } from './node'
 
 /** A component: props in, an `Effect` of the rendered `Node` out. */
@@ -11,23 +11,23 @@ export type Component<P, E, R> = (props: P) => Effect.Effect<Node, E, R>
 export const runToNode = async <E, A, LE>(
   app: Effect.Effect<Node, E, A>,
   layer: Layer.Layer<A, LE, never>,
-  { onError, runtime = Runtime.defaultRuntime }: RunOptions = {},
-): Promise<Node> => nodeOrThrow(await Runtime.runPromiseExit(runtime)(Effect.provide(app, layer)), onError)
+  { onError, runtime = Context.empty() }: RunOptions = {},
+): Promise<Node> => nodeOrThrow(await Effect.runPromiseExitWith(runtime)(Effect.provide(app, layer)), onError)
 
-/** How a render runs: `runtime` (default: Effect's) supplies the fibers' FiberRefs, tracer and base services. */
+/** How a render runs: `runtime` (default: empty) supplies the fibers' base services and references, such as the tracer. */
 export interface RunOptions {
   readonly onError?: (cause: Cause.Cause<unknown>) => void
-  readonly runtime?: Runtime.Runtime<never>
+  readonly runtime?: Context.Context<never>
 }
 
 /** A render exit's node, or its original failure / defect thrown (never a `FiberFailure`); `onError` gets the cause. */
 export const nodeOrThrow = (exit: Exit.Exit<Node, unknown>, onError?: (cause: Cause.Cause<unknown>) => void): Node => {
   if (Exit.isSuccess(exit)) return exit.value
   if (onError) safeReport(exit.cause, onError)
-  const failure = Cause.failureOption(exit.cause)
+  const failure = Cause.findErrorOption(exit.cause)
   if (Option.isSome(failure)) throw failure.value
-  const defect = Cause.dieOption(exit.cause)
-  if (Option.isSome(defect)) throw defect.value
+  const defect = Cause.findDefect(exit.cause)
+  if (Result.isSuccess(defect)) throw defect.success
   throw Cause.squash(exit.cause)
 }
 

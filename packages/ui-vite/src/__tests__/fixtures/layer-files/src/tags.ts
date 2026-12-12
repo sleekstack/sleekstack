@@ -1,5 +1,5 @@
 import { Context } from 'effect'
 
-export class Config extends Context.Tag('Config')<Config, { readonly greeting: string }>() {}
-export class Db extends Context.Tag('Db')<Db, { readonly greeting: string }>() {}
-export class Greeter extends Context.Tag('Greeter')<Greeter, { readonly greet: (name: string) => string }>() {}
+export class Config extends Context.Service<Config, { readonly greeting: string }>()('Config') {}
+export class Db extends Context.Service<Db, { readonly greeting: string }>()('Db') {}
+export class Greeter extends Context.Service<Greeter, { readonly greet: (name: string) => string }>()('Greeter') {}

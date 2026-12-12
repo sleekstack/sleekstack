@@ -36,7 +36,7 @@ export interface MailerService {
 }
 
 /** The app's mailer: `smtpMailer`, `logMailer` or `memoryMailer`. */
-export class Mailer extends Context.Tag('@sleekstack/mail/Mailer')<Mailer, MailerService>() {}
+export class Mailer extends Context.Service<Mailer, MailerService>()('@sleekstack/mail/Mailer') {}
 
 /** The options every mailer takes. */
 export interface MailerOptions {
@@ -112,7 +112,7 @@ export const logMailer = (options: LogMailerOptions): Layer.Layer<Mailer> =>
   )
 
 /** The messages a `memoryMailer` sent, oldest first. */
-export class SentMail extends Context.Tag('@sleekstack/mail/SentMail')<SentMail, ReadonlyArray<Message>>() {}
+export class SentMail extends Context.Service<SentMail, ReadonlyArray<Message>>()('@sleekstack/mail/SentMail') {}
 
 /** A `Mailer` that keeps every message in memory, read from `SentMail`: for tests. */
 export const memoryMailer = (options: MailerOptions): Layer.Layer<Mailer | SentMail> =>
@@ -135,7 +135,7 @@ export interface SmtpMailerOptions extends MailerOptions {
 
 /** A `Mailer` that sends over SMTP; the connection closes with the Layer's scope. */
 export const smtpMailer = (options: SmtpMailerOptions): Layer.Layer<Mailer> =>
-  Layer.scoped(
+  Layer.effect(
     Mailer,
     Effect.map(
       Effect.acquireRelease(

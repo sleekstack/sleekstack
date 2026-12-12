@@ -1,7 +1,7 @@
-import { Cause, Context, Data, Effect, Layer, Option, Runtime } from 'effect'
+import { Cause, Context, Data, Effect, Layer, Option } from 'effect'
 
 /** The incoming request, read-only: method, url and headers. Its body belongs to the stage that answers it. */
-export class Request extends Context.Tag('@sleekstack/start/Request')<Request, globalThis.Request>() {}
+export class Request extends Context.Service<Request, globalThis.Request>()('@sleekstack/start/Request') {}
 
 /** `Set-Cookie` attributes. */
 export interface CookieOptions {
@@ -32,7 +32,7 @@ export interface CookieJar {
 }
 
 /** The request's cookies, readable and settable; the response carries what was set. */
-export class Cookies extends Context.Tag('@sleekstack/start/Cookies')<Cookies, CookieJar>() {}
+export class Cookies extends Context.Service<Cookies, CookieJar>()('@sleekstack/start/Cookies') {}
 
 /** A status given to `ResponseStatus.set` that is not an integer from 200 to 599: a programmer error, so a defect. */
 export class InvalidStatus extends Data.TaggedError('InvalidStatus')<{ readonly status: number }> {}
@@ -43,10 +43,14 @@ export class InvalidStatus extends Data.TaggedError('InvalidStatus')<{ readonly 
  * Controller answer that is a `Response` or that `wrap` maps from a failure. A status that is not an integer from 200
  * to 599 dies with `InvalidStatus`.
  */
-export class ResponseStatus extends Effect.Tag('@sleekstack/start/ResponseStatus')<
+export class ResponseStatus extends Context.Service<
   ResponseStatus,
   { readonly set: (status: number) => Effect.Effect<void> }
->() {}
+>()('@sleekstack/start/ResponseStatus') {
+  /** Sets the answer's status: `yield* ResponseStatus.set(201)`. */
+  static readonly set = (status: number): Effect.Effect<void, never, ResponseStatus> =>
+    ResponseStatus.use((s) => s.set(status))
+}
 
 /**
  * The client's address: the last `X-Forwarded-For` entry, the one the server or the closest proxy adds (an earlier one
@@ -59,10 +63,9 @@ export const clientAddress: Effect.Effect<string | undefined> = Effect.map(Effec
 )
 
 /** The request's queue of work for after its response: what `after` adds to. */
-export class After extends Context.Tag('@sleekstack/start/After')<
-  After,
-  { readonly add: (run: () => void) => void }
->() {}
+export class After extends Context.Service<After, { readonly add: (run: () => void) => void }>()(
+  '@sleekstack/start/After',
+) {}
 
 /**
  * Runs `work` once the request's response is ready: the answer never waits for it, and a failure is logged, never the
@@ -70,11 +73,11 @@ export class After extends Context.Tag('@sleekstack/start/After')<
  * must survive a restart is a job (`@sleekstack/jobs`), which `work` may queue.
  */
 export const after = <E, R>(work: Effect.Effect<void, E, R>): Effect.Effect<void, never, R> =>
-  Effect.flatMap(Effect.runtime<R>(), (runtime) => {
+  Effect.flatMap(Effect.context<R>(), (runtime) => {
     const run = () =>
-      void Runtime.runFork(runtime)(
-        Effect.catchAllCause(work, (cause) =>
-          Cause.isInterruptedOnly(cause) ? Effect.void : Effect.logError('after() failed', cause),
+      void Effect.runForkWith(runtime)(
+        Effect.catchCause(work, (cause) =>
+          Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.logError('after() failed', cause),
         ),
       )
     return Effect.map(Effect.serviceOption(After), (queue) => (Option.isSome(queue) ? queue.value.add(run) : run()))

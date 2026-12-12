@@ -10,15 +10,24 @@ const APP = '<div id="app"></div>'
 // which the router's extensionless dist imports do not satisfy.
 const HEAD_HEADER = 'x-sleek-head'
 
-/** The web `Request` for a Node request. The socket's address goes last in `X-Forwarded-For`, as a proxy adds it. */
-export const toRequest = (req: IncomingMessage): Request => {
+const urlOf = (req: IncomingMessage, publicOrigin?: string): URL => {
+  const target = req.url ?? '/'
+  if (publicOrigin === undefined) return new URL(target, `http://${req.headers.host ?? 'localhost'}`)
+  const url = target.startsWith('/') ? new URL(publicOrigin + target) : new URL(target, publicOrigin)
+  if (url.origin !== publicOrigin) throw new TypeError('Request target does not match publicOrigin')
+  return url
+}
+
+const requestAt = (req: IncomingMessage, url: URL): Request => {
   const headers = new Headers()
   for (const [name, value] of Object.entries(req.headers)) for (const v of [value ?? []].flat()) headers.append(name, v)
   if (req.socket?.remoteAddress) headers.append('x-forwarded-for', req.socket.remoteAddress)
   const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : (Readable.toWeb(req) as ReadableStream)
-  const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
   return new Request(url, { method: req.method, headers, body, duplex: 'half' } as RequestInit)
 }
+
+/** The web `Request` for a Node request. The socket's address goes last in `X-Forwarded-For`, as a proxy adds it. */
+export const toRequest = (req: IncomingMessage): Request => requestAt(req, urlOf(req))
 
 /** Writes `response` to `res`, its body chunk by chunk as it comes; a client that leaves cancels it. */
 export const send = (response: Response, res: ServerResponse): void => {
@@ -87,6 +96,8 @@ export interface ServeOptions {
   readonly port?: number
   /** Default: `HOST`, else every interface. */
   readonly host?: string
+  /** The external HTTP(S) origin for a server behind a reverse proxy. Forwarded origin headers are not trusted. */
+  readonly publicOrigin?: string
 }
 
 /**
@@ -95,6 +106,13 @@ export interface ServeOptions {
  * its pages inside the template.
  */
 export const serve = (app: Start, options: ServeOptions): Server => {
+  let publicOrigin: string | undefined
+  if (options.publicOrigin !== undefined) {
+    const origin = URL.parse(options.publicOrigin)
+    if (!origin || !/^https?:\/\/[^\s/@?#\\]+\/?$/i.test(options.publicOrigin))
+      throw new TypeError('publicOrigin must be an HTTP(S) origin without credentials, path, query or fragment')
+    publicOrigin = origin.origin
+  }
   const root = resolve(options.client instanceof URL ? fileURLToPath(options.client) : options.client)
   const document = readFileSync(join(root, 'index.html'), 'utf8')
   const fileOf = (pathname: string) => {
@@ -108,7 +126,16 @@ export const serve = (app: Start, options: ServeOptions): Server => {
     return statSync(file, { throwIfNoEntry: false })?.isFile() ? file : undefined
   }
   const server = createServer((req, res) => {
-    const pathname = new URL(req.url ?? '/', 'http://x').pathname
+    let request: Request
+    let pathname: string
+    try {
+      const url = urlOf(req, publicOrigin)
+      pathname = url.pathname
+      request = requestAt(req, url)
+    } catch {
+      res.statusCode = 400
+      return void res.end()
+    }
     const file = req.method === 'GET' || req.method === 'HEAD' ? fileOf(pathname) : undefined
     if (file) {
       res.setHeader('content-type', TYPES[extname(file)] ?? 'application/octet-stream')
@@ -120,7 +147,7 @@ export const serve = (app: Start, options: ServeOptions): Server => {
       return void createReadStream(file).pipe(res)
     }
     app
-      .fetch(toRequest(req))
+      .fetch(request)
       .then((response) => send(inDocument(response, document), res))
       .catch((error: unknown) => {
         console.error(error)

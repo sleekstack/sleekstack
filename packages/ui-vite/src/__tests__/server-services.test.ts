@@ -6,7 +6,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { TaggedErrorSchema, TypeSchema } from '@sleekstack/analyze'
-import { Either, Schema } from 'effect'
+import { Result, Schema, SchemaTransformation } from 'effect'
 import ts from 'typescript'
 import { build, createServer, type InlineConfig, type Plugin, type ViteDevServer } from 'vite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -59,13 +59,14 @@ describe('the printed Schemas over the wire', () => {
   const none = { kind: 'undefined' } as const
   const alias = (_file: string, name: string) => name
   class Invalid extends Schema.TaggedError<Invalid>()('Invalid', {
-    errors: Schema.Record({ key: Schema.String, value: Schema.Array(Schema.String) }),
+    errors: Schema.Record(Schema.String, Schema.Array(Schema.String)),
   }) {}
   const schemaOf = (description: TypeSchema | TaggedErrorSchema) =>
-    new Function('Schema', 'Invalid', `return ${printSchema(description, alias)}`)(Schema, Invalid) as Schema.Schema<
-      any,
-      any
-    >
+    new Function('Schema', 'SchemaTransformation', 'Invalid', `return ${printSchema(description, alias)}`)(
+      Schema,
+      SchemaTransformation,
+      Invalid,
+    ) as Schema.Codec<any, any>
   // Each value goes through the Schema's encode, JSON text and decode, as a call does.
   const roundTrip = (description: TypeSchema | TaggedErrorSchema, value: unknown) => {
     const schema = schemaOf(description)
@@ -131,9 +132,9 @@ describe('the printed Schemas over the wire', () => {
   ])(
     'the %s string codec reads a path or query value from its text, and nothing else',
     (_, description, read, refused) => {
-      const decode = Schema.decodeUnknownEither(schemaOf(description))
-      expect(read.map(([text]) => Either.getOrThrow(decode(text)))).toEqual(read.map(([, value]) => value))
-      expect(refused.filter((text) => Either.isRight(decode(text)))).toEqual([])
+      const decode = Schema.decodeUnknownResult(schemaOf(description))
+      expect(read.map(([text]) => Result.getOrThrow(decode(text)))).toEqual(read.map(([, value]) => value))
+      expect(refused.filter((text) => Result.isSuccess(decode(text)))).toEqual([])
     },
   )
 
@@ -160,7 +161,7 @@ describe('printSchema', () => {
     [{ kind: 'literal', value: 'a' }, 'Schema.Literal("a")'],
     [{ kind: 'literal', value: 1 }, 'Schema.Literal(1)'],
     [{ kind: 'literal', value: true }, 'Schema.Literal(true)'],
-    [{ kind: 'union', members: [str, { kind: 'null' }] }, 'Schema.Union(Schema.String, Schema.Null)'],
+    [{ kind: 'union', members: [str, { kind: 'null' }] }, 'Schema.Union([Schema.String, Schema.Null])'],
     [{ kind: 'array', readonly: true, element: str }, 'Schema.Array(Schema.String)'],
     [{ kind: 'array', readonly: false, element: str }, 'Schema.mutable(Schema.Array(Schema.String))'],
     [{ kind: 'object', properties: [] }, 'Schema.Struct({})'],
@@ -182,7 +183,7 @@ describe('printSchema', () => {
           { name: 'b', optional: false, type: { kind: 'union', members: [str, { kind: 'undefined' }] } },
         ],
       },
-      'Schema.Struct({ "a": Schema.optional(Schema.Undefined), "b": Schema.optional(Schema.Union(Schema.String, Schema.Undefined)) })',
+      'Schema.Struct({ "a": Schema.optional(Schema.Undefined), "b": Schema.optional(Schema.Union([Schema.String, Schema.Undefined])) })',
     ],
     [
       { kind: 'taggedError', name: 'Missing', file: 'src/errors.ts', fields: [] },
@@ -196,14 +197,14 @@ describe('printSchema', () => {
     [{ kind: 'ref', file: 'schemas.ts', name: 'User' }, 'User@schemas.ts'],
     [
       { kind: 'number', codec: 'string' },
-      'Schema.transform(Schema.String.pipe(Schema.pattern(/^-?\\d+(\\.\\d+)?$/)), Schema.Finite, { strict: true, decode: Number, encode: String })',
+      'Schema.String.check(Schema.isPattern(/^-?\\d+(\\.\\d+)?$/)).pipe(Schema.decodeTo(Schema.Finite, SchemaTransformation.numberFromString))',
     ],
-    [{ kind: 'boolean', codec: 'string' }, 'Schema.BooleanFromString'],
-    [{ kind: 'record', readonly: true, value: str }, 'Schema.Record({ key: Schema.String, value: Schema.String })'],
     [
-      { kind: 'record', readonly: false, value: str },
-      'Schema.mutable(Schema.Record({ key: Schema.String, value: Schema.String }))',
+      { kind: 'boolean', codec: 'string' },
+      "Schema.Literals(['true', 'false']).pipe(Schema.decodeTo(Schema.Boolean, SchemaTransformation.transform({ decode: (s) => s === 'true', encode: String })))",
     ],
+    [{ kind: 'record', readonly: true, value: str }, 'Schema.Record(Schema.String, Schema.String)'],
+    [{ kind: 'record', readonly: false, value: str }, 'Schema.mutable(Schema.Record(Schema.String, Schema.String))'],
   ])('%j prints %s', (description, expected) => expect(printSchema(description, alias)).toBe(expected))
 })
 
@@ -493,14 +494,14 @@ export const n: number = app
     expect(await call('/users/7', json({ name: '' }))).toEqual([422, ''])
     // The module the entry came from.
     expect(await load(SERVER_APP)).toMatchInlineSnapshot(`
-      "import { Schema } from 'effect'
+      "import { Schema, SchemaTransformation } from 'effect'
       import { bind, segments } from '@sleekstack/router'
       import * as $0 from "<root>/app/_defaults.ts"
       import * as $1 from "<root>/app/users/[id]/route.ts"
       import { Name as Name_2 } from "<root>/src/schemas.ts"
       const options = (file, m) => ({ file, wrap: m.wrap })
       const controllers = [
-        { route: "/users/[id]", pattern: "/users/:id", methods: { GET: { run: $1.GET, params: Schema.Struct({ "id": Schema.transform(Schema.String.pipe(Schema.pattern(/^-?\\d+(\\.\\d+)?$/)), Schema.Finite, { strict: true, decode: Number, encode: String }) }), query: Schema.Struct({ "tags": Schema.optional(Schema.Union(Schema.Undefined, Schema.Array(Schema.String))), "full": Schema.optional(Schema.Union(Schema.Undefined, Schema.BooleanFromString)) }), success: Schema.Struct({ "id": Schema.Number, "tags": Schema.Array(Schema.String), "full": Schema.Boolean }) }, PUT: { run: $1.PUT, params: Schema.Struct({ "id": Schema.transform(Schema.String.pipe(Schema.pattern(/^-?\\d+(\\.\\d+)?$/)), Schema.Finite, { strict: true, decode: Number, encode: String }) }), body: Schema.Struct({ "name": Name_2 }) } }, options: [options("app/_defaults.ts", $0), options("app/users/[id]/route.ts", $1)] },
+        { route: "/users/[id]", pattern: "/users/:id", methods: { GET: { run: $1.GET, params: Schema.Struct({ "id": Schema.String.check(Schema.isPattern(/^-?\\d+(\\.\\d+)?$/)).pipe(Schema.decodeTo(Schema.Finite, SchemaTransformation.numberFromString)) }), query: Schema.Struct({ "tags": Schema.optional(Schema.Union([Schema.Undefined, Schema.Array(Schema.String)])), "full": Schema.optional(Schema.Union([Schema.Undefined, Schema.Literals(['true', 'false']).pipe(Schema.decodeTo(Schema.Boolean, SchemaTransformation.transform({ decode: (s) => s === 'true', encode: String })))])) }), success: Schema.Struct({ "id": Schema.Number, "tags": Schema.Array(Schema.String), "full": Schema.Boolean }) }, PUT: { run: $1.PUT, params: Schema.Struct({ "id": Schema.String.check(Schema.isPattern(/^-?\\d+(\\.\\d+)?$/)).pipe(Schema.decodeTo(Schema.Finite, SchemaTransformation.numberFromString)) }), body: Schema.Struct({ "name": Name_2 }) } }, options: [options("app/_defaults.ts", $0), options("app/users/[id]/route.ts", $1)] },
       ]
       export default {
         controllers,
@@ -846,7 +847,7 @@ describe('RPC Files', () => {
   it('generate the Tag, the registry entry, the implementation Layer and the client, sharing one Tag object', async () => {
     const { server, src, load } = await serve({ ...serverApp, ...rpcApp })
     expect(await load(RPC)).toBe(
-      `import { Context } from 'effect'\nexport const Comments = Context.GenericTag("Comments")\n`,
+      `import { Context } from 'effect'\nexport const Comments = Context.Service("Comments")\n`,
     )
     expect(await load(REGISTRY)).toMatch(
       /import \{ Comments as (Comments_\d+) \} from "virtual:sleek\/rpc"\n[^]*\{ tag: \1, methods: \{ "add": [^]*"delete": \{ input: Schema\.Number, success: Schema\.Void, error: taggedError\(CommentMissing_\d+, \{ "id": Schema\.Number \}\) \}/,
@@ -863,7 +864,7 @@ describe('RPC Files', () => {
     expect(services.map((s: { entry: { tag: unknown } }) => s.entry.tag)).toEqual([Comments])
     expect(services[0].entry.tag).toBe(Comments)
     const client = await Effect.runPromise(Effect.scoped(Layer.build((await server.ssrLoadModule(CLIENT)).default)))
-    expect(Object.keys(Context.unsafeGet(client, Comments)).sort()).toEqual(['add', 'delete', 'list'])
+    expect(Object.keys(Context.getUnsafe(client, Comments)).sort()).toEqual(['add', 'delete', 'list'])
 
     // The wire id is <Service>.<method>; a cross-origin call is refused.
     const { app } = await server.ssrLoadModule(path.join(src, 'server.ts'))

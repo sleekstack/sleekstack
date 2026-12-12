@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { Atom, makeAtomStore, Result } from '@sleekstack/core'
-import { Cause, Deferred, Effect, Layer, Option, ParseResult, Schema } from 'effect'
+import { Cause, Deferred, Effect, Layer, Option, Schema } from 'effect'
 import { act } from './helpers/act'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type ActionEvent, mount, type Mounted, useAction, useAtomValue, useFormStatus, useOptimistic } from '../index'
@@ -103,25 +103,23 @@ describe('useAction / useFormStatus', () => {
     await submit()
     await flush()
     const r = seen.at(-1)!
-    expect(Result.isFailure(r) && Cause.failureOption(r.cause)).toEqual(Option.some('nope'))
+    expect(Result.isFailure(r) && Cause.findErrorOption(r.cause)).toEqual(Option.some('nope'))
     expect(container.querySelector('output')!.textContent).toBe('Failure:false')
     expect(onError).not.toHaveBeenCalled()
   })
 
-  it('a Schema decode failure of formData is a typed ParseError failure', async () => {
-    const Input = Schema.Struct({ n: Schema.NumberFromString })
-    const seen: Array<Result.Result<unknown, ParseResult.ParseError>> = []
+  it('a Schema decode failure of formData is a typed SchemaError failure', async () => {
+    const Input = Schema.Struct({ n: Schema.FiniteFromString })
+    const seen: Array<Result.Result<unknown, Schema.SchemaError>> = []
     await go(
       jsx(
-        form((e) => Schema.decodeUnknown(Input)(Object.fromEntries(e.formData)), seen),
+        form((e) => Schema.decodeUnknownEffect(Input)(Object.fromEntries(e.formData)), seen),
         {},
       ),
     ).then((m) => m.submit())
     await flush()
     const r = seen.at(-1)!
-    expect(Result.isFailure(r) && Option.getOrThrow(Cause.failureOption(r.cause))).toBeInstanceOf(
-      ParseResult.ParseError,
-    )
+    expect(Result.isFailure(r) && Option.getOrThrow(Cause.findErrorOption(r.cause))).toBeInstanceOf(Schema.SchemaError)
   })
 })
 

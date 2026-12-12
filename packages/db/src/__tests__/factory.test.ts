@@ -13,7 +13,7 @@ const run = <A, E>(effect: Effect.Effect<A, E, Db>) =>
     ),
   )
 
-const User = Schema.Struct({ name: Schema.String, age: Schema.Int.pipe(Schema.positive()) })
+const User = Schema.Struct({ name: Schema.String, age: Schema.Int.check(Schema.isGreaterThan(0)) })
 const users = () =>
   factory({
     schema: User,
@@ -28,7 +28,7 @@ describe('factory', () => {
       { name: 'user1', age: 30 },
       { name: 'user2', age: 7 },
     ])
-    expect(() => f.make({ age: -1 })).toThrow(/positive/)
+    expect(() => f.make({ age: -1 })).toThrow(/greater than 0/)
   })
 
   it('creates one or many records through its create', async () => {
@@ -55,7 +55,7 @@ describe('seed', () => {
       Effect.gen(function* () {
         const first = yield* seed({ '0002_b': insert('b'), '0001_a': insert('a') })
         const again = yield* seed({ '0001_a': insert('a'), '0002_b': insert('b') })
-        const failed = yield* Effect.flip(seed({ '0003_bad': Effect.zipRight(insert('c'), Effect.fail('boom')) }))
+        const failed = yield* Effect.flip(seed({ '0003_bad': Effect.andThen(insert('c'), Effect.fail('boom')) }))
         const names = yield* Effect.flatMap(Db, (sql) => sql<{ name: string }>`SELECT name FROM users ORDER BY rowid`)
         return [first, again, failed, names.map((r) => r.name)]
       }),

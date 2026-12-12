@@ -1,7 +1,7 @@
 import { Context, Duration, Effect, Option, Schema } from 'effect'
 
 /** How long an entry lives: a `Duration` input such as `'1 hour'`. */
-export type Ttl = Duration.DurationInput
+export type Ttl = Duration.Input
 
 /** The options of `cached`. */
 export interface CachedOptions<A, I> {
@@ -10,7 +10,7 @@ export interface CachedOptions<A, I> {
   /** How long the entry lives. */
   readonly ttl: Ttl
   /** Encodes the value to JSON and decodes it back; an entry that no longer decodes is a miss. */
-  readonly schema: Schema.Schema<A, I>
+  readonly schema: Schema.Codec<A, I>
   /** The tags `invalidate` drops the entry by. */
   readonly tags?: ReadonlyArray<string>
 }
@@ -44,7 +44,7 @@ export interface CacheService extends CacheStore {
 }
 
 /** The app's cache: `memoryCache` or `databaseCache`. */
-export class Cache extends Context.Tag('@sleekstack/cache/Cache')<Cache, CacheService>() {}
+export class Cache extends Context.Service<Cache, CacheService>()('@sleekstack/cache/Cache') {}
 
 /** A `CacheService` over `store`. */
 export const makeCache = (store: CacheStore): CacheService => ({
@@ -53,12 +53,17 @@ export const makeCache = (store: CacheStore): CacheService => ({
     <A, I>({ key, ttl, schema, tags = [] }: CachedOptions<A, I>) =>
     <E, R>(effect: Effect.Effect<A, E, R>) =>
       Effect.gen(function* () {
-        const json = Schema.parseJson(schema)
+        const json = Schema.fromJsonString(schema)
         const hit = Option.flatMap(yield* store.get(key), Schema.decodeOption(json))
         if (Option.isSome(hit)) return hit.value
         // shortcut: concurrent misses each run `effect`; add a per-key lock if one is expensive.
         const value = yield* effect
-        yield* store.set(key, yield* Effect.orDie(Schema.encode(json)(value)), Duration.decode(ttl), tags)
+        yield* store.set(
+          key,
+          yield* Effect.orDie(Schema.encodeEffect(json)(value)),
+          Duration.fromInputUnsafe(ttl),
+          tags,
+        )
         return value
       }),
 })

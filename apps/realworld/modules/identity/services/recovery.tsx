@@ -30,7 +30,7 @@ interface Row {
 
 const userRow = (id: number | string) =>
   Effect.flatMap(Db, (sql) => sql<Row>`SELECT * FROM users WHERE id = ${id}`).pipe(
-    Effect.map((rows) => Option.fromNullable(rows[0])),
+    Effect.map((rows) => Option.fromNullishOr(rows[0])),
     Effect.orDie,
   )
 
@@ -84,15 +84,24 @@ export const sendPasswordReset = (job: SendPasswordReset) =>
 export const resetPassword = (input: { readonly token: string; readonly password: string }) =>
   Effect.gen(function* () {
     yield* requireFields({ password: input.password })
+    let verifiedHash: string | undefined
     const id = yield* verifyOneTime(input.token, {
       purpose: RESET,
-      state: (sub) => Effect.map(userRow(sub), Option.map(resetState)),
+      state: (sub) =>
+        Effect.map(userRow(sub), (row) => {
+          const state = Option.map(row, resetState)
+          verifiedHash = Option.getOrUndefined(state)
+          return state
+        }),
     }).pipe(Effect.catchTag('InvalidToken', () => Effect.fail(invalidLink())))
+    if (verifiedHash === undefined) return yield* invalidLink()
     const hash = yield* hashPassword(input.password)
-    yield* Effect.flatMap(
-      Db,
-      (sql) => sql`UPDATE users SET password_hash = ${hash}, session_epoch = session_epoch + 1 WHERE id = ${id}`,
-    ).pipe(Effect.orDie)
+    const sql = yield* Db
+    const updated = yield* sql`
+      UPDATE users SET password_hash = ${hash}, session_epoch = session_epoch + 1
+      WHERE id = ${id} AND password_hash = ${verifiedHash}
+      RETURNING id`.pipe(Effect.orDie)
+    if (updated.length === 0) return yield* invalidLink()
   })
 
 /** Mails the confirm link, valid for three days and spent by the confirmation or an email change. */

@@ -16,7 +16,7 @@ const pushedIn = (store: AtomStore) => {
   return pushed
 }
 
-// Loaders and services decode a comment with the same Schema, so a `ParseError` here is a defect.
+// Loaders and services decode a comment with the same Schema, so a `SchemaError` here is a defect.
 /** Pushes `comment`, a loaded or posted one, into the map. */
 export const pushComment = (comment: Comment) =>
   Effect.flatMap(Store, (store) => {

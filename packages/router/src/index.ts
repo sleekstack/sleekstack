@@ -38,7 +38,7 @@ export interface Match<T extends RouteTable = RouteTable, K extends keyof T & st
 }
 
 /** The matched route, provided around the page by `routeLayer`. */
-export class Route extends Context.Tag('@sleekstack/router/Route')<Route, Match>() {}
+export class Route extends Context.Service<Route, Match>()('@sleekstack/router/Route') {}
 
 /** Path segments without the leading and trailing slash (none for the root); internal empty segments are kept. */
 export const segments = (s: string) => {
@@ -130,6 +130,6 @@ export { Slot, Slots } from './slots'
 export type { Intercept } from './slots'
 export type { Metadata, MetadataExport } from './metadata'
 export type { ErrorProps } from './boundary'
-export { HEAD_HEADER, handle, revalidateOf, staticPaths } from './server'
+export { HEAD_HEADER, handle, revalidateOf, staticPaths, withPageRewrite } from './server'
 export { startRouter } from './history'
 export type { Navigation } from './history'

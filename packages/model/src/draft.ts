@@ -1,8 +1,7 @@
 import { Atom, type AtomStore } from '@sleekstack/core'
 import { SlotMismatch } from '@sleekstack/ui'
 import { Collector, Frame, missingStore, Store, takeSlot, writeOwn } from '@sleekstack/ui/internal'
-import { Context, Effect, Either, Equal, type Equivalence, Option, ParseResult, Schema } from 'effect'
-import { structuralRegion } from 'effect/Utils'
+import { Context, Effect, Equal, type Equivalence, Option, Result, Schema, SchemaIssue } from 'effect'
 import type { DraftSpec } from './model'
 
 /** An editable copy of a Model, made by `useDraft` from a `DraftSpec`: atoms in the component's Store. */
@@ -23,7 +22,7 @@ export type Draft<D, Dto, E = never, R = never> = {
   /** Re-seeds from the current source: `dirty` is false after. */
   readonly reset: () => void
   /** Decodes the Draft with the schema, then runs `spec.toDto(decoded, src)`. */
-  readonly toDto: () => Effect.Effect<Dto, ParseResult.ParseError | E, R | Store>
+  readonly toDto: () => Effect.Effect<Dto, Schema.SchemaError | E, R | Store>
 }
 
 /**
@@ -41,7 +40,7 @@ type FieldKey<D> =
         : never
       : never
 type AnyDraftSpec = DraftSpec<any, any, any, any, any>
-type SpecDraft<S> = S extends { schema(...args: any): Schema.Schema<infer D, any, any> } ? D : never
+type SpecDraft<S> = S extends { schema(...args: any): Schema.Codec<infer D, any, any> } ? D : never
 type SpecSrc<S> = S extends { create(...args: infer A): any } ? (A extends [] ? void : A[0]) : never
 type SpecDto<S> = S extends { toDto(...args: any): Effect.Effect<infer Dto, any, any> } ? Dto : never
 type SpecError<S> = S extends { toDto(...args: any): Effect.Effect<any, infer E, any> } ? E : never
@@ -53,7 +52,7 @@ interface DraftBasis {
   readonly spec: AnyDraftSpec
   readonly src: unknown
   readonly seed: unknown
-  schema?: Schema.Schema<any>
+  schema?: Schema.Codec<any, any>
   equals?: Equivalence.Equivalence<any>
 }
 interface DraftState {
@@ -69,12 +68,13 @@ interface DraftBox {
 }
 
 // The same source or spec: the same atom or object, or an equal value (plain objects and arrays by structure, functions by
-// identity, `Equal` values by `Equal`), so a literal or `{ ...Spec }` rebuilt by every run is no change. A class instance
-// is compared by identity: its settings may live where they cannot be compared.
+// identity, `Equal` values by `Equal`; Effect 4's `Equal.equals`), so a literal or `{ ...Spec }` rebuilt by every run is
+// no change. A class instance is compared by identity: its settings may live where they cannot be compared.
 const same = (a: unknown, b: unknown): boolean =>
-  Object.is(a, b) || (!Atom.isAtom(a) && !Atom.isAtom(b) && structuralRegion(() => Equal.equals(a, b)))
+  Object.is(a, b) || (!Atom.isAtom(a) && !Atom.isAtom(b) && Equal.equals(a, b))
+const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1()
 const schemaOf = (b: DraftBasis) => (b.schema ??= b.spec.schema(b.src))
-const pristine = (b: DraftBasis, draft: unknown) => (b.equals ??= Schema.equivalence(schemaOf(b)))(b.seed, draft)
+const pristine = (b: DraftBasis, draft: unknown) => (b.equals ??= Schema.toEquivalence(schemaOf(b)))(b.seed, draft)
 const seeded = (spec: AnyDraftSpec, src: unknown): DraftState => {
   const seed = spec.create(src)
   return { basis: { spec, src, seed }, draft: seed, rev: 0 }
@@ -137,11 +137,13 @@ const makeDraft = (spec: AnyDraftSpec, src: unknown, s: AtomStore): DraftBox => 
   }
   const errors = Atom.make((get) => {
     const { basis, draft } = get(state)
-    const decoded = Schema.decodeEither(schemaOf(basis), { errors: 'all' })(draft)
-    if (Either.isRight(decoded)) return NO_ERRORS
+    const decoded = Schema.decodeResult(schemaOf(basis), { errors: 'all' })(draft)
+    if (Result.isSuccess(decoded)) return NO_ERRORS
     const out: Record<string, Array<string>> = {}
-    for (const issue of ParseResult.ArrayFormatter.formatErrorSync(decoded.left))
-      (out[issue.path.map(String).join('.')] ??= []).push(issue.message)
+    for (const issue of issuesOf(decoded.failure.issue).issues)
+      (out[(issue.path ?? []).map((p) => String(typeof p === 'object' ? p.key : p)).join('.')] ??= []).push(
+        issue.message,
+      )
     return out
   })
   const draft = {
@@ -161,7 +163,7 @@ const makeDraft = (spec: AnyDraftSpec, src: unknown, s: AtomStore): DraftBox => 
       Effect.flatMap(Effect.serviceOption(Store), (so) => {
         if (Option.isNone(so)) return missingStore('Draft.toDto')
         const { basis, draft } = so.value.get(state)
-        return Effect.flatMap(Schema.decode(schemaOf(basis), { errors: 'all' })(draft), (decoded) =>
+        return Effect.flatMap(Schema.decodeEffect(schemaOf(basis), { errors: 'all' })(draft), (decoded) =>
           basis.spec.toDto(decoded, basis.src),
         )
       }),
@@ -178,7 +180,7 @@ const makeDraft = (spec: AnyDraftSpec, src: unknown, s: AtomStore): DraftBox => 
  * functions by identity) or `Equal`, so a literal or `{ ...Spec }` rebuilt by every run is no change; a class instance
  * that is not `Equal` is compared by identity. `reset()` re-seeds from the current source. `errors`, `valid` and `dirty` are atoms
  * computed only when read. `toDto()` validates with the schema and runs `spec.toDto`: yield it
- * in a Form Action handler and its `ParseError` or service failure lands in `useAction`'s `Result`.
+ * in a Form Action handler and its `SchemaError` or service failure lands in `useAction`'s `Result`.
  *
  * The same Draft, with the same `field(name)` atoms, on every run; its atoms are released with the instance, and another
  * `spec` on a later run re-seeds it. Takes a slot like `useLocal`, so call it unconditionally. Outside a component it
