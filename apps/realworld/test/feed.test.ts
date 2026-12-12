@@ -76,6 +76,7 @@ let container: HTMLElement
 const onError = vi.fn()
 afterEach(async () => {
   gate = undefined
+  down = undefined
   await act(() => nav?.dispose())
   nav = undefined
   container?.remove()
@@ -388,6 +389,21 @@ describe('one Article record behind every list and page, with the app Store', ()
       }),
     )
     expect((await bad.json())._tag).not.toBe('Success') // a day is YYYY-MM-DD
+  })
+
+  it('retries a published range when its first page fails', async () => {
+    const a = await user()
+    await post(a.session, 'Retry range')
+    const since = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)
+    down = 'ArticlesApi.list'
+    await open(`/?since=${since}`)
+    await vi.waitFor(() => expect(all('.article-preview button')).toEqual(['Try again']))
+    expect(calls.mock.calls.filter(([id]) => id === 'ArticlesApi.list')).toHaveLength(1)
+
+    down = undefined
+    await click('.article-preview button')
+    await vi.waitFor(() => expect(titles()).toContain('Retry range'))
+    expect(all('.article-preview button')).not.toContain('Try again')
   })
 
   it('the global feed has no page links: it loads the next page as its end comes into view', async () => {

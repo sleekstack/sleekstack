@@ -23,6 +23,38 @@ Raise `effect` in the app's `package.json` to `^4.2.1`, drop `@effect/platform`,
 - Effect 4 resumes fibers on the macrotask queue. A test that waits for a Pending or a router load with one `setTimeout(0)` may need to wait longer.
 - In the OpenAPI document `Schema.optional(x)` reads as `x` or `null`; write `Schema.optionalKey(x)` for a property that is only optional.
 
+## App Directory
+
+Pages and Controllers now share one App Directory, `app/` at the project root by default. In your Vite config, replace `routesDir` and `controllersDir` with `appDir`. Omit it to use `app/`. If you configure the plugins separately, pass the same `appDir` to `routes()` and `serverServices()`; with `sleekstack()`, set it once.
+
+### Move Pages and Controllers
+
+| Before | After | URL or purpose |
+| --- | --- | --- |
+| `src/routes/index.tsx` | `app/page.tsx` | `/` |
+| `src/routes/login.tsx` | `app/login/page.tsx` | `/login` |
+| `src/routes/article/[slug].tsx` | `app/article/[slug]/page.tsx` | `/article/:slug` |
+| `src/routes/profile/[username]/index.tsx` | `app/profile/[username]/page.tsx` | `/profile/:username` |
+| `src/routes/(guarded)/settings.tsx` | `app/(guarded)/settings/page.tsx` | `/settings`; a `(group)` adds no URL segment |
+| `src/routes/_layout.tsx` or a nested `_layout.tsx` | `app/layout.tsx` or `layout.tsx` in the matching folder | Wraps Pages in that folder and below |
+| `src/routes/_notFound.tsx` | `app/not-found.tsx` | Root 404 Page |
+| `server/routes/api/index.controller.ts` | `app/api/route.ts` | Controller at `/api` |
+| `server/routes/api/articles/[slug].controller.ts` | `app/api/articles/[slug]/route.ts` | Controller at `/api/articles/:slug` |
+| `server/routes/api/_defaults.ts` | `app/api/_defaults.ts` | Wraps Controllers in that folder and below |
+
+A Page still exports its component as default and can export `loaders`. Controller method exports stay the same. Keep shared files or folders in the App Directory private with a leading `_`. Controller files and `_defaults.ts` are server-only. Put only RPC Files (`*.rpc.ts`) in `server/`; move entries such as `server/app.ts` to the project root (Realworld uses `server.ts`) and other server code to the relevant module's `services/` folder. Update entry paths and imports after the moves. A Page and a Controller cannot serve the same path.
+
+### Replace optional segments
+
+- Replace `[[name]]` with two files: one at the parent path and one under `[name]`. For example, `src/routes/search/[[term]].tsx` becomes `app/search/page.tsx` and `app/search/[term]/page.tsx`. Share the component, and handle the missing parameter on the parent Page. For a Controller, use the same split with `route.ts`.
+- Move a catch-all such as `[...rest].controller.ts` to `[...rest]/route.ts`, or `[...rest].tsx` to `[...rest]/page.tsx`. Keep the catch-all as the last URL segment. For a Page that must also match the parent path, use `[[...rest]]/page.tsx`. Controllers do not support the optional catch-all; use a parent `route.ts` and a `[...rest]/route.ts` instead.
+
+### Update imports and regenerate types
+
+Check imports and any route names used to index `pages` or the route `table`. A route name comes from the Page's folder, such as `/article/[slug]`, not from `page.tsx`. If your `tsconfig.json` lists source folders explicitly, include the new App Directory and any entries moved to the root. Start Vite to regenerate `routes.gen.d.ts` in the App Directory and `server.gen.d.ts` at the configured location. Remove the obsolete declarations from their old locations, then run `sleekstack check`.
+
+See [Routing](/docs/routing#file-names) for the full file conventions, including `loading.tsx`, `error.tsx`, root-only `global-error.tsx`, and `default.tsx` for a Slot. See [Folder structure](/docs/folder-structure) for the module layout and server-only import rules.
+
 ## Effect 3.22
 
 Every package now needs `effect` 3.22.6 or later, and the Effect packages that `@sleekstack/db` and `@sleekstack/observability` use moved with it: `@effect/platform` 0.97, `@effect/sql` 0.52, `@effect/sql-pg` 0.53, `@effect/experimental` 0.61 and `@effect/opentelemetry` 0.64.

@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { Clock, Context, Data, Duration, Effect, Layer, Option, Redacted } from 'effect'
+import { Clock, Context, Data, Duration, Effect, Layer, Option, Redacted, Semaphore } from 'effect'
 import sharp from 'sharp'
 
 /** A stored file's key: `/`-separated segments of letters, digits, `.`, `_` and `-`, such as `avatars/1f3a.png`. */
@@ -115,6 +115,26 @@ interface Driver {
 
 /** A `StorageService` over `driver`: the key checks, URLs, signatures and serving every driver shares. */
 const makeStorage = (options: StorageOptions, driver: Driver): StorageService => {
+  const locks = new Map<Key, { semaphore: Semaphore.Semaphore; users: number }>()
+  const withKey = <A, E>(key: Key, effect: Effect.Effect<A, E>) =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => {
+        let lock = locks.get(key)
+        if (!lock) {
+          lock = { semaphore: Semaphore.makeUnsafe(1), users: 0 }
+          locks.set(key, lock)
+        }
+        lock.users++
+        return lock
+      }),
+      (lock) => lock.semaphore.withPermit(effect),
+      (lock) =>
+        Effect.sync(() => {
+          if (--lock.users === 0) locks.delete(key)
+        }),
+    )
+  // Driver writes and removals can keep running after an interruption.
+  const mutate = (run: () => Promise<void>) => Effect.uninterruptible(Effect.promise(run))
   const secret = () => {
     if (!options.secret) throw new Error('Storage: signing a URL needs the `secret` option')
     return options.secret
@@ -158,7 +178,7 @@ const makeStorage = (options: StorageOptions, driver: Driver): StorageService =>
       if (Option.isNone(file)) return Option.none()
       const made = yield* Effect.promise(() => resize(file.value.data, width))
       if (!made) return Option.some(answer(file.value.data, file.value.contentType))
-      yield* Effect.promise(() => driver.write(segments, made))
+      yield* mutate(() => driver.write(segments, made))
       return Option.some(answer(made, 'image/webp'))
     })
   // A replaced or deleted image's sizes go with it.
@@ -169,12 +189,18 @@ const makeStorage = (options: StorageOptions, driver: Driver): StorageService =>
       key.startsWith(`${SIZED}/`)
         ? Effect.fail(new InvalidKey({ key }))
         : Effect.flatMap(segmentsOf(key), (segments) =>
-            Effect.promise(() => dropSizes(key).then(() => driver.write(segments, data))),
+            withKey(
+              key,
+              mutate(() => dropSizes(key).then(() => driver.write(segments, data))),
+            ),
           ),
     get,
     delete: (key) =>
       Effect.flatMap(segmentsOf(key), (segments) =>
-        Effect.promise(() => Promise.all([driver.remove(segments), dropSizes(key)]).then(() => undefined)),
+        withKey(
+          key,
+          mutate(() => Promise.all([driver.remove(segments), dropSizes(key)]).then(() => undefined)),
+        ),
       ),
     url: (key) => `${options.publicPath}/${key}`,
     signedUrl: (key, ttl) =>
@@ -188,7 +214,7 @@ const makeStorage = (options: StorageOptions, driver: Driver): StorageService =>
         const asked = Number(new URL(request.url).searchParams.get('w'))
         if (asked > 0 && RESIZABLE.has(contentTypeOf(key))) {
           const width = imageWidths.find((w) => w >= asked) ?? imageWidths[imageWidths.length - 1]
-          const image = yield* sized(key, width).pipe(Effect.orElseSucceed(() => Option.none<Response>()))
+          const image = yield* withKey(key, sized(key, width)).pipe(Effect.orElseSucceed(() => Option.none<Response>()))
           return Option.getOrElse(image, () => new Response(null, { status: 404 }))
         }
         const file = yield* get(key).pipe(Effect.orElseSucceed(() => Option.none<StoredFile>()))

@@ -139,6 +139,8 @@ export const makeSqlite = (
           connection,
         ),
       ),
+      onCommitFailure: (conn) =>
+        db.isTransaction ? Effect.asVoid(conn.executeUnprepared('ROLLBACK', [], undefined)) : Effect.void,
       compiler: Statement.makeCompilerSqlite(),
       driver: 'sqlite',
       spanAttributes: [['db.system.name', 'sqlite']],

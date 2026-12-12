@@ -3,6 +3,7 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
+      "env": ["PUBLIC_CONDUIT_URL"],
       "outputs": ["dist/**"]
     },
     "dev": {

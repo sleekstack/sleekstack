@@ -346,7 +346,7 @@ describe('editor', () => {
     expect(await draftOf('', writer.session)).toBeNull()
   })
 
-  it('Publish waits for an autosave already on its way, so the dropped draft stays dropped', async () => {
+  it('serializes autosaves and waits for them before Publish drops the draft', async () => {
     const writer = await user()
     cookie = writer.session
     await open('/editor')
@@ -355,9 +355,19 @@ describe('editor', () => {
     await type('input[placeholder="Article Title"]', 'Racing') // the first edit is saved at once: held on its way
     await type(`input[placeholder="What's this article about?"]`, 'd')
     await type('textarea', 'b')
-    await act(async () => $<HTMLFormElement>('.editor-page form')!.requestSubmit()) // no flush: Publish waits
-    await settle(release)
+    try {
+      await autosaved()
+      expect(calls.mock.calls.filter(([id]) => id === 'DraftsApi.save')).toHaveLength(1)
+      await act(() => $<HTMLFormElement>('.editor-page form')!.requestSubmit())
+      await vi.waitFor(() => expect($<HTMLFieldSetElement>('.editor-page form > fieldset')!.disabled).toBe(true))
+      expect(calls).not.toHaveBeenCalledWith('ArticlesApi.create')
+    } finally {
+      await settle(release)
+    }
     await vi.waitFor(() => expect(location.pathname).toBe('/article/racing'))
+    expect(
+      calls.mock.calls.map(([id]) => id).filter((id) => id === 'DraftsApi.save' || id === 'ArticlesApi.create'),
+    ).toEqual(['DraftsApi.save', 'DraftsApi.save', 'ArticlesApi.create'])
     expect(await draftOf('', writer.session)).toBeNull()
   })
 
@@ -405,10 +415,12 @@ describe('editor', () => {
     const writer = await user()
     cookie = writer.session
     await open('/editor')
+    await type('textarea', 'first edit')
     await type('textarea', 'kept')
     await submit('button[type="submit"]')
     expect(all('.error-messages li')).toEqual(expect.arrayContaining(["title can't be blank"]))
     expect([location.pathname, $<HTMLTextAreaElement>('textarea')!.value]).toEqual(['/editor', 'kept'])
+    expect((await draftOf('', writer.session)).body).toBe('kept')
   })
 
   it("the author edits: the form holds the article's values and a new title lands on the new slug", async () => {
@@ -510,6 +522,10 @@ describe('my articles in settings', () => {
 
     await click('.my-articles thead input[type=checkbox]') // selects the rows shown, not the filtered-out one
     expect(all('.my-articles form button')).toEqual(['Delete selected (2)'])
+    // jsdom does not simulate implicit submission on Enter; the filter must have no form to submit.
+    expect($<HTMLInputElement>('.title-filter')!.form).toBeNull()
+    await enter('.title-filter')
+    expect(calls).not.toHaveBeenCalledWith('ArticlesApi.delete')
     await click('.my-articles input[aria-label="Select Charlie"]')
     await submit('.my-articles form button')
     expect([titles(), all('.my-articles form button')]).toEqual([['Charlie'], ['Delete selected (0)']])

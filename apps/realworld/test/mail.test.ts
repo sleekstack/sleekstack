@@ -98,6 +98,23 @@ describe('account recovery', () => {
     )
     expect(outcome).toEqual([1, { link: ['is invalid or has expired'] }, 'ann', 'Unauthorized'])
   })
+
+  it('only one pending password reset can spend the same link', async () => {
+    const outcomes = await run(
+      Effect.gen(function* () {
+        yield* user('ann')
+        yield* requestPasswordReset('ann@x.io')
+        yield* runPending
+        const token = yield* linkToken('Reset your Conduit password')
+        return yield* Effect.forEach(
+          ['new-secret', 'other-secret'],
+          (password) => Effect.result(resetPassword({ token, password })),
+          { concurrency: 'unbounded' },
+        )
+      }),
+    )
+    expect(outcomes.map((outcome) => outcome._tag).sort()).toEqual(['Failure', 'Success'])
+  })
 })
 
 describe('notifications', () => {

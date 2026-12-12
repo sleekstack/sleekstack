@@ -3,7 +3,7 @@ import { Cause, Context, Effect, Exit, Fiber, type Layer, Option } from 'effect'
 import { nodeOrThrow, type RunOptions } from './component'
 import type { Node } from './node'
 import { Frame, makeFrame, Store } from './reactive'
-import { type Collector, type HeadMark, headHtml, payload, serializeAll } from './string'
+import { type Collector, escape, type HeadMark, headHtml, payload, serializeAll } from './string'
 import { Streaming, type StreamRegistry } from './streaming'
 import { type StateTransfer, Transfer } from './transfer'
 
@@ -37,7 +37,7 @@ export const swapIn = (t: HTMLTemplateElement): void => {
 
 /** The chunk that puts boundary `id`'s content in place, or sends the browser to `to`. */
 const chunk = (id: number, html: string, to?: string) =>
-  `<template data-sleek-swap="${id}"${to === undefined ? '' : ` data-sleek-to="${to.replace(/["&<>]/g, encodeURIComponent)}"`}>${html}</template><script>${streamScript}</script>`
+  `<template data-sleek-swap="${id}"${to === undefined ? '' : ` data-sleek-to="${escape(to)}"`}>${html}</template><script>${streamScript}</script>`
 
 /** `renderToStream` options: `RunOptions` plus how a boundary's failure becomes a navigation. */
 export interface StreamOptions extends RunOptions {

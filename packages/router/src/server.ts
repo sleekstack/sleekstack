@@ -29,6 +29,21 @@ const HTML = { 'content-type': 'text/html; charset=utf-8' }
  */
 export const HEAD_HEADER = 'x-sleek-head'
 
+/** Adds the server rewrite target to a page response without buffering its body. */
+export const withPageRewrite = (response: Response, target: URL, base: string): Response => {
+  if (!response.body || !response.headers.has(HEAD_HEADER)) return response
+  const href = (stripBase(base, target.pathname) ?? target.pathname) + target.search
+  const marker = `<template data-sleek-rewrite="${encodeURIComponent(href)}" data-sleek-base="${encodeURIComponent(base)}"></template>`
+  const body = response.body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      start: (out) => out.enqueue(new TextEncoder().encode(marker)),
+    }),
+  )
+  const headers = new Headers(response.headers)
+  headers.delete('content-length')
+  return new Response(body, { status: response.status, statusText: response.statusText, headers })
+}
+
 // A loader error with a numeric `status` (an HTTP error, say) sets the response status; any other is a 500.
 const statusOf = (e: unknown): number => {
   const s = (e as { status?: unknown } | null)?.status
@@ -62,12 +77,13 @@ export const handle = async <T extends RouteTable>(
   const res = exit.value
   if (res.href !== href) return redirectTo(res.href)
   const loaders = Layer.merge(withLoaders(all), based)
-  const notFoundPage = (): Promise<Response> => render(r.notFound(), loaders, 404)
+  const notFoundPage = (): Promise<Response> => render(r.notFound(), loaders, 404, false, true)
   const render = async (
     page: Effect.Effect<Node, any, any>,
     layer: Layer.Layer<any, any>,
     status: number,
     stream = false,
+    notFound = false,
   ): Promise<Response> => {
     // A loader the page reads without declaring it on its route can still redirect or not-find: the string render
     // answers it like a declared one.
@@ -98,7 +114,10 @@ export const handle = async <T extends RouteTable>(
     if (ctl && status !== 404) return notFoundPage()
     // A loader's server error an `error` file rendered is still reported.
     if (status >= 500 && 'error' in res) opts.onError?.(Cause.fail(res.error))
-    const body = typeof html === 'string' ? html : html.pipeThrough(new TextEncoderStream())
+    const body =
+      typeof html === 'string'
+        ? `${notFound ? '<template data-sleek-not-found></template>' : ''}${html}`
+        : html.pipeThrough(new TextEncoderStream())
     // Every page carries the header, empty when it has no head tags: it marks a page for the document wrapper.
     return new Response(body, { status, headers: { ...HTML, [HEAD_HEADER]: encodeURIComponent(head) } })
   }

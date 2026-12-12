@@ -59,11 +59,19 @@ const Editor = function* ({ article, saved }: { article: Article | null; saved: 
   const runtime = yield* Effect.context<never>()
   const target = article?.slug ?? ''
   const draft = yield* useDraft(EditorDraft, Option.fromNullishOr(saved ?? article))
-  // The last save sent, which Publish waits for.
   const saving = yield* useRef<Fiber.Fiber<void>>(null)
+  const publishing = yield* useRef(false)
   const autosave = yield* useThrottler(
     (fields: ArticleDraft) => {
-      saving.current = Effect.runForkWith(runtime)(Effect.ignore(drafts.save({ target, draft: fields })))
+      // The throttler can also flush on unmount, after Publish has dropped the draft.
+      if (publishing.current) return
+      const previous = saving.current
+      saving.current = Effect.runForkWith(runtime)(
+        Effect.andThen(
+          previous ? Fiber.await(previous) : Effect.void,
+          Effect.ignore(drafts.save({ target, draft: fields })),
+        ),
+      )
     },
     { wait: AUTOSAVE_MS },
   )
@@ -75,24 +83,27 @@ const Editor = function* ({ article, saved }: { article: Article | null; saved: 
       body: yield* useAtomValue(draft.field('body')),
       tagList: yield* useAtomValue(draft.field('tagList')),
     }
-    if (yield* useAtomValue(draft.dirty)) autosave.maybeExecute(fields)
+    const dirty = yield* useAtomValue(draft.dirty)
+    if (dirty && !publishing.current) autosave.maybeExecute(fields)
   })
   const setBody = yield* useSetAtom(draft.field('body'))
   const setTag = yield* useSetAtom(draft.field('tag'))
   const tagList = yield* useAtomValue(draft.field('tagList'))
   const setTags = yield* useSetAtom(draft.field('tagList'))
   // The answer is pushed; a new title gives a new slug, a new id, so the old one is evicted.
-  // Publishing drops the draft on the server: a save still waiting must not bring it back, and one already sent lands
-  // first.
-  const settled = Effect.suspend(() => (saving.current ? Fiber.await(saving.current) : Effect.void))
   const [published, publish] = yield* useAction(() =>
-    Effect.flatMap(Effect.andThen(Effect.andThen(Effect.sync(autosave.cancel), settled), draft.toDto()), (dto) =>
-      article
+    Effect.gen(function* () {
+      // Save the pending edit before Publish, so a failed publish does not lose it.
+      autosave.flush()
+      publishing.current = true
+      if (saving.current) yield* Fiber.await(saving.current)
+      const dto = yield* draft.toDto()
+      return yield* article
         ? Effect.tap(api.update({ slug: article.slug, article: dto }), (a) =>
             Effect.andThen(pushWritten(a), a.slug === article.slug ? Effect.void : ArticleRecord.evict(article.slug)),
           )
-        : Effect.tap(api.create(dto), pushWritten),
-    ),
+        : Effect.tap(api.create(dto), pushWritten)
+    }).pipe(Effect.onError(() => Effect.sync(() => (publishing.current = false)))),
   )
   const { pending } = yield* useFormStatus(published)
   const outcome = yield* useAtomValue(published)

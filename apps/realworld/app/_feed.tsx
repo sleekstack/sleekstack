@@ -123,12 +123,22 @@ export const InfiniteFeed = function* ({ source, published }: { source: ArticleS
         )
     : null
   const links = { table, ...previewTargets }
-  if (articles.length === 0)
+  const retry = (
+    <div class="article-preview">
+      {t('articlesFailed')}{' '}
+      <button class="btn btn-sm btn-outline-primary" type="button" onClick={() => setFailed(null)}>
+        {t('tryAgain')}
+      </button>
+    </div>
+  )
+  if (articles.length === 0) {
+    if (failed === key) return retry
     return total === null || status === 'loading' ? (
       <div class="article-preview">{t('loadingArticles')}</div>
     ) : (
       <ArticlePreviews articles={[]} toggle={toggle} links={links} />
     )
+  }
   const margin = virtualizer.options.scrollMargin
   const top = (rows[0]?.start ?? margin) - margin
   const bottom = virtualizer.getTotalSize() - ((rows.at(-1)?.end ?? margin) - margin)
@@ -142,14 +152,7 @@ export const InfiniteFeed = function* ({ source, published }: { source: ArticleS
         ))}
       </div>
       {status === 'loading' && <div class="article-preview">{t('loadingArticles')}</div>}
-      {failed === key && (
-        <div class="article-preview">
-          {t('articlesFailed')}{' '}
-          <button class="btn btn-sm btn-outline-primary" type="button" onClick={() => setFailed(null)}>
-            {t('tryAgain')}
-          </button>
-        </div>
-      )}
+      {failed === key && retry}
     </>
   )
 }

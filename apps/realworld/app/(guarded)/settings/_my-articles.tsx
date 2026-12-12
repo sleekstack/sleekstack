@@ -83,7 +83,7 @@ const ArticleTable = function* ({ loaded }: { loaded: ReadonlyArray<Article> }) 
     <section class="my-articles">
       <h2>My Articles</h2>
       <ErrorList errors={errors} />
-      <form action={remove} class="form-inline">
+      <div class="form-inline">
         <input
           class="form-control form-control-sm title-filter"
           type="search"
@@ -92,10 +92,12 @@ const ArticleTable = function* ({ loaded }: { loaded: ReadonlyArray<Article> }) 
           value={(title.getFilterValue() as string | undefined) ?? ''}
           onInput={(e) => title.setFilterValue(e.currentTarget.value)}
         />
-        <button class="btn btn-sm btn-outline-danger" type="submit" disabled={pending || selected.length === 0}>
-          {`Delete selected (${selected.length})`}
-        </button>
-      </form>
+        <form action={remove} style="display: inline">
+          <button class="btn btn-sm btn-outline-danger" type="submit" disabled={pending || selected.length === 0}>
+            {`Delete selected (${selected.length})`}
+          </button>
+        </form>
+      </div>
       <table class="table">
         <thead>
           <tr>

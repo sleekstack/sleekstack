@@ -1,5 +1,5 @@
-import { Db, sqlite } from '@sleekstack/db'
-import { Cause, ConfigProvider, Cron, Effect, Layer, Logger, Schema } from 'effect'
+import { Db, postgres, sqlite } from '@sleekstack/db'
+import { Cause, ConfigProvider, Cron, Deferred, Effect, Fiber, Layer, Logger, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
 import { dispatch, handle, Jobs, jobsLayer, queued, runPending, schedule } from '../index'
@@ -106,6 +106,56 @@ describe('jobs', () => {
     expect([attempts, result]).toEqual([3, [[1, 1, 0, 1], [], ['Flaky']]])
   })
 
+  it.each([
+    { settlement: 'success', fails: false, attempts: 3 },
+    { settlement: 'retry', fails: true, attempts: 3 },
+    { settlement: 'terminal failure', fails: true, attempts: 1 },
+  ])('ignores stale $settlement after another claim', async ({ fails, attempts }) => {
+    const firstStarted = Deferred.makeUnsafe<void>()
+    const secondStarted = Deferred.makeUnsafe<void>()
+    const finishFirst = Deferred.makeUnsafe<void>()
+    const finishSecond = Deferred.makeUnsafe<void>()
+    let calls = 0
+    const handler = handle(
+      Flaky,
+      () =>
+        Effect.suspend(() =>
+          ++calls === 1
+            ? Deferred.succeed(firstStarted, undefined).pipe(
+                Effect.andThen(Deferred.await(finishFirst)),
+                Effect.andThen(fails ? Effect.fail('stale failure') : Effect.void),
+              )
+            : Deferred.succeed(secondStarted, undefined).pipe(Effect.andThen(Deferred.await(finishSecond))),
+        ),
+      { attempts },
+    )
+    await run(
+      handler,
+      Effect.gen(function* () {
+        const sql = yield* Db
+        yield* dispatch(new Flaky())
+        const first = yield* Effect.forkChild(runPending)
+        yield* Deferred.await(firstStarted)
+        yield* TestClock.adjust('5 minutes')
+        const second = yield* Effect.forkChild(runPending)
+        yield* Deferred.await(secondStarted)
+
+        const state = sql`SELECT attempts, run_at, reserved_until FROM sleek_jobs`
+        const current = yield* state
+        expect(current).toMatchObject([{ attempts: 2 }])
+        yield* Deferred.succeed(finishFirst, undefined)
+        expect(yield* Fiber.join(first)).toBe(1)
+        expect(yield* state).toEqual(current)
+        expect(yield* rows('sleek_failed_jobs')).toEqual([])
+
+        yield* Deferred.succeed(finishSecond, undefined)
+        expect(yield* Fiber.join(second)).toBe(1)
+        expect(yield* rows('sleek_jobs')).toEqual([])
+        expect(calls).toBe(2)
+      }),
+    )
+  })
+
   it('a job with no handler waits', async () => {
     const result = await run(
       Layer.empty,
@@ -133,6 +183,39 @@ describe('jobs', () => {
   })
 })
 
+const postgresUrl = process.env.SLEEK_JOBS_TEST_POSTGRES_URL
+
+it.skipIf(!postgresUrl)('PostgreSQL skips a job locked by another connection', async () => {
+  const locked = Deferred.makeUnsafe<void>()
+  const unlock = Deferred.makeUnsafe<void>()
+  const seen: string[] = []
+  const queue = jobsLayer({ worker: false }).pipe(Layer.provideMerge(postgres({ url: postgresUrl! })))
+  const layer = handle(Greet, (job) => Effect.sync(() => void seen.push(job.name))).pipe(Layer.provideMerge(queue))
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const sql = yield* Db
+      yield* dispatch(new Greet({ name: 'first', at: new Date(0) }))
+      yield* dispatch(new Greet({ name: 'second', at: new Date(0) }))
+      const lock = yield* Effect.forkChild(
+        sql.withTransaction(
+          Effect.gen(function* () {
+            yield* sql`SELECT id FROM sleek_jobs WHERE tag = ${Greet.identifier} ORDER BY id LIMIT 1 FOR UPDATE`
+            yield* Deferred.succeed(locked, undefined)
+            yield* Deferred.await(unlock)
+          }),
+        ),
+      )
+      yield* Deferred.await(locked)
+      expect(yield* runPending).toBe(1)
+      expect(seen).toEqual(['second'])
+      yield* Deferred.succeed(unlock, undefined)
+      yield* Fiber.join(lock)
+      expect(yield* runPending).toBe(1)
+      expect(seen).toEqual(['second', 'first'])
+    }).pipe(Effect.timeout('3 seconds'), Effect.provide(layer)),
+  )
+})
+
 describe('schedule', () => {
   it('queues the job once per tick, even with two runners of the same schedule', async () => {
     const queue = jobsLayer({ pollInterval: '1 hour' }).pipe(Layer.provideMerge(sqlite({ filename: ':memory:' })))
@@ -150,6 +233,28 @@ describe('schedule', () => {
       ).pipe(Effect.orDie),
     )
     expect(queued).toEqual([0, 1, 2])
+  })
+
+  it('rolls back the tick claim when inserting the job fails', async () => {
+    const queue = jobsLayer({ pollInterval: '1 hour' }).pipe(Layer.provideMerge(sqlite({ filename: ':memory:' })))
+    const nightly = schedule('0 3 * * *', new Flaky()).pipe(Layer.provideMerge(queue))
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const sql = yield* Db
+        const ticks = sql`SELECT name FROM sleek_schedule_ticks`
+        yield* TestClock.adjust('3 hours')
+        expect(yield* ticks).toHaveLength(1)
+        yield* sql`CREATE TRIGGER reject_job BEFORE INSERT ON sleek_jobs
+          BEGIN SELECT RAISE(ABORT, 'queue insert failed'); END`
+        yield* TestClock.adjust('24 hours')
+        expect(yield* ticks).toHaveLength(1)
+        expect(yield* rows('sleek_jobs')).toEqual(['Flaky'])
+        yield* sql`DROP TRIGGER reject_job`
+        yield* TestClock.adjust('24 hours')
+        expect(yield* ticks).toHaveLength(2)
+        expect(yield* rows('sleek_jobs')).toEqual(['Flaky', 'Flaky'])
+      }).pipe(Effect.provide(nightly), Effect.provide(Layer.merge(TestClock.layer(), quiet)), Effect.orDie),
+    )
   })
 
   it('lists the schedules, also with the worker off by SLEEK_JOBS_WORKER', async () => {

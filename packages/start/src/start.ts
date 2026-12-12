@@ -9,6 +9,7 @@ import {
   type RouteTable,
   staticPaths,
   stripBase,
+  withPageRewrite,
 } from '@sleekstack/router'
 import { configureRuntime, runEffect } from '@sleekstack/runtime'
 import { Cause, Config, Effect, Exit, Layer, LogLevel, References } from 'effect'
@@ -282,10 +283,13 @@ export const start = <const T extends RouteTable, RP = never>(options: StartOpti
       const answer = Effect.gen(function* () {
         const response = yield* calls(routed)
         if (response) return response
-        const controller = matchController(app.controllers, new URL(routed.url).pathname)
-        return yield* controller
-          ? serveController(controller, routed, services.status, options.bodyLimit ?? BODY_LIMIT)
-          : page(router, routed)
+        const target = new URL(routed.url)
+        const controller = matchController(app.controllers, target.pathname)
+        if (controller) return yield* serveController(controller, routed, services.status, options.bodyLimit ?? BODY_LIMIT)
+        const rendered = yield* page(router, routed)
+        return target.pathname === url.pathname && target.search === url.search
+          ? rendered
+          : withPageRewrite(rendered, target, based(target.pathname).base)
       })
       return withHeaders(yield* answer, decided?.headers)
     }).pipe(

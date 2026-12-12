@@ -13,3 +13,9 @@ A durable job queue in the app's database, with a worker. A guide is at [`/docs/
 | `queued(Job)`                         | The jobs of a class waiting in the queue, decoded: what a test checks was dispatched |
 | `ScheduledJob`                        | A registered schedule, from `Jobs.schedules`: `sleekstack schedule:list` |
 | `Job`, `JobClass`, `DispatchOptions`, `HandleOptions`, `JobsOptions` | A job, its class (a `Schema.TaggedClass`) and the options                   |
+
+A worker can claim a job again after its reservation expires. The earlier attempt can still run, but it cannot change the queue after a new claim. Make handlers safe to run more than once.
+
+The queue keeps one row in `sleek_schedule_ticks` per tick it queues. A delayed worker uses that record to avoid queuing the same tick again.
+
+The tests use SQLite by default. To also run the PostgreSQL locking test, set `SLEEK_JOBS_TEST_POSTGRES_URL` to a disposable database and run `pnpm --filter @sleekstack/jobs test`.

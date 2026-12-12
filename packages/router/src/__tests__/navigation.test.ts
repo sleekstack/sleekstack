@@ -6,6 +6,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { el, Head, useAtomValue, useSetAtom } from '@sleekstack/ui'
 import { jsx as rawJsx } from '@sleekstack/ui/jsx-runtime'
 import {
+  Base,
   handle,
   Link,
   loader,
@@ -18,6 +19,7 @@ import {
   routes,
   startRouter,
   useLoader,
+  withPageRewrite,
 } from '../index'
 import { RedirectLoop } from '../resolve'
 import { type Params as Params_, Route as Route_, type RouteTable as RouteTable_ } from '../index'
@@ -190,6 +192,58 @@ describe('startRouter', () => {
     expect(calls).toBe(1) // hydrated from the server's results
     await act(() => nav!.navigate('/users/7'))
     expect(calls).toBe(2) // a navigation loads again
+  })
+
+  it('hydrates the rewrite target and restores it on back without changing the address', async () => {
+    const r = router({
+      ...app,
+      pages: {
+        ...app.pages,
+        user: {
+          loaders: [user],
+          render: () =>
+            Effect.gen(function* () {
+              const route = yield* Route_
+              return el('h1', {}, `${yield* useLoader(user)} ${route.search} (${yield* Base})`)
+            }),
+        },
+      },
+    })
+    const address = '/?source=one#top'
+    const target = new URL('http://x.test/de/users/9?next=%2Fx&ref=two')
+    const response = await handle(r, new Request(target), { base: '/de' })
+    const html = await withPageRewrite(response, target, '/de').text()
+    const before = calls
+    history.replaceState(null, '', address)
+    document.body.innerHTML = `<div>${html}</div>`
+    const heading = container().querySelector('h1')
+    const onError = vi.fn()
+    nav = await startRouter(r, { container: container(), onError })
+    expect(container().querySelector('h1')).toBe(heading)
+    const check = () => expect([location.pathname + location.search + location.hash, container().textContent])
+    check().toEqual([address, 'user 9 ?next=%2Fx&ref=two (/de)'])
+    expect(calls).toBe(before)
+    expect(onError).not.toHaveBeenCalled()
+
+    const fragment = new Promise((resolve) => addEventListener('popstate', resolve, { once: true }))
+    location.hash = '#details'
+    await fragment
+    expect(calls).toBe(before)
+    await nav.navigate('/users/7')
+    check().toEqual(['/de/users/7', 'user 7  (/de)'])
+    history.back()
+    await vi.waitFor(() => check().toEqual(['/?source=one#details', 'user 9 ?next=%2Fx&ref=two (/de)']))
+    expect(calls).toBe(before + 2)
+    history.forward()
+    await vi.waitFor(() => check().toEqual(['/de/users/7', 'user 7  (/de)']))
+  })
+
+  it('hydrates not-found markup when the matched rewrite target returns notFound', async () => {
+    const target = new URL('http://x.test/gone')
+    const response = await get(target.pathname)
+    expect(response.status).toBe(404)
+    await start('/users/9', await withPageRewrite(response, target, '').text())
+    expect([location.pathname, container().innerHTML]).toEqual(['/users/9', '<h1>not found</h1>'])
   })
 
   it('hydrates a page rendered at /users/9 when opened at /users/9/ without reloading (prerendered, trailing slash)', async () => {

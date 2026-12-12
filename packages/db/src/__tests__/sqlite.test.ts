@@ -38,6 +38,24 @@ describe('sqlite', () => {
     expect(rows).toEqual([{ name: 'ada', admin: 1 }])
   })
 
+  it('rolls back a failed commit before the connection is reused', async () => {
+    await withDb(
+      ':memory:',
+      Effect.gen(function* () {
+        const sql = yield* Db
+        yield* sql`CREATE TABLE deferred_posts (
+          author_id INTEGER REFERENCES users(id) DEFERRABLE INITIALLY DEFERRED
+        )`
+        const error = yield* Effect.flip(sql.withTransaction(sql`INSERT INTO deferred_posts VALUES (999)`))
+        expect(String(error.reason.cause)).toContain('FOREIGN KEY constraint failed')
+        expect(yield* sql`SELECT author_id FROM deferred_posts`).toEqual([])
+
+        yield* sql.withTransaction(sql`INSERT INTO users (id, name, admin) VALUES (999, 'ada', 0)`)
+        expect(yield* sql`SELECT name FROM users`.values).toEqual([['ada']])
+      }),
+    )
+  })
+
   it('returns inserted ids, enforces foreign keys, and rolls a failed transaction back', async () => {
     const result = await withDb(
       ':memory:',

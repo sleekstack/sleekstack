@@ -3,7 +3,7 @@ import { el, Pending } from '@sleekstack/ui'
 import { jsx } from '@sleekstack/ui/jsx-runtime'
 import { Deferred, Effect, Schema } from 'effect'
 import { expect, it } from 'vitest'
-import { handle, loader, type Loader, redirect, router, routes, useLoader } from '../index'
+import { handle, loader, type Loader, redirect, router, routes, useLoader, withPageRewrite } from '../index'
 
 const gate = Effect.runSync(Deferred.make<string>())
 const shell = loader('shell', Schema.String, Effect.succeed('header'))
@@ -25,9 +25,11 @@ const app = router({
 })
 
 it('streams a page with deferred loaders: the shell before they resolve, then their boundary and the payload', async () => {
-  const res = await handle(app, new Request('http://x.test/'))
+  const target = new URL('http://x.test/')
+  const res = withPageRewrite(await handle(app, new Request(target)), target, '')
   expect(res.status).toBe(200)
   const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader()
+  expect((await reader.read()).value).toBe('<template data-sleek-rewrite="%2F" data-sleek-base=""></template>')
   expect((await reader.read()).value).toBe('<main><h1>header</h1><!--sleek-p:1-->loading<!--/sleek-p:1--></main>')
   await Effect.runPromise(Deferred.succeed(gate, 'articles'))
   let rest = ''

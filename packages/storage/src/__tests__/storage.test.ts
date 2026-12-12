@@ -1,9 +1,10 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { Effect, Layer, Option, Redacted } from 'effect'
+import { setImmediate } from 'node:timers/promises'
+import { Deferred, Effect, Layer, Option, Redacted } from 'effect'
 import { TestClock } from 'effect/testing'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import sharp from 'sharp'
 import { diskStorage, memoryStorage, readUpload, Storage, UploadError } from '../index'
 
@@ -97,6 +98,53 @@ const form = (file: Blob, field = 'file') => {
 }
 
 describe('resized images', () => {
+  it.each(['delete', 'replace'])('does not keep an old image size after a concurrent %s', async (operation) => {
+    const png = (width: number) =>
+      sharp({ create: { width, height: 32, channels: 3, background: '#c00' } })
+        .png()
+        .toBuffer()
+    const [original, replacement] = await Promise.all([png(32), png(8)])
+    const storage = await Effect.runPromise(Effect.provide(Storage, memoryStorage()))
+    const key = 'photo.png'
+    const request = new Request(`http://x/uploads/${key}?w=16`)
+    await Effect.runPromise(storage.put(key, original))
+
+    const started = Effect.runSync(Deferred.make<void>())
+    const resume = Effect.runSync(Deferred.make<void>())
+    const toBuffer = sharp.prototype.toBuffer
+    const resize = vi.spyOn(sharp.prototype, 'toBuffer').mockImplementationOnce(async function (
+      this: ReturnType<typeof sharp>,
+    ) {
+      Effect.runSync(Deferred.succeed(started, undefined))
+      await Effect.runPromise(Deferred.await(resume))
+      return toBuffer.call(this)
+    })
+    try {
+      const serving = Effect.runPromise(storage.serve(request, key))
+      await Effect.runPromise(Deferred.await(started))
+      const changing = Effect.runPromise(operation === 'delete' ? storage.delete(key) : storage.put(key, replacement))
+      let otherKeyWritten = false
+      const other = Effect.runPromise(storage.put('other.png', original)).then(() => {
+        otherKeyWritten = true
+      })
+      // Let the mutations reach their locks before resuming the resize.
+      await setImmediate()
+      const independent = otherKeyWritten
+      Effect.runSync(Deferred.succeed(resume, undefined))
+      await Promise.all([serving, changing, other])
+      expect(independent).toBe(true)
+
+      const next = await Effect.runPromise(storage.serve(request, key))
+      expect(next.status).toBe(operation === 'delete' ? 404 : 200)
+      if (operation === 'replace') {
+        const meta = await sharp(new Uint8Array(await next.arrayBuffer())).metadata()
+        expect(meta.width).toBe(8)
+      }
+    } finally {
+      resize.mockRestore()
+    }
+  })
+
   it('serves ?w= as a WebP rounded up to a kept width, made once; a put or delete drops the sizes', async () => {
     const photo = new Uint8Array(
       await sharp({ create: { width: 300, height: 200, channels: 3, background: '#c00' } })
