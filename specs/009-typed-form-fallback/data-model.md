@@ -1,0 +1,7 @@
+# Form submission and feedback
+
+- **Submission**: registered method id, ordered name/string pairs, local return control `_next`. Preserve duplicates until validation. Parse `a[b]` as segments in a null-prototype tree. Reject malformed paths, prototype segments, repeated leaves and scalar/object conflicts in either order. Remove reserved controls before decode. No fields means undefined for void methods.
+- **Issue**: `{path: string[], reason: missing | blank | invalid | duplicate | taken}`. Use structured Schema issue paths and presence, not formatted messages. Keep all distinct pairs. Only configured paths may enter feedback. Unknown paths become a generic form refusal. Registration allows username, email and password. Form reasons include `TooManyRequests` and generic failure, with no field attribution.
+- **Attempt**: random id, independent random browser proof digest, method, exact local destination path, allowed issues, optional form reason, expiry. No raw fields, messages or Session required. Limit to 1,024 entries per process, expire after 120 seconds and evict oldest first.
+
+On failure create an attempt. On matching GET check proof, path and expiry before atomically taking it. A mismatch reveals nothing and cannot consume another visitor's entry. A new attempt supersedes the prior proof for that form. Success, consumption and expiry invalidate it. Clear the cookie on consumption or success. No durable data change.
