@@ -5,6 +5,34 @@ description: What an app changes for each breaking change, newest first.
 
 Each section is one breaking change: what changed, and what an app does about it. A change that only adds is not here.
 
+## Handle file and request limits separately
+
+Replace checks for `UploadError.reason` equal to `too-large` with checks for `file-limit` and `body-limit`. Handle `duplicate`, `empty` and `malformed` separately. Use `readMultipart` instead of `readUpload` when a file arrives with text fields. For a registered multipart method, send `FormData` with `multipartPost` or set the native submit button's `formenctype` to `multipart/form-data`. JSON calls to that method return 415.
+
+## Check Form fallback field names
+
+Give each submitted value a distinct name. Duplicate names and conflicting paths such as `user` and `user[email]` now fail before the method runs. For numeric inputs, use a Schema that decodes text. Keep identifiers such as `007` as strings.
+
+## Upgrade Conduit article storage
+
+Run the Conduit database migrations before serving the new editor. `0006_article_covers` adds cover ownership and draft state. `0007_cover_dimensions` records image dimensions. Existing articles without covers need no image.
+
+## Update pinned streaming script hashes
+
+The stream script now applies late Metadata and replaces missing pages before hydration. If you pin a script hash in your Content Security Policy, allow the new `streamScriptHash` from `@sleekstack/ui` in `script-src`. Keep the old hash until older documents expire. The default policy updates automatically.
+
+## Conduit article reads no longer count views
+
+Remove the `view` flag from `ArticlesApi.get`. Keep `get({ slug })` for previews and editing. For a reading Page, call `readArticle({ slug })` in a separate Loader. Render the returned `article` and `views` together. Register `recordView({ id })` with `onPageShown` in the Component, not in the Loader. Use the ID from that same result. Existing totals and the REST response stay unchanged. See [After the response](/docs/server#after-the-response).
+
+## Check each plural form in translated Catalogs
+
+`messages` now checks the plural categories and the variables in each form against the source Catalog. Add missing forms, remove extra forms and keep the same variable names in each corresponding form. For example, if the source uses `{count}` in `one`, keep `{count}` in the translated `one` too. A mismatch stops the module from loading.
+
+## Conduit Mail links use the build origin by default
+
+Previously, changing `PUBLIC_CONDUIT_URL` at runtime changed Mail links alone. To keep a runtime override, set `SLEEK_RUNTIME_PUBLIC=PUBLIC_CONDUIT_URL` and supply the origin on web and Worker. For a single origin, update the Docker `SLEEK_PUBLIC_ORIGIN` pin to match, or clear it for direct HTTP. If you switch to [Locale domains](/docs/deploy#locale-domains), clear the pin and preserve the public `Host` header. Existing `/de` links redirect to the German host. Readers sign in separately on each host. Restart both processes. Without selection, Mail and article Metadata use the build origin.
+
 ## Effect 4
 
 Every package now needs `effect` 4.2.1 or later. `@effect/platform`, `@effect/sql` and `@effect/experimental` are part of `effect` now (`effect/http`, `effect/sql`, `effect/reactivity`), and `@sleekstack/observability` exports traces with `effect/observability`, so it no longer depends on `@effect/opentelemetry`. `@sleekstack/db`'s Postgres driver is `@effect/sql-pg` 4.2.1.

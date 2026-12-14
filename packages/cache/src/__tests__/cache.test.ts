@@ -1,8 +1,23 @@
-import { sqlite } from '@sleekstack/db'
-import { Duration, Effect, Layer, Option, Schema } from 'effect'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Db, sqlite } from '@sleekstack/db'
+import { Context, Deferred, Duration, Effect, Fiber, Layer, Option, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
-import { Cache, cached, databaseCache, invalidate, memoryCache, rateLimit, revalidatePath } from '../index'
+import {
+  Cache,
+  cached,
+  databaseCache,
+  databaseStore,
+  invalidate,
+  memoryCache,
+  rateLimit,
+  revalidatePath,
+} from '../index'
+
+const tags = ['page', 'page:/'] as const
+const copy = (value: string) => ({ value, hardUntil: 90_000 })
 
 const stores = [
   ['memory', memoryCache],
@@ -12,6 +27,117 @@ const stores = [
 describe.each(stores)('%s cache', (_, layer) => {
   const run = <A>(effect: Effect.Effect<A, never, Cache>) =>
     Effect.runPromise(Effect.provide(effect, Layer.merge(layer, TestClock.layer())))
+
+  it('only one concurrent replacement wins and expiry does not reset its sequence', () =>
+    run(
+      Effect.gen(function* () {
+        const cache = yield* Cache
+        const pages = cache.pageVersions!
+        const { revision, copy: absent } = yield* pages.read('home', tags)
+        expect(absent).toEqual(Option.none())
+        expect(revision).toMatchObject({ global: 0, path: 0, sequence: 0 })
+        const results = yield* Effect.forEach(['a', 'b'], (value) => pages.commit('home', revision, copy(value)), {
+          concurrency: 'unbounded',
+        })
+        expect([...results].sort()).toEqual([false, true])
+        const winner = Option.some(results[0] ? 'a' : 'b')
+        expect((yield* pages.read('home', tags)).copy).toEqual(winner)
+        expect(yield* cache.get('home')).toEqual(winner)
+        yield* TestClock.adjust('90 seconds')
+        const expired = yield* pages.read('home', tags)
+        expect(expired.copy).toEqual(Option.none())
+        expect(expired.revision.sequence).toBe(1)
+        expect(yield* pages.commit('home', revision, { value: 'late', hardUntil: 100_000 })).toBe(false)
+        expect(yield* pages.commit('home', expired.revision, copy('expired'))).toBe(false)
+      }),
+    ))
+
+  it('invalidates absent and stored variants without changing unrelated paths', () =>
+    run(
+      Effect.gen(function* () {
+        const pages = (yield* Cache).pageVersions!
+        const home = yield* pages.read('home', tags)
+        const french = yield* pages.read('fr/?q=1', tags)
+        const travelTags = ['page', 'page:/tag/travel']
+        const travel = yield* pages.read('travel', travelTags)
+        yield* revalidatePath('/')
+        expect(yield* pages.commit('home', home.revision, copy('late'))).toBe(false)
+        expect(yield* pages.commit('travel', travel.revision, copy('kept'))).toBe(true)
+        expect(yield* pages.commit('fr/?q=1', french.revision, copy('late'))).toBe(false)
+        const next = yield* pages.read('home', tags)
+        expect(next.revision).toMatchObject({ global: 0, path: 1, sequence: 0 })
+        expect(yield* pages.commit('home', next.revision, copy('new'))).toBe(true)
+        yield* revalidatePath('/')
+        const empty = yield* pages.read('home', tags)
+        expect(empty.copy).toEqual(Option.none())
+        expect((yield* pages.read('travel', travelTags)).copy).toEqual(Option.some('kept'))
+        yield* invalidate('page')
+        expect((yield* pages.read('travel', travelTags)).copy).toEqual(Option.none())
+        yield* invalidate('page')
+        expect((yield* pages.read('home', tags)).revision).toMatchObject({ global: 2, path: 2, sequence: 1 })
+        expect(yield* pages.commit('home', empty.revision, copy('late'))).toBe(false)
+      }),
+    ))
+
+  it('elects one owner, renews before expiry and rejects old tokens at takeover', () =>
+    run(
+      Effect.gen(function* () {
+        const pages = (yield* Cache).pageVersions!
+        const { revision } = yield* pages.read('home', tags)
+        const claims = yield* Effect.forEach(Array.from({ length: 10 }), () => pages.claim!('home', revision), {
+          concurrency: 'unbounded',
+        })
+        expect(claims.filter((c) => c.status === 'busy')).toHaveLength(9)
+        const first = claims.find((c) => c.status === 'owned')!.owner
+        expect(first.leaseExpiry).toBe(30_000)
+        yield* TestClock.adjust('20 seconds')
+        expect(yield* pages.renew!(first)).toBe(true)
+        yield* TestClock.adjust('10 seconds')
+        expect((yield* pages.read('home', tags)).leaseExpiry).toBe(50_000)
+        expect((yield* pages.claim!('home', revision)).status).toBe('busy')
+        yield* TestClock.adjust('20 seconds')
+        expect(yield* pages.renew!(first)).toBe(false)
+        expect(yield* pages.commit('home', revision, copy('late'), first)).toBe(false)
+        const next = yield* pages.claim!('home', revision)
+        if (next.status !== 'owned') throw new Error('Expected takeover at expiry')
+        expect(next.owner.token).not.toBe(first.token)
+        yield* pages.release!(first)
+        expect(yield* pages.renew!(first)).toBe(false)
+        expect(yield* pages.commit('home', revision, copy('late'), first)).toBe(false)
+        expect(yield* pages.commit('home', revision, copy('new'), next.owner)).toBe(true)
+        expect((yield* pages.claim!('home', revision)).status).toBe('changed')
+        expect((yield* pages.read('home', tags)).leaseExpiry).toBeUndefined()
+      }),
+    ))
+
+  it('release permits retry and invalidation or forced replacement supersedes a live owner', () =>
+    run(
+      Effect.gen(function* () {
+        const pages = (yield* Cache).pageVersions!
+        const claim = (key: string) =>
+          Effect.gen(function* () {
+            const { revision } = yield* pages.read(key, tags)
+            const result = yield* pages.claim!(key, revision)
+            if (result.status !== 'owned') throw new Error('Expected ownership')
+            return result.owner
+          })
+        const first = yield* claim('home')
+        yield* pages.release!(first)
+        const retry = yield* claim('home')
+        const sibling = yield* claim('fr')
+        expect(yield* pages.commit('home', retry.revision, copy('wrong'), sibling)).toBe(false)
+        yield* revalidatePath('/')
+        expect((yield* pages.read('home', tags)).leaseExpiry).toBeUndefined()
+        expect(yield* pages.renew!(retry)).toBe(false)
+        const current = yield* claim('home')
+        yield* pages.release!(retry)
+        expect(yield* pages.renew!(current)).toBe(true)
+        expect(yield* pages.commit('home', current.revision, copy('forced'))).toBe(true)
+        expect(yield* pages.renew!(current)).toBe(false)
+        expect(yield* pages.commit('home', current.revision, copy('late'), current)).toBe(false)
+        expect((yield* pages.read('home', tags)).copy).toEqual(Option.some('forced'))
+      }),
+    ))
 
   /** A counter read through the cache at `key`: how many times the effect actually ran. */
   const counter = () => {
@@ -87,6 +213,67 @@ describe.each(stores)('%s cache', (_, layer) => {
       [1, 20_000],
     ])
   })
+})
+
+it('coordinates competing SQLite connections and rechecks revisions after lock contention', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sleek-cache-'))
+  const connect = () => Layer.build(sqlite({ filename: join(dir, 'cache.db') })).pipe(Effect.map(Context.get(Db)))
+  try {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const left = yield* connect()
+        const right = yield* connect()
+        expect(left).not.toBe(right)
+        const a = yield* databaseStore.pipe(Effect.provideService(Db, left))
+        const b = yield* databaseStore.pipe(Effect.provideService(Db, right))
+        for (const tag of tags) {
+          const before = yield* a.pageVersions!.read('de', tags)
+          yield* b.invalidate(tag)
+          const after = yield* b.pageVersions!.read('de', tags)
+          expect(yield* b.pageVersions!.commit('de', after.revision, copy('Lake'))).toBe(true)
+          expect(yield* a.pageVersions!.commit('de', before.revision, copy('River'))).toBe(false)
+          expect(yield* a.get('de')).toEqual(Option.some('Lake'))
+        }
+        const { revision } = yield* a.pageVersions!.read('home', tags)
+        const claims = yield* Effect.forEach([a, b], (store) => store.pageVersions!.claim!('home', revision), {
+          concurrency: 'unbounded',
+        })
+        expect(claims.map((c) => c.status).sort()).toEqual(['busy', 'owned'])
+        const owner = claims.find((c) => c.status === 'owned')!.owner
+        const locked = yield* Deferred.make<void>()
+        const unlock = yield* Deferred.make<void>()
+        const invalidation = yield* left
+          .withTransaction(
+            Effect.gen(function* () {
+              yield* a.invalidate('page:/')
+              yield* Deferred.succeed(locked, undefined)
+              yield* Deferred.await(unlock)
+            }),
+          )
+          .pipe(Effect.forkChild)
+        yield* Deferred.await(locked)
+        const attempt = yield* b.pageVersions!.commit('home', revision, copy('late'), owner).pipe(Effect.forkChild)
+        yield* Effect.yieldNow
+        yield* Deferred.succeed(unlock, undefined)
+        yield* Fiber.join(invalidation)
+        yield* TestClock.adjust('1 second')
+        expect(yield* Fiber.join(attempt)).toBe(false)
+        const fresh = yield* b.pageVersions!.read('home', tags)
+        expect(fresh.leaseExpiry).toBeUndefined()
+        const results = yield* Effect.forEach(
+          [a, b],
+          (store) => store.pageVersions!.commit('home', fresh.revision, copy('new')),
+          {
+            concurrency: 'unbounded',
+          },
+        )
+        expect([...results].sort()).toEqual([false, true])
+        expect(yield* a.get('home')).toEqual(Option.some('new'))
+      }).pipe(Effect.scoped, Effect.provide(TestClock.layer())),
+    )
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 describe('rateLimit', () => {

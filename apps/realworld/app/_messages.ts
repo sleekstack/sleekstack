@@ -1,4 +1,6 @@
-import { messages } from '@sleekstack/i18n'
+import { catalog, messages } from '@sleekstack/i18n'
+import { Effect } from 'effect'
+import type { FailureText } from '../modules/shared/form'
 
 /** The shell's words (the header, the footer, the home page) in English, the source, and German under `/de`. */
 export const shell = messages(
@@ -16,6 +18,7 @@ export const shell = messages(
     tagline: 'A place to share your knowledge.',
     yourFeed: 'Your Feed',
     globalFeed: 'Global Feed',
+    tagDescription: 'Read articles tagged #{tag} on Conduit.',
     popularTags: 'Popular Tags',
     searchTags: 'Search tags',
     tagsFailed: 'Tags could not be loaded.',
@@ -42,6 +45,7 @@ export const shell = messages(
       tagline: 'Ein Ort, um dein Wissen zu teilen.',
       yourFeed: 'Dein Feed',
       globalFeed: 'Alle Artikel',
+      tagDescription: 'Lies Artikel zum Thema #{tag} auf Conduit.',
       popularTags: 'Beliebte Tags',
       searchTags: 'Tags suchen',
       tagsFailed: 'Die Tags konnten nicht geladen werden.',
@@ -57,6 +61,163 @@ export const shell = messages(
   },
 )
 
-/** The other language's home page, for the footer's switcher: named in its own language. */
+const rows = [
+  ['article.views', 'Views: {count}', 'Aufrufe: {count}'],
+  ['article.edit', 'Edit Article', 'Artikel bearbeiten'],
+  ['article.delete', 'Delete Article', 'Artikel löschen'],
+  ['article.follow', 'Follow {name}', '{name} folgen'],
+  ['article.unfollow', 'Unfollow {name}', '{name} nicht mehr folgen'],
+  ['article.comment', 'Write a comment...', 'Schreibe einen Kommentar...'],
+  ['article.post', 'Post Comment', 'Kommentar senden'],
+  ['article.remove', 'Delete comment', 'Kommentar löschen'],
+  [
+    'article.commentsFailed',
+    'The comments could not be loaded: try again.',
+    'Die Kommentare konnten nicht geladen werden. Versuche es erneut.',
+  ],
+  ['article.empty', 'No comments yet.', 'Noch keine Kommentare.'],
+  ['article.or', 'or', 'oder'],
+  ['article.register', 'sign up', 'registrieren'],
+  ['article.prompt', ' to add comments on this article.', ', um diesen Artikel zu kommentieren.'],
+  ['article.failed', 'This article could not be loaded', 'Dieser Artikel konnte nicht geladen werden'],
+  ['article.full', 'Open the full page', 'Ganzen Artikel öffnen'],
+  ['article.close', 'Close', 'Schließen'],
+  ['article.loading', 'Loading…', 'Wird geladen…'],
+  ['register.requiredUsername', 'Enter your username', 'Gib einen Benutzernamen ein.'],
+  ['register.requiredEmail', 'Enter your email', 'Gib deine E-Mail-Adresse ein.'],
+  ['register.requiredPassword', 'Enter your password', 'Gib ein Passwort ein.'],
+  ['editor.title', 'Article Title', 'Artikeltitel'],
+  ['editor.description', "What's this article about?", 'Worum geht es in diesem Artikel?'],
+  ['editor.body', 'Write your article (in markdown)', 'Schreibe deinen Artikel in Markdown'],
+  ['editor.tag', 'Enter tags', 'Tags eingeben'],
+  ['editor.remove', 'Remove {tag}', '{tag} entfernen'],
+  ['editor.publish', 'Publish Article', 'Artikel veröffentlichen'],
+  [
+    'editor.failed',
+    'The article could not be loaded: try again.',
+    'Der Artikel konnte nicht geladen werden. Versuche es erneut.',
+  ],
+  ['editor.saved', 'Saved draft', 'Gespeicherter Entwurf'],
+  ['editor.cover', 'Article cover (optional)', 'Titelbild (optional)'],
+  ['editor.publishedCover', 'Published cover', 'Veröffentlichtes Titelbild'],
+  ['editor.draftCover', 'Draft cover', 'Titelbild des Entwurfs'],
+  ['editor.privateCover', 'Draft cover (only you can see this)', 'Titelbild des Entwurfs (nur für dich sichtbar)'],
+  ['editor.removing', 'Cover will be removed when you publish.', 'Das Titelbild wird beim Veröffentlichen entfernt.'],
+  ['editor.removeCover', 'Remove cover', 'Titelbild entfernen'],
+  ['editor.keepCover', 'Keep published cover', 'Veröffentlichtes Titelbild behalten'],
+  ['editor.noCover', 'Use no cover', 'Kein Titelbild verwenden'],
+  ['editor.savingCover', 'Saving cover…', 'Titelbild wird gespeichert…'],
+  [
+    'editor.conflict',
+    'This draft changed. Reload before you publish.',
+    'Der Entwurf wurde geändert. Lade die Seite vor dem Veröffentlichen neu.',
+  ],
+  [
+    'editor.invalidCover',
+    'Could not save the cover. Choose a PNG, JPEG, GIF or WebP up to 1 MiB.',
+    'Das Titelbild konnte nicht gespeichert werden. Wähle ein PNG-, JPEG-, GIF- oder WebP-Bild mit höchstens 1 MiB.',
+  ],
+  [
+    'editor.coverFailed',
+    'Could not save the cover. Try again.',
+    'Das Titelbild konnte nicht gespeichert werden. Versuche es erneut.',
+  ],
+  [
+    'editor.draftFailed',
+    'Could not save the draft. Edit the text to retry.',
+    'Der Entwurf konnte nicht gespeichert werden. Ändere den Text, um es erneut zu versuchen.',
+  ],
+  ['settings.heading', 'Your Settings', 'Deine Einstellungen'],
+  ['settings.picture', 'Profile picture', 'Profilbild'],
+  ['settings.upload', 'Upload picture', 'Bild hochladen'],
+  ['settings.image', 'URL of profile picture', 'URL des Profilbilds'],
+  ['settings.username', 'Your Name', 'Dein Name'],
+  ['settings.bio', 'Short bio about you', 'Kurzbiografie'],
+  ['settings.email', 'Email', 'E-Mail'],
+  ['settings.password', 'New Password', 'Neues Passwort'],
+  ['settings.save', 'Update Settings', 'Einstellungen speichern'],
+  ['settings.logout', 'Or click here to logout.', 'Abmelden'],
+  [
+    'settings.failed',
+    'Your settings could not be loaded: try again',
+    'Deine Einstellungen konnten nicht geladen werden. Versuche es erneut.',
+  ],
+  [
+    'settings.articlesFailed',
+    'Your articles could not be loaded: try again',
+    'Deine Artikel konnten nicht geladen werden. Versuche es erneut.',
+  ],
+  ['settings.mine', 'My Articles', 'Meine Artikel'],
+  ['settings.filter', 'Filter by title', 'Nach Titel filtern'],
+  ['settings.delete', 'Delete selected ({count})', 'Auswahl löschen ({count})'],
+  ['settings.selectAll', 'Select all', 'Alle auswählen'],
+  ['settings.select', 'Select {title}', '{title} auswählen'],
+  ['settings.title', 'Title', 'Titel'],
+  ['settings.published', 'Published', 'Veröffentlicht'],
+  ['settings.favorites', 'Favorites', 'Favoriten'],
+  ['settings.empty', 'No articles yet.', 'Noch keine Artikel.'],
+  ['settings.noMatch', 'No article matches.', 'Kein Artikel passt zum Filter.'],
+  ['error.session', 'Your session has ended: sign in again', 'Deine Sitzung ist abgelaufen. Melde dich erneut an.'],
+  [
+    'error.limit',
+    'Too many attempts: wait a minute and try again',
+    'Zu viele Versuche. Warte eine Minute und versuche es erneut.',
+  ],
+  ['error.invalid', 'Check what you entered and try again', 'Prüfe deine Eingaben und versuche es erneut.'],
+  ['error.retry', 'Something went wrong: try again', 'Etwas ist schiefgegangen. Versuche es erneut.'],
+  ['error.title', 'Enter a title.', 'Gib einen Titel ein.'],
+  ['error.description', 'Enter a description.', 'Gib eine Beschreibung ein.'],
+  ['error.body', 'Enter the article text.', 'Gib den Artikeltext ein.'],
+  ['error.comment', 'Enter a comment.', 'Gib einen Kommentar ein.'],
+  ['error.email', 'Check your email address.', 'Prüfe deine E-Mail-Adresse.'],
+  ['error.username', 'Check your username.', 'Prüfe deinen Benutzernamen.'],
+  ['error.takenEmail', 'Email is taken', 'Diese E-Mail-Adresse ist bereits vergeben.'],
+  ['error.takenUsername', 'Username is taken', 'Dieser Benutzername ist bereits vergeben.'],
+  ['error.image', 'Check your profile picture.', 'Prüfe das Bildformat und die Dateigröße. Versuche es dann erneut.'],
+  ['error.password', 'Check your password.', 'Prüfe dein Passwort.'],
+  [
+    'error.cover',
+    'The cover could not be processed. Choose another picture.',
+    'Das Titelbild konnte nicht verarbeitet werden. Wähle ein anderes Bild.',
+  ],
+  ['error.pictureSize', 'Choose a picture of at most 1 MiB.', 'Wähle ein Bild mit höchstens 1 MiB.'],
+  [
+    'error.formSize',
+    'The form is too large. Reduce the picture size or shorten the bio.',
+    'Das Formular ist zu groß. Verkleinere das Bild oder kürze die Kurzbiografie.',
+  ],
+  [
+    'error.pictureType',
+    'Choose a PNG, JPEG, GIF or WebP picture.',
+    'Wähle ein Bild im Format PNG, JPEG, GIF oder WebP.',
+  ],
+  ['error.pictureDuplicate', 'Choose only one picture.', 'Wähle nur ein Bild.'],
+  ['error.pictureEmpty', 'The picture is empty. Choose another file.', 'Das Bild ist leer. Wähle eine andere Datei.'],
+  ['error.pictureMissing', 'Select the picture again.', 'Wähle das Bild erneut aus.'],
+  [
+    'error.pictureMalformed',
+    'Select the picture again.',
+    'Das Bild konnte nicht gelesen werden. Wähle eine andere Datei.',
+  ],
+  [
+    'error.uploadWait',
+    'Too many uploads. Try again in {count} seconds.',
+    'Zu viele Uploads. Versuche es in {count} s erneut.',
+  ],
+  ['error.uploadLimit', 'Too many uploads. Try again later.', 'Zu viele Uploads. Versuche es später erneut.'],
+] as const
+
+export const taskKeys = rows.map(([key]) => key)
+export const tasks = messages('en', catalog(rows.map(([key, en]) => [key, en])), {
+  de: catalog(rows.map(([key, , de]) => [key, de])),
+})
+
+// English retains the detailed field errors supplied by the service.
+export const useTask = Effect.map(tasks.use, (translator) => {
+  const failure: FailureText | undefined = translator.locale === 'en' ? undefined : translator.t
+  return { ...translator, failure }
+})
+
+/** Name the destination language in its own language. */
 export const otherLanguage = (locale: string) =>
-  locale === 'de' ? { href: '/', lang: 'en', label: 'English' } : { href: '/de', lang: 'de', label: 'Deutsch' }
+  locale === 'de' ? { lang: 'en', label: 'English' } : { lang: 'de', label: 'Deutsch' }

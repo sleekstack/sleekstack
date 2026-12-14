@@ -8,5 +8,5 @@ The static analyzer behind [`sleekstack check`](../cli). It reads a project thro
 | `analyzeServerFiles`    | Server files imported by the browser, and RPC and Controller types              |
 | `analyzeRpc`            | RPC Files: method shapes and names                                              |
 | `analyzeLayerFiles`     | Layer Files: shapes, cycles and conflicts                                       |
-| `analyzeControllers`    | Controllers: method shapes, params and missing services                         |
+| `analyzeControllers`    | Checks method shapes, params and missing services. Reads JSDoc summaries and declared `Schema.TaggedError` identities and tags from `Effect` and `Gen` return types. |
 | `ERROR_CODES`           | Each code's rule, fixes and docs anchor                                         |

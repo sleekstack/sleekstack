@@ -1,7 +1,15 @@
 import { Effect, Schema } from 'effect'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { ControllerEntry } from '../app'
-import { openApiOf } from '../openapi'
+import { openApiOf, openApiViewer, type OpenApiOptions } from '../openapi'
+
+vi.mock('../discovered', () => ({
+  get default() {
+    return { controllers: discovered }
+  },
+}))
+const options = { title: 'Conduit', version: '1' }
+const viewer = async (opts: OpenApiOptions) => (await Effect.runPromise(openApiViewer(opts))).text()
 
 const Article = Schema.Struct({ slug: Schema.String, title: Schema.String }).annotate({ identifier: 'Article' })
 
@@ -12,6 +20,12 @@ const controllers: ReadonlyArray<ControllerEntry> = [
     options: [],
     methods: {
       GET: {
+        declaredErrors: [
+          { identity: 'private.ts#A', tag: 'Missing' },
+          { identity: 'private.ts#B', tag: 'Gone' },
+          { identity: 'private.ts#C', tag: 'Ignored' },
+        ],
+        summary: 'Read <b>"slug"</b> & more',
         run: () => Effect.void,
         params: Schema.Struct({ slug: Schema.String }),
         query: Schema.Struct({ lang: Schema.optionalKey(Schema.String) }),
@@ -27,7 +41,140 @@ const controllers: ReadonlyArray<ControllerEntry> = [
   { route: '/healthz', pattern: '/healthz', options: [], methods: { GET: { run: () => Effect.void } } },
 ]
 
+let discovered = controllers
+
 describe('openApiOf', () => {
+  it('reserves names for later success schemas before mapping earlier failures', () => {
+    const earlier = {
+      ...controllers[1]!,
+      methods: { GET: { run: () => Effect.void, declaredErrors: [{ identity: 'A', tag: 'A' }] } },
+    }
+    const input = [earlier, controllers[0]!]
+    const doc = openApiOf(input, {
+      ...options,
+      errorResponse: ({ route }) =>
+        route === '/healthz'
+          ? () => ({
+              status: 400,
+              description: 'Invalid',
+              schema: Schema.String.annotate({ identifier: 'Article' }),
+            })
+          : undefined,
+    })
+    expect(doc.paths['/api/articles/{slug}']).toEqual(openApiOf(input, options).paths['/api/articles/{slug}'])
+  })
+
+  it('rewrites conflicting nested components and removes stale alternatives without a default', async () => {
+    const response = (extra: boolean) =>
+      Schema.Struct({
+        detail: (extra
+          ? Schema.Struct({ message: Schema.String, hint: Schema.optionalKey(Schema.String) })
+          : Schema.Struct({ message: Schema.String })
+        ).annotate({ identifier: 'Detail' }),
+      }).annotate({ identifier: 'Article' })
+    const selected: OpenApiOptions = {
+      ...options,
+      errorResponse: ({ method, route }) =>
+        method === 'GET' && route === '/api/articles/[slug]'
+          ? ({ tag }) => ({
+              status: 409,
+              description: tag === 'B' ? 'With hint.' : 'Conflict.',
+              schema: response(tag === 'B'),
+            })
+          : undefined,
+    }
+    const original = controllers[0]!
+    const render = async (tags: string[]) => {
+      const GET = { ...original.methods.GET!, declaredErrors: tags.map((tag) => ({ tag, identity: tag })) }
+      discovered = [{ ...original, methods: { ...original.methods, GET } }]
+      const doc = openApiOf(discovered, selected)
+      const html = await viewer(selected)
+      const schemas = doc.components.schemas as Record<string, any>
+      expect(html).toContain(JSON.stringify(schemas, null, 2).replaceAll('"', '&quot;'))
+      expect(schemas.Article.properties.slug).toEqual({ type: 'string' })
+      const resolve = (ref: any) => schemas[ref.$ref.split('/').pop()]
+      const responses = (doc.paths['/api/articles/{slug}']!.get as any).responses
+      const body = responses[409]?.content['application/json'].schema
+      return { responses, html, body, detail: (ref: any) => resolve(resolve(ref).properties.detail).properties }
+    }
+    try {
+      const both = await render(['A', 'B', 'Duplicate'])
+      expect(both.responses[409].description).toBe('Conflict. With hint.')
+      expect(both.body.anyOf).toHaveLength(2)
+      expect(both.detail(both.body.anyOf[0])).not.toHaveProperty('hint')
+      expect(both.detail(both.body.anyOf[1])).toHaveProperty('hint')
+      const one = await render(['A'])
+      expect(one.detail(one.body)).not.toHaveProperty('hint')
+      expect(one.html).not.toContain('hint')
+      const none = await render([])
+      expect(Object.keys(none.responses)).toEqual(['200'])
+      expect(none.html).not.toMatch(/409|Detail/)
+    } finally {
+      discovered = controllers
+    }
+  })
+
+  it('groups mapped failures only, without exposing identities or changing legacy neighbors', async () => {
+    const selected: OpenApiOptions = {
+      ...options,
+      errorResponse: ({ method, route }) =>
+        method === 'GET' && route === '/api/articles/[slug]'
+          ? ({ tag }) =>
+              tag === 'Ignored'
+                ? undefined
+                : {
+                    status: 404,
+                    description: 'Stop <here>',
+                    schema: tag === 'Missing' ? Schema.String : Schema.Boolean,
+                  }
+          : undefined,
+    }
+    const doc = openApiOf(controllers, selected)
+    const path = '/api/articles/{slug}'
+    const responses = (doc.paths[path]!.get as any).responses
+    expect(Object.keys(responses)).toEqual(['200', '404'])
+    expect(responses[404]).toEqual({
+      description: 'Stop <here>',
+      content: { 'application/json': { schema: { anyOf: [{ type: 'string' }, { type: 'boolean' }] } } },
+    })
+    expect(doc.paths[path]!.put).toEqual(openApiOf(controllers, options).paths[path]!.put)
+    const html = await viewer(selected)
+    expect(html).toContain('Stop &lt;here&gt;')
+    expect(html).toContain('&quot;anyOf&quot;')
+    expect(html.split('<h3>404</h3>')).toHaveLength(2)
+    expect(html.split('<section id="put-')[1]).toEqual((await viewer(options)).split('<section id="put-')[1])
+    expect(JSON.stringify(doc) + html).not.toMatch(/private.ts|Missing|Ignored|Gone/)
+    const unmapped = openApiOf(controllers, { ...options, errorResponse: () => () => undefined })
+    expect(Object.keys((unmapped.paths[path]!.get as any).responses)).toEqual(['200'])
+  })
+
+  it('escapes summaries in HTML and omits absent descriptions', async () => {
+    expect(await viewer(options)).toContain('Read &lt;b&gt;&quot;slug&quot;&lt;/b&gt; &amp; more')
+    expect(openApiOf(controllers, options).paths['/healthz']!.get).not.toHaveProperty('summary')
+  })
+
+  it('keeps the generic default in JSON and only the answer schema in legacy HTML', async () => {
+    const doc = openApiOf(controllers, options)
+    expect(doc.paths['/healthz']!.get).toMatchObject({
+      responses: {
+        '200': { description: 'Success' },
+        default: { description: 'An error, as the Controller maps it' },
+      },
+    })
+    const html = await viewer(options)
+    expect(html).toContain('<h3>Answer</h3><pre>')
+    expect(html).toContain('<code>GET /healthz</code></h2>\n</section>')
+    expect(html).not.toMatch(/<script|An error, as the Controller maps it/)
+  })
+
+  it('selects by folder route and verb even without declarations', () => {
+    const doc = openApiOf(controllers, {
+      ...options,
+      errorResponse: ({ route, method }) =>
+        route === '/api/articles/[slug]' && method === 'PUT' ? () => undefined : undefined,
+    })
+    expect(doc.paths['/api/articles/{slug}']!.put).toHaveProperty('responses', { '200': { description: 'Success' } })
+  })
   it('documents each Controller Method under the prefix from its Schemas', () => {
     const doc = openApiOf(controllers, { title: 'Conduit', version: '1', prefix: '/api/' })
     expect(Object.keys(doc.paths)).toEqual(['/api/articles/{slug}'])

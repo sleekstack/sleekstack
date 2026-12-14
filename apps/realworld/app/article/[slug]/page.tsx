@@ -1,17 +1,19 @@
 /** @jsxImportSource @sleekstack/ui */
 import { type DraftSpec, useDraft } from '@sleekstack/model'
 import { Link, useLoader } from '@sleekstack/router'
-import { useAction, useAtomValue, useFormStatus, useLocal, useSetAtom } from '@sleekstack/ui'
+import { Image, useAction, useAtomValue, useFormStatus, useLocal, useSetAtom } from '@sleekstack/ui'
 import { formPost } from '@sleekstack/start/client'
 import { Effect, Option, Result } from 'effect'
 import { table } from 'virtual:sleekstack/routes'
-import { Article, FavoriteButton, formatDate, markdown, type Toggle, useArticle } from '../../../modules/articles'
+import { Article, enter, FavoriteButton, markdown, type Toggle } from '../../../modules/articles'
 import { ArticlesApi, CommentsApi } from 'virtual:sleek/rpc'
 import { type Comment, CommentRecord, enterComments, NewComment, pushComment } from '../../../modules/comments'
 import { type Account, Avatar, enterProfiles, useProfileRecord } from '../../../modules/identity'
 import { ErrorList, errorsOf, postedErrors, toHome } from '../../../modules/shared/form'
-import { article, authLoaders, comments, editLoaders, profileLoaders, viewer } from '../../../modules/shared/loaders'
+import { authLoaders, comments, editLoaders, profileLoaders, reading, viewer } from '../../../modules/shared/loaders'
+import { ArticleViews } from '../../_article-views'
 import { code, previewTargets } from '../../_links'
+import { shell, useTask } from '../../_messages'
 import { FollowButton } from '../../profile/_profile'
 
 const profileHref = (username: string) => `/profile/${encodeURIComponent(username)}`
@@ -19,6 +21,7 @@ const profileHref = (username: string) => `/profile/${encodeURIComponent(usernam
 /** The author's Edit and Delete buttons; a delete lands on `/`. */
 const OwnerActions = function* ({ slug }: { slug: string }) {
   const api = yield* ArticlesApi
+  const { t, failure } = yield* useTask
   const [deleted, remove] = yield* useAction(() => api.delete({ slug }))
   const { pending } = yield* useFormStatus(deleted)
   const outcome = yield* useAtomValue(deleted)
@@ -31,14 +34,14 @@ const OwnerActions = function* ({ slug }: { slug: string }) {
         class="btn btn-sm btn-outline-secondary"
         href={`/editor/${encodeURIComponent(slug)}`}
       >
-        <i class="ion-edit"></i> Edit Article
+        <i class="ion-edit"></i> {t('article.edit')}
       </Link>{' '}
       <form class="delete-article" style="display: inline" action={toHome(deleted, remove)}>
         <button class="btn btn-sm btn-outline-danger" type="submit" disabled={pending}>
-          <i class="ion-trash-a"></i> Delete Article
+          <i class="ion-trash-a"></i> {t('article.delete')}
         </button>
       </form>
-      <ErrorList errors={errorsOf(outcome)} />
+      <ErrorList errors={errorsOf(outcome, failure)} />
     </>
   )
 }
@@ -50,6 +53,7 @@ const ArticleMeta = function* ({ article, me }: { article: Article; me: Account 
     ? (a) => (a.favorited ? api.unfavorite({ slug: a.slug }) : api.favorite({ slug: a.slug }))
     : null
   const author = yield* useProfileRecord(article.author)
+  const { date } = yield* useTask
   return (
     <div class="article-meta">
       <Link
@@ -58,7 +62,7 @@ const ArticleMeta = function* ({ article, me }: { article: Article; me: Account 
         code={code('/profile/[username]')}
         href={profileHref(author.username)}
       >
-        {author.image && <Avatar src={author.image} size={32} />}
+        {author.image && <Avatar username={author.username} src={author.image} size={32} />}
       </Link>
       <div class="info">
         <Link
@@ -70,7 +74,7 @@ const ArticleMeta = function* ({ article, me }: { article: Article; me: Account 
         >
           {author.username}
         </Link>
-        <span class="date">{formatDate(article.createdAt)}</span>
+        <span class="date">{date(article.createdAt)}</span>
       </div>
       {me?.username === author.username ? (
         <OwnerActions slug={article.slug} />
@@ -108,17 +112,24 @@ const CommentForm = function* ({ slug, me, onAdded }: { slug: string; me: Accoun
   )
   const { pending } = yield* useFormStatus(added)
   const outcome = yield* useAtomValue(added)
-  const posted = yield* postedErrors
+  const { t, failure } = yield* useTask
+  const posted = yield* postedErrors(failure)
   return (
     <>
-      <ErrorList errors={[...posted, ...errorsOf(outcome)]} />
+      <ErrorList
+        errors={[
+          ...posted,
+          ...errorsOf(outcome, failure && ((key) => failure(key === 'error.body' ? 'error.comment' : key))),
+        ]}
+      />
       <form class="card comment-form" action={add}>
         <input type="hidden" name="slug" value={slug} />
         {/* Read-only while posting: a success clears the Draft, which would drop text typed meanwhile. */}
         <fieldset class="card-block" disabled={pending}>
           <textarea
             class="form-control"
-            placeholder="Write a comment..."
+            placeholder={t('article.comment')}
+            aria-label={t('article.comment')}
             rows={3}
             name="comment[body]"
             value={draft.field('body')}
@@ -126,9 +137,9 @@ const CommentForm = function* ({ slug, me, onAdded }: { slug: string; me: Accoun
           ></textarea>
         </fieldset>
         <div class="card-footer">
-          {me.image && <Avatar src={me.image} class="comment-author-img" size={20} />}
+          {me.image && <Avatar username={me.username} src={me.image} class="comment-author-img" size={20} />}
           <button class="btn btn-sm btn-primary" type="submit" disabled={pending} {...formPost(CommentsApi, 'add')}>
-            Post Comment
+            {t('article.post')}
           </button>
         </div>
       </form>
@@ -144,6 +155,7 @@ const CommentCard = function* ({ slug, id, me }: { slug: string; id: string; me:
   )
   const { pending } = yield* useFormStatus(deleted)
   const outcome = yield* useAtomValue(deleted)
+  const { t, date, failure } = yield* useTask
   const held = yield* useAtomValue(CommentRecord.atom(id))
   if (Option.isNone(held)) return <></>
   const comment = held.value
@@ -161,7 +173,9 @@ const CommentCard = function* ({ slug, id, me }: { slug: string; id: string; me:
           href={profileHref(author.username)}
           class="comment-author"
         >
-          {author.image && <Avatar src={author.image} class="comment-author-img" size={20} />}
+          {author.image && (
+            <Avatar username={author.username} src={author.image} class="comment-author-img" size={20} />
+          )}
         </Link>{' '}
         <Link
           table={table}
@@ -172,16 +186,16 @@ const CommentCard = function* ({ slug, id, me }: { slug: string; id: string; me:
         >
           {author.username}
         </Link>
-        <span class="date-posted">{formatDate(comment.createdAt)}</span>
+        <span class="date-posted">{date(comment.createdAt)}</span>
         {me?.username === author.username && (
           <form class="mod-options" action={remove}>
-            <button type="submit" class="btn btn-sm btn-link" disabled={pending} aria-label="Delete comment">
+            <button type="submit" class="btn btn-sm btn-link" disabled={pending} aria-label={t('article.remove')}>
               <i class="ion-trash-a"></i>
             </button>
           </form>
         )}
       </div>
-      <ErrorList errors={errorsOf(outcome)} />
+      <ErrorList errors={errorsOf(outcome, failure)} />
     </div>
   )
 }
@@ -203,7 +217,9 @@ const Comments = function* ({
   listed: Result.Result<ReadonlyArray<Comment>, unknown>
 }) {
   const [posted, setPosted] = yield* useLocal<Posted | null>(null)
-  if (listed._tag === 'Failure') return <div>The comments could not be loaded: try again.</div>
+  const { t } = yield* useTask
+  const header = yield* shell.use
+  if (listed._tag === 'Failure') return <div>{t('article.commentsFailed')}</div>
   const base = listed.success
   yield* enterComments(base)
   const postedIds = (p: Posted | null) => (p?.base === base ? p.ids : [])
@@ -215,15 +231,16 @@ const Comments = function* ({
       ) : (
         <p>
           <Link table={table} loaders={authLoaders} code={code('/login')} href="/login">
-            Sign in
+            {header.t('signIn')}
           </Link>{' '}
-          or{' '}
+          {t('article.or')}{' '}
           <Link table={table} loaders={authLoaders} code={code('/register')} href="/register">
-            sign up
-          </Link>{' '}
-          to add comments on this article.
+            {t('article.register')}
+          </Link>
+          {t('article.prompt')}
         </p>
       )}
+      {ids.length === 0 && <p>{t('article.empty')}</p>}
       {ids.map((id) => (
         <CommentCard key={id} slug={slug} id={id} me={me} />
       ))}
@@ -231,26 +248,54 @@ const Comments = function* ({
   )
 }
 
+const cover = (src: string, { width, height }: NonNullable<Article['coverDimensions']>) => {
+  const slot = Math.min(800, width)
+  return (
+    <Image
+      src={src}
+      alt=""
+      width={width}
+      height={height}
+      priority
+      responsive={{
+        widths: [400, 800],
+        sizes: `(max-width: ${slot + 32}px) calc(100vw - 32px), ${slot}px`,
+        url: (src, width, format) => {
+          const url = new URL(src, 'https://conduit.invalid')
+          url.searchParams.set('w', String(width))
+          url.searchParams.set('format', format)
+          return url.pathname + url.search
+        },
+      }}
+      style={`display:block;width:min(calc(100vw - 32px), ${slot}px);height:auto;margin:0 auto 1rem`}
+    />
+  )
+}
+
 const ArticleView = function* () {
   // A failed load renders this folder's error file, which can try again.
-  const loaded = yield* useLoader(article)
+  const snapshot = yield* useLoader(reading)
+  const a = snapshot.article
   const me = yield* Effect.orElseSucceed(useLoader(viewer), () => null)
-  const a = yield* useArticle(loaded)
+  yield* enter(snapshot, [a])
   const listed = yield* Effect.result(useLoader(comments))
   // The byline's and the comments' authors in one entry: the article's load orders them against follows.
   const commenters = Result.getOrElse(listed, () => []).map((c) => c.author)
-  yield* enterProfiles(loaded, [loaded.author, ...commenters])
+  yield* enterProfiles(snapshot, [a.author, ...commenters])
   return (
     <div class="article-page">
       <div class="banner">
         <div class="container">
           <h1>{a.title}</h1>
           <ArticleMeta article={a} me={me} />
+          <ArticleViews snapshot={snapshot} />
         </div>
       </div>
+      {a.coverUrl && a.coverDimensions && cover(a.coverUrl, a.coverDimensions)}
       <div class="container page">
         <div class="row article-content">
           <div class="col-md-12">
+
             {markdown(a.body)}
             <ul class="tag-list">
               {a.tagList.map((t) => (
@@ -274,6 +319,6 @@ const ArticleView = function* () {
 
 export default ArticleView
 
-export const loaders = [article, comments]
+export const loaders = [reading, comments]
 
 export { metadata } from './_metadata'

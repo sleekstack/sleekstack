@@ -1,6 +1,10 @@
 import { Effect, Fiber, Schema, Stream } from 'effect'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { follow, memoryRealtime, publish, sse } from '../index'
+import { follow, memoryRealtime, publish, Realtime, sse } from '../index'
+import { driverContract } from './contract'
+
+it('memory delivers numeric JSON to exact followers and keeps raw SSE unchanged', () =>
+  Effect.runPromise(Effect.flatMap(Realtime, (r) => driverContract(r, r)).pipe(Effect.provide(memoryRealtime))))
 
 const decoder = new TextDecoder()
 const read = async (reader: ReadableStreamDefaultReader<Uint8Array>) => decoder.decode((await reader.read()).value)

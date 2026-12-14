@@ -11,7 +11,11 @@ The app keeps its uploads at `CONDUIT_UPLOADS`:
 
 ## Uploads
 
-`readUpload(request, { field, maxSize, types })` reads the file in a `multipart/form-data` body. It reads the body once, and never more than `maxSize` plus room for the form's framing. It reads the file's type from its first bytes, not from the name or the type the client sent, so a script named `me.png` is refused. A refusal is an `UploadError` with a `reason`: `not-multipart`, `missing`, `too-large` or `wrong-type`. The Controller that calls it declares no `body`, so `start` leaves the body to it.
+`readMultipart(request, policy)` reads ordered text fields and one Upload. `readUpload` uses the same reader for a required file without text fields. Leave the Controller's `body` undeclared so the reader receives the stream.
+
+`maxSize` counts file bytes. `bodyLimit` counts the complete request, including text, headers and boundaries. Conduit accepts up to 1,048,576 file bytes and 1,114,112 body bytes, even without `Content-Length`. The reader stops on overflow. It checks the file signature, not the filename or declared type.
+
+An `UploadError` identifies the reason: `not-multipart`, `missing`, `empty`, `duplicate`, `malformed`, `wrong-type`, `file-limit` or `body-limit`. The Controller returns 422 for a rejected file and 413 for a request over the body limit.
 
 The app stores a profile picture under a fresh key for the signed-in viewer, at most 10 an hour, so one account cannot fill the disk:
 
@@ -21,23 +25,61 @@ Its Controller sits outside `/api/`, so it runs as the session cookie's viewer a
 
 <include>../../../realworld/app/uploads/route.ts</include>
 
-The settings page posts its file input's form to it, and puts the answer's URL into the form, saved with the rest. Saving another picture deletes the replaced one when it was the user's own upload:
+`POST /uploads` returns a URL without changing the profile. Settings instead saves the picture and profile together. A selected file takes precedence over `imageUrl`. Without a selection, an unchanged URL keeps the current picture. After a successful replacement Conduit removes only the member's own previous upload.
 
-<include>../../../realworld/modules/shared/upload.ts</include>
+<include>../../../realworld/app/(guarded)/settings/page.tsx</include>
 
 ## Serving files
 
-`storage.serve(request, key)` answers a `GET`: the file with its content type, else 404. A served file is sandboxed by its own Content Security Policy, so an HTML or SVG file never runs a script on the app's origin, and it is cached for good, since a key is never reused. The app serves its files from a catch-all Controller at `publicPath`:
+`storage.serve(request, key)` answers a `GET`: the file with its content type, else 404. A served file is sandboxed by its own Content Security Policy, so an HTML or SVG file never runs a script on the app's origin, and it is cached for good, since a key is never reused. Conduit limits the catch-all Controller at `publicPath` to uploaded avatars. It refuses direct requests for cover keys and stored Image sizes:
 
 <include>../../../realworld/app/uploads/[...key]/route.ts</include>
 
 ## Images
 
-A PNG, JPEG, WebP or GIF requested with `?w=<width>` is served as a WebP at most that wide, resized by `sharp`. The width is rounded up to the next of `imageWidths`, so a file has a few sizes at most. Each size is made on its first request and kept in storage beside the file, under `_sized/`, a prefix `put` refuses; putting or deleting the file drops its sizes. An image is never enlarged, a source over 40 million pixels is refused, and a file that does not decode is served as it is.
+For PNG, JPEG, WebP and GIF, `?w=399` selects 400 pixels. Storage rounds up to the next entry in `imageWidths`, up to the largest entry. It applies orientation before resizing and never enlarges the original. Without `format`, Storage returns WebP or, if conversion fails, the original file.
 
-`Image` from `@sleekstack/ui` renders an `<img>` that reserves its `width` and `height`, decodes off the main thread and loads lazily, unless `priority` loads it at once. Its `sized(src, width)` asks for the file at a width: given one, the image gets a `srcset` of its 1x and 2x sizes. The app's avatars ask for the uploaded ones and show a linked one as it is:
+Use `?w=400&format=avif` or `?w=800&format=webp` to require a format. Supply one positive integer width and one format. Invalid or repeated parameters return 400. A failed conversion, including a source above 40 million pixels, returns 422 without the original bytes. Private files still require a valid signature.
+
+Storage keeps each Image size by original key, rounded width and format. It checks the original before reuse. Replacing or deleting the original removes both formats at every width. Clients cannot request `_sized/` files directly.
+
+`Image` from `@sleekstack/ui` renders an `<img>` that reserves its `width` and `height`, decodes off the main thread and loads lazily, unless `priority` loads it at once. Its `sized(src, width)` asks for the file at a width: given one, the image gets a `srcset` of its 1x and 2x sizes. Conduit always requests local sizes for uploaded avatars. By default, the browser loads a linked avatar from the original URL:
 
 <include>../../../realworld/modules/identity/presentation/avatar.tsx</include>
+
+## Article covers
+
+Migration `0006_article_covers` runs after `0005_session_epoch`. Existing articles have no cover. The Migration links a Saved draft to an article only when both the author and slug match. It keeps unmatched text separate so a reused slug cannot claim it.
+
+<include>../../../realworld/modules/shared/services/migrations/0006_article_covers.ts</include>
+
+The [editor](/docs/forms#article-editor) stages each Upload under a new key. Only the author can fetch a pending image. The preview Controller checks the Session and current draft for each request, including `?w=`. A refusal returns 404. All preview responses use `private, no-store`.
+
+<include>../../../realworld/app/draft-covers/[id]/route.ts</include>
+
+Migration `0007_cover_dimensions` adds the oriented width and height to the article. Publication checks both encoders before switching the key. If either fails, the previous cover stays live. Older covers get their dimensions from the original.
+
+The public Article pairs `coverUrl` with `coverDimensions`. The Controller checks the published key before and after the Storage request. It sends `Cache-Control: no-store` and returns 404 for a retired URL, even if file deletion must wait.
+
+<include>../../../realworld/app/covers/[id]/route.ts</include>
+
+Conduit records displaced keys in the same transaction as the change. After commit it checks both articles and drafts before deleting the original and its Image sizes. A later write retries failed deletions.
+
+## Linked avatars
+
+Leave `CONDUIT_AVATAR_ORIGINS` empty to keep the server from fetching linked avatars. To enable resizing, set it to a comma-separated list of exact HTTPS origins and restart Conduit. List each subdomain and nondefault port separately. Invalid settings prevent startup.
+
+| Setting | Default | What it limits |
+| --- | ---: | --- |
+| `CONDUIT_AVATAR_MAX_BYTES` | 2097152 | Total response body bytes, including bytes received during redirects |
+| `CONDUIT_AVATAR_MAX_PIXELS` | 4000000 | Width times height of the source image |
+| `CONDUIT_AVATAR_TIMEOUT_MS` | 3000 | Time from the first DNS lookup through decoding, in milliseconds |
+
+Use positive safe integers. An image at either size limit is eligible if decoding finishes before the deadline. The server accepts single-frame PNG, JPEG, GIF and WebP files. Each process runs at most two decoders and rejects excess work instead of queuing it.
+
+The root Loader tells the browser only whether resizing is on. When it is on, the browser requests `/avatars/{username}?w=64` for a 64-pixel image. The Controller reads the current picture from the profile. It returns a complete WebP without enlarging the source or saving a copy. The original link stays editable.
+
+<include>../../../realworld/app/avatars/[username]/route.ts</include>
 
 ## Signed URLs
 

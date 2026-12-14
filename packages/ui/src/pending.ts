@@ -99,9 +99,10 @@ const streamed = (props: { fallback: Child; children?: Child }, registry: Stream
   Effect.suspend(() => {
     const id = registry.reserve()
     const content = Effect.provideService(Fragment({ children: props.children }), Streaming, registry.under(id))
-    return Effect.flatMap(Effect.forkDetach(content), (fiber) =>
-      Effect.map(Fragment({ children: props.fallback }), (n) => (registry.set(id, fiber), streamedOf.set(n, id), n)),
-    )
+    return Effect.flatMap(Effect.forkDetach(content, { startImmediately: true }), (fiber) => {
+      registry.set(id, fiber)
+      return Effect.map(Fragment({ children: props.fallback }), (n) => (streamedOf.set(n, id), n))
+    })
   })
 
 const live = (props: { fallback: Child; children?: Child }) =>

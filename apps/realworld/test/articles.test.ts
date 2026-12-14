@@ -1,18 +1,82 @@
-import { queued, runPending } from '@sleekstack/jobs'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import nightly from '../modules/articles/services/prune-tags-nightly.layer'
+import prune from '../modules/articles/services/prune-tags.layer'
+import { jobsLayer, queued, runPending } from '@sleekstack/jobs'
 import { PruneTags } from '../modules/articles/services/prune-tags'
 import { AuthSecret } from '@sleekstack/auth'
-import { Effect } from 'effect'
+import { Effect, Layer, ManagedRuntime, Schema } from 'effect'
+import { Article, ReadingRequest, ReadingSnapshot, ViewIncrement } from '../modules/articles'
 import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
-import { actingAs, run } from './support'
+import { actingAs, run, testAppOn } from './support'
 import { articles } from './articles-effects'
 import { addComment } from '../modules/comments/services/comments'
-import { Db } from '../modules/shared/services/db'
+import { Db, DbLive } from '../modules/shared/services/db'
 import { follow } from '../modules/identity/services/identity'
 import { userFactory } from '../modules/identity/services/factories'
 import { articleFactory } from '../modules/articles/services/factories'
 import { demoSeeders } from '../modules/articles/services/demo-seed'
 import { seed } from '@sleekstack/db'
+import { Storage } from '@sleekstack/storage'
+import { savedDraft, saveDraft } from '../modules/articles/services/drafts'
+
+it.each(['interrupt', 'put', 'database'])('compensates a cover stage on %s failure', async (fault) => {
+  await run(
+    Effect.gen(function* () {
+      const { alice } = yield* people
+      const storage = yield* Storage
+      const sql = yield* Db
+      const initial = yield* alice(savedDraft(''))
+      if (fault === 'database')
+        yield* sql`CREATE TRIGGER broken BEFORE INSERT ON drafts BEGIN SELECT RAISE(ABORT, 'failed'); END`
+      let staged = ''
+      const result = yield* Effect.exit(
+        alice(
+          saveDraft(initial, undefined, {
+            name: 'a.png',
+            extension: 'png',
+            type: 'image/png',
+            data: new Uint8Array([137, 80, 78, 71]),
+          }),
+        ).pipe(
+          Effect.provideService(Storage, {
+            ...storage,
+            put: (key, data) => {
+              staged = key
+              return Effect.andThen(
+                storage.put(key, data),
+                fault === 'database' ? Effect.void : fault === 'interrupt' ? Effect.interrupt : Effect.die('disk'),
+              )
+            },
+          }),
+        ),
+      )
+      expect(result._tag).toBe('Failure')
+      expect(staged).toMatch(/^article-images\//)
+      expect((yield* storage.get(staged))._tag).toBe('None')
+      expect(yield* alice(savedDraft(''))).toEqual(initial)
+    }),
+  )
+})
+
+it('decodes an opening separately from the public Article and accepts only a unit target', async () => {
+  const article = await run(Effect.flatMap(people, ({ alice }) => alice(articles.create(draft('Read')))))
+  const snapshot = { article, id: 1, views: 0 }
+  const covered = { ...article, coverUrl: '/covers/version.png' }
+  expect(Schema.decodeUnknownSync(Article)({ ...covered, revision: 'private', cover_key: 'secret' })).toEqual(covered)
+  expect(Schema.decodeUnknownSync(ReadingSnapshot)(snapshot)).toEqual(snapshot)
+  expect(Schema.decodeUnknownSync(Article)({ ...article, id: 1, views: 10 })).toEqual(article)
+  expect(Schema.is(ReadingRequest)({ slug: '' })).toBe(false)
+  expect(Schema.is(ReadingRequest)({ slug: 'read' })).toBe(true)
+  for (const patch of [{ views: -1 }, { views: 0.1 }, { id: 0 }, { id: 0.2 }, { article: { ...article, author: {} } }])
+    expect(Schema.is(ReadingSnapshot)({ ...snapshot, ...patch })).toBe(false)
+  const decode = Schema.decodeUnknownSync(ViewIncrement)
+  expect(decode({ id: 1 })).toEqual({ id: 1 })
+  for (const patch of [{ id: 0 }, { id: -1 }, { id: 1.5 }, { amount: 1 }, { total: 0 }, { reader: 'me' }])
+    expect(() => decode({ id: 1, ...patch })).toThrow()
+})
 
 const anon = actingAs(undefined)
 
@@ -23,6 +87,74 @@ const draft = (title: string, tagList?: ReadonlyArray<string>) => ({ title, desc
 const people = Effect.all({
   alice: Effect.map(user('alice'), (u) => actingAs(u.token)),
   bob: Effect.map(user('bob'), (u) => actingAs(u.token)),
+})
+
+it('two Workers prune only unused tags once each night, including a restart within the tick minute', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nightly-'))
+  const file = join(dir, 'conduit.db')
+  const hour = 3600000
+  const runtimes = new Set<{ dispose(): Promise<void> }>()
+  const open = async (worker: boolean, at: number) => {
+    const clock = Layer.effectDiscard(TestClock.setTime(at)).pipe(Layer.provideMerge(TestClock.layer()))
+    const runtime = ManagedRuntime.make(
+      Layer.merge(nightly, prune).pipe(
+        Layer.provideMerge(jobsLayer({ worker, pollInterval: '1 hour' })),
+        Layer.provideMerge(DbLive(file)),
+        Layer.provideMerge(clock),
+      ),
+    )
+    runtimes.add(runtime)
+    await runtime.context()
+    return runtime
+  }
+  try {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const author = yield* user('alice')
+        yield* actingAs(author.token)(articles.create(draft('River', ['water'])))
+        const sql = yield* Db
+        yield* sql`INSERT INTO tags (name) VALUES ('unused')`
+        yield* sql`CREATE TABLE prunes (id INTEGER)`
+        yield* sql`CREATE TRIGGER count_prune AFTER INSERT ON sleek_jobs WHEN NEW.tag = 'PruneTags'
+        BEGIN INSERT INTO prunes VALUES (NEW.id); END`
+      }).pipe(Effect.provide(testAppOn(file))),
+    )
+    const web = await open(false, 0)
+    const check = async (ticks: number[]) =>
+      web.runPromise(
+        Effect.gen(function* () {
+          const sql = yield* Db
+          expect(yield* sql`SELECT name,tick FROM sleek_schedule_ticks ORDER BY tick`).toEqual(
+            ticks.map((tick) => ({ name: 'PruneTags@0 3 * * *', tick })),
+          )
+          expect(yield* sql`SELECT * FROM prunes`).toHaveLength(ticks.length)
+          expect(yield* queued(PruneTags)).toEqual([])
+          expect(yield* sql`SELECT name FROM tags ORDER BY name`).toEqual(
+            ticks.length ? [{ name: 'water' }] : [{ name: 'unused' }, { name: 'water' }],
+          )
+        }),
+      )
+    await web.runPromise(TestClock.adjust('4 hours'))
+    await check([])
+    // Offset hourly polls from the tick so the first poll follows the claim within that minute.
+    const first = await open(true, 4 * hour + 500)
+    let second = await open(true, 4 * hour + 500)
+    const advance = (at: number) =>
+      Promise.all([first, second].map((runtime) => runtime.runPromise(TestClock.setTime(at))))
+    await advance(27 * hour + 1000)
+
+    await check([27 * hour])
+    await second.dispose()
+    runtimes.delete(second)
+    second = await open(true, 27 * hour + 2000)
+    await advance(27 * hour + 3000)
+    await check([27 * hour])
+    await advance(52 * hour)
+    await check([27 * hour, 51 * hour])
+  } finally {
+    await Promise.all(Array.from(runtimes, (runtime) => runtime.dispose()))
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 describe('create, get and update', () => {

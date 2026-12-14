@@ -1,12 +1,31 @@
+import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fonts, serverServices, sleekstack } from '@sleekstack/ui-vite'
+import { fonts, serverServices, sleekstack, touchIcons } from '@sleekstack/ui-vite'
+import sharp from 'sharp'
 import { defineConfig } from 'vitest/config'
 import { devMiddleware } from './dev'
 
 /** `virtual:sleekstack/routes` from `app/`: the file-routes plugin alone, the only part of `sleekstack()` used here. */
 export const routes = () => sleekstack().filter((p) => p.name === 'sleekstack:routes')
+
+const bodyFiles = [400, 700].flatMap((weight) => [
+  {
+    src: `/fonts/source-sans-pro-${weight}-basic.woff2`,
+    weight,
+    preload: weight === 400,
+    unicodeRange: 'U+0000-00C3,U+00C5-00D5,U+00D7-00DB,U+00DD-00DE,U+00E0-00E3,U+00E5-00F5,U+00F7-00FB,U+00FD-10FFFF',
+  },
+  {
+    src: `/fonts/source-sans-pro-${weight}-de.woff2`,
+    weight,
+    unicodeRange: 'U+00C4,U+00D6,U+00DC,U+00DF,U+00E4,U+00F6,U+00FC',
+  },
+])
+const missing = bodyFiles.filter(({ src }) => !existsSync(join(import.meta.dirname, 'public', src)))
+if (missing.length && missing.length !== bodyFiles.length)
+  throw new Error(`Missing Source Sans Pro subsets: ${missing.map(({ src }) => src).join(', ')}`)
 
 /** Conduit's fonts, served from `public/fonts/`: the brand, body and article text show their metric-matched fallback while they load. */
 const conduitFonts = fonts([
@@ -17,11 +36,16 @@ const conduitFonts = fonts([
   },
   {
     family: 'Source Sans Pro',
+    metricsSrc: '/fonts/source-sans-pro-400.woff2',
     files: [
-      { src: '/fonts/source-sans-pro-400.woff2', preload: true },
+      ...(missing.length
+        ? [
+            { src: '/fonts/source-sans-pro-400.woff2', preload: true },
+            { src: '/fonts/source-sans-pro-700.woff2', weight: 700 },
+          ]
+        : bodyFiles),
       { src: '/fonts/source-sans-pro-300.woff2', weight: 300 },
       { src: '/fonts/source-sans-pro-600.woff2', weight: 600 },
-      { src: '/fonts/source-sans-pro-700.woff2', weight: 700 },
       { src: '/fonts/source-sans-pro-300-italic.woff2', weight: 300, style: 'italic' },
       { src: '/fonts/source-sans-pro-400-italic.woff2', style: 'italic' },
       { src: '/fonts/source-sans-pro-600-italic.woff2', weight: 600, style: 'italic' },
@@ -43,6 +67,24 @@ export default defineConfig({
   plugins: [
     routes(),
     conduitFonts,
+    touchIcons({
+      src: '/icon.svg',
+      sizes: [152, 180],
+      // The SVG has a 64-unit viewBox. Rasterize at the target resolution before resizing.
+      render: (svg, size) =>
+        sharp(svg, { density: (72 * size) / 64 })
+          .resize(size, size)
+          .png()
+          .toBuffer(),
+      async inspect(bytes) {
+        const image = sharp(bytes, { failOn: 'warning' })
+        const { format } = await image.metadata()
+        const {
+          info: { width, height },
+        } = await image.raw().toBuffer({ resolveWithObject: true })
+        return { format, width, height }
+      },
+    }),
     // Server Services and Controllers: generates `virtual:sleek/server`, its registry and `virtual:sleek/rpc` from the
     // RPC Files and `virtual:sleek/server-app` from the Controllers in `app/`, and keeps server files out of the browser.
     serverServices(),

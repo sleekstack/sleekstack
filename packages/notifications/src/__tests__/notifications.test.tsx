@@ -67,6 +67,28 @@ describe('notifications', () => {
     ])
   })
 
+  it('publishes the full unread count even when the inbox shows only the newest 20', async () => {
+    await run(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const service = yield* Notifications
+          for (let i = 0; i < 20; i++) yield* notify(1, followed)
+          const messages = yield* (yield* Realtime).subscribe('notifications:1')
+          yield* notify(2, followed)
+          yield* notify(1, { ...followed, text: 'latest' })
+          const inbox = yield* service.inbox(1)
+          expect(inbox).toHaveLength(20)
+          expect(inbox[0]).toMatchObject({ ...followed, text: 'latest', read: false })
+          expect(yield* service.unread(1)).toBe(21)
+          yield* service.markAllRead(1)
+          expect(yield* service.unread(1)).toBe(0)
+          expect(yield* service.unread(2)).toBe(1)
+          expect(yield* Stream.runCollect(Stream.take(messages, 2))).toEqual(['21', '0'])
+        }),
+      ),
+    )
+  })
+
   it('a notification with a mail sends it too', async () => {
     const sent = await run(
       Effect.andThen(

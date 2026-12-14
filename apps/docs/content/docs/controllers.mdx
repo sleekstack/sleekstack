@@ -31,7 +31,11 @@ A `_defaults.ts` in the app directory runs its `wrap(next, request)` around ever
 
 The build already turns each Controller Method's types into Schemas, to decode its input and encode its answer. `openApi(options)` from `@sleekstack/start` turns the same Schemas into an OpenAPI 3.1 document. Each Method is one operation, with its path parameters, query, JSON body and 200 answer, and a Schema named with an `identifier` annotation becomes a shared component. `prefix` keeps the Controllers under one path. `openApiJson` answers the document as JSON, and `openApiViewer` as a page rendered on the server, with no script.
 
-The REST API serves both, beside the Controllers they describe:
+Write the summary in the JSDoc description on the method itself. Both references show it as plain text. Block tags such as `@param` and `@remarks` stay out of the summary. Without a description, the operation still appears.
+
+<include>../../../realworld/app/api/articles/[slug]/route.ts</include>
+
+By default, the document lists a generic `default` error. To document specific responses, `errorResponse` selects a resolver by folder route and uppercase method. Return `undefined` to keep the default. Conduit selects only GET, PUT and DELETE on the article slug route:
 
 <include>../../../realworld/app/api/_openapi.ts</include>
 
@@ -39,7 +43,9 @@ The REST API serves both, beside the Controllers they describe:
 
 <include>../../../realworld/app/api/docs/route.ts</include>
 
-Error answers are the Controllers' own mapping (here `_defaults.ts`), so the document lists them only as `default`.
+For each `Schema.TaggedError` in the written `Effect` or `Gen` error type, the resolver receives its `identity` (project-relative file plus `#` and class name) and `tag`. Return the public status, description and body Schema that match Defaults, not the internal exception. An unmapped failure adds nothing. If no failures map, the selected operation lists only success. Distinct bodies for one status appear under `anyOf`.
+
+For example, GET lists 404 with `errors.article`. Stop the lookup for that slug. PUT also lists 422 with messages by field. Correct the named field before retrying.
 
 ## Mounting
 

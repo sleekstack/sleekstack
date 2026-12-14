@@ -1,3 +1,5 @@
+import busboy from 'busboy'
+import { finished } from 'node:stream/promises'
 import { Data, Effect } from 'effect'
 
 /** An uploaded file, its type read from its bytes. */
@@ -13,7 +15,8 @@ export interface Upload {
 
 /** Why an upload was refused. */
 export class UploadError extends Data.TaggedError('UploadError')<{
-  readonly reason: 'not-multipart' | 'missing' | 'too-large' | 'wrong-type'
+  readonly reason:
+    'not-multipart' | 'missing' | 'empty' | 'duplicate' | 'malformed' | 'file-limit' | 'body-limit' | 'wrong-type'
 }> {}
 
 /** The options of `readUpload`. */
@@ -22,6 +25,7 @@ export interface UploadOptions {
   readonly field?: string
   /** The largest file, in bytes. */
   readonly maxSize: number
+  readonly bodyLimit?: number
   /** The content types allowed, read from the file's bytes, such as `['image/png', 'image/jpeg']`. */
   readonly types: ReadonlyArray<string>
 }
@@ -47,43 +51,157 @@ export const sniff = (data: Uint8Array): readonly [string, string] => {
   return found ? [found[0], found[1]] : ['application/octet-stream', 'bin']
 }
 
-/** The request body, read up to `limit` bytes: `undefined` past it. */
-const readLimited = async (request: Request, limit: number): Promise<Uint8Array<ArrayBuffer> | undefined> => {
-  if (Number(request.headers.get('content-length') ?? 0) > limit) return undefined
-  const chunks: Uint8Array[] = []
-  let size = 0
-  for await (const chunk of request.body ?? []) {
-    size += chunk.byteLength
-    if (size > limit) return undefined
-    chunks.push(chunk)
-  }
-  return new Uint8Array(Buffer.concat(chunks))
+/** Upload limits, allowed text fields and admission checks for a multipart request. */
+export interface MultipartPolicy<E = never, R = never> extends UploadOptions {
+  readonly required: boolean
+  readonly admit?: Effect.Effect<void, E, R>
+  readonly fields?: readonly string[]
 }
 
-// The multipart framing around the file: room for the boundaries and the other small fields.
-const FRAMING = 64 * 1024
+const malformed = () => new UploadError({ reason: 'malformed' })
 
-/**
- * The file in `request`'s `multipart/form-data` body, at `field`: refused with `UploadError` when the body is not
- * multipart, has no file there, is over `maxSize`, or its bytes show a type outside `types`. The body is read once,
- * never past `maxSize` and the framing, so a Controller that reads it declares no `body`.
- */
-export const readUpload = (request: Request, options: UploadOptions): Effect.Effect<Upload, UploadError> =>
+// Undici 7 before 7.30 eagerly encodes FormData even after cancel(), then enqueues into a closed stream.
+// Node HTTP bodies from Readable.toWeb are not byte streams, regardless of the client's boundary.
+const eagerFormData = (body: ReadableStream<Uint8Array>, contentType: string) => {
+  const version = /^7\.(\d+)\./.exec(process.versions.undici ?? '')
+  if (
+    !version ||
+    Number(version[1]) >= 30 ||
+    !contentType.startsWith('multipart/form-data; boundary=----formdata-undici-')
+  )
+    return false
+  try {
+    body.getReader({ mode: 'byob' }).releaseLock()
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Charge an explicit upload up front, or an optional selection before inspecting its bytes. */
+export const readMultipart = <E = never, R = never>(
+  request: Request,
+  policy: MultipartPolicy<E, R>,
+): Effect.Effect<{ fields: URLSearchParams; upload: Upload | undefined }, E | UploadError, R> =>
   Effect.gen(function* () {
+    const { field = 'file', maxSize, bodyLimit = maxSize + 65536, required, admit = Effect.void } = policy
+    if (required) yield* admit
     const contentType = request.headers.get('content-type') ?? ''
-    if (!contentType.toLowerCase().startsWith('multipart/form-data'))
-      return yield* new UploadError({ reason: 'not-multipart' })
-    const body = yield* Effect.promise(() => readLimited(request, options.maxSize + FRAMING))
-    if (!body) return yield* new UploadError({ reason: 'too-large' })
-    const form = yield* Effect.tryPromise({
-      try: () => new Response(body, { headers: { 'content-type': contentType } }).formData(),
-      catch: () => new UploadError({ reason: 'not-multipart' }),
+    if (!/^multipart\/form-data(?:;|$)/i.test(contentType)) return yield* new UploadError({ reason: 'not-multipart' })
+    if (!request.body) return yield* malformed()
+    const parser = yield* Effect.try({
+      try: () =>
+        busboy({
+          headers: { 'content-type': contentType },
+          limits: {
+            // Busboy signals truncation at equality, not on the following byte.
+            fileSize: maxSize + 1,
+            fieldSize: 65537,
+            fields: 64,
+            parts: 66,
+          },
+        }),
+      catch: malformed,
     })
-    const file = form.get(options.field ?? 'file')
-    if (!(file instanceof File)) return yield* new UploadError({ reason: 'missing' })
-    if (file.size > options.maxSize) return yield* new UploadError({ reason: 'too-large' })
-    const data = new Uint8Array(yield* Effect.promise(() => file.arrayBuffer()))
-    const [type, extension] = sniff(data)
-    if (!options.types.includes(type)) return yield* new UploadError({ reason: 'wrong-type' })
-    return { name: file.name, type, extension, data }
+    const fields = new URLSearchParams()
+    let bytes: Uint8Array | undefined
+    let size = 0
+    let name: string | undefined
+    let seen = false
+    let selected = false
+    let charged = required
+    let error: UploadError | undefined
+    const refuse = (reason: UploadError['reason']) => {
+      error ??= new UploadError({ reason })
+    }
+    parser.on('error', () => refuse('malformed'))
+    parser.on('partsLimit', () => refuse('malformed'))
+    parser.on('fieldsLimit', () => refuse('malformed'))
+    parser.on('field', (key, value, info) => {
+      if (key === field && value.length) selected = true
+      if (
+        !key ||
+        key.length > 256 ||
+        info.valueTruncated ||
+        info.nameTruncated ||
+        key === field ||
+        key.startsWith(`${field}[`) ||
+        (policy.fields && !policy.fields.includes(key))
+      )
+        return refuse('malformed')
+      if (fields.has(key)) return refuse('duplicate')
+      fields.append(key, value)
+    })
+    parser.on('file', (key, stream, info) => {
+      if (info.filename) selected = true
+      if (key !== field) refuse('missing')
+      if (seen) refuse('duplicate')
+      seen = true
+      name = info.filename
+      stream.on('limit', () => refuse('file-limit'))
+      stream.on('error', () => refuse('malformed'))
+      stream.on('data', (chunk: Buffer) => {
+        selected = true
+        if (error) return
+        if (size + chunk.length > maxSize) return refuse('file-limit')
+        bytes ??= new Uint8Array(Math.min(maxSize, bodyLimit))
+        bytes.set(chunk, size)
+        size += chunk.length
+      })
+    })
+    const eager = eagerFormData(request.body, contentType)
+    const reader = request.body.getReader()
+    const stop = () => {
+      if (!eager) void reader.cancel().catch(() => {})
+      reader.releaseLock()
+    }
+    request.signal.addEventListener('abort', stop, { once: true })
+    return yield* Effect.gen(function* () {
+      if (request.signal.aborted) return yield* malformed()
+      let total = 0
+      for (;;) {
+        const { done, value } = yield* Effect.tryPromise({ try: () => reader.read(), catch: malformed })
+        if (request.signal.aborted) return yield* malformed()
+        if (done) break
+        const remaining = bodyLimit - total
+        total += value.byteLength
+        // A single chunk can contain both the selection and the first excess byte.
+        if (remaining > 0)
+          yield* Effect.promise(
+            () => new Promise<void>((resolve) => parser.write(value.subarray(0, remaining), () => resolve())),
+          )
+        if (selected && !charged) {
+          charged = true
+          yield* admit
+        }
+        if (total > bodyLimit) return yield* new UploadError({ reason: 'body-limit' })
+        if (error) return yield* error
+      }
+      yield* Effect.tryPromise({ try: () => finished(parser.end()), catch: malformed })
+      if (error) return yield* error
+      if (!name) {
+        if (selected || required) return yield* new UploadError({ reason: 'missing' })
+        return { fields, upload: undefined }
+      }
+      if (!bytes || !size) return yield* new UploadError({ reason: 'empty' })
+      const data = bytes.subarray(0, size)
+      const [type, extension] = sniff(data)
+      if (!policy.types.includes(type)) return yield* new UploadError({ reason: 'wrong-type' })
+      return { fields, upload: { name, type, extension, data } }
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          request.signal.removeEventListener('abort', stop)
+          parser.destroy()
+          stop()
+        }),
+      ),
+    )
   })
+
+/** Reads exactly one required file and refuses additional files or text fields. */
+export const readUpload = <E = never, R = never>(
+  request: Request,
+  options: UploadOptions & { readonly admit?: Effect.Effect<void, E, R> },
+): Effect.Effect<Upload, UploadError | E, R> =>
+  Effect.map(readMultipart(request, { ...options, required: true, fields: [] }), ({ upload }) => upload!)

@@ -1,4 +1,5 @@
-import { Context, type Fiber } from 'effect'
+import { Context, Fiber } from 'effect'
+import type { HeadMark } from './string'
 import type { Node } from './node'
 
 /** A streaming render's registry of `Pending` contents sent after the shell; `renderToStream` provides it. */
@@ -15,3 +16,33 @@ export class Streaming extends Context.Service<Streaming, StreamRegistry>()('@sl
 
 /** The id of a streamed boundary's fallback node: the serializer writes it between `sleek-p` markers. */
 export const streamedOf = new WeakMap<Node, number>()
+
+interface Boundary {
+  readonly parent: number
+  readonly start: HeadMark
+  readonly end: HeadMark
+  fiber?: Fiber.Fiber<Node, unknown>
+}
+
+const anchor = (): HeadMark => ({ depth: 0, tags: [], errors: [] })
+
+export class RenderRegistry extends Map<number, Boundary> {
+  readonly identity = crypto.randomUUID()
+  private last = 0
+
+  under = (parent: number): StreamRegistry => ({
+    reserve: () => {
+      const id = ++this.last
+      this.set(id, { parent, start: anchor(), end: anchor() })
+      return id
+    },
+    set: (id, fiber) => {
+      this.get(id)!.fiber = fiber
+    },
+    under: this.under,
+  })
+
+  interrupt() {
+    return Fiber.interruptAll([...this.values()].flatMap((b) => b.fiber ?? []))
+  }
+}

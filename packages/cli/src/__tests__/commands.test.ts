@@ -1,3 +1,5 @@
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
@@ -30,6 +32,13 @@ describe('app runtime', () => {
       `
 import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
+export function build({ root, build, ssr, plugins }) {
+  if (!build.ssr) return
+  const {input,output} = build.rollupOptions
+  appendFileSync(join(root,'build.json'), JSON.stringify({input,output,ssr}))
+  if (input.worker) appendFileSync(join(root,'worker.mjs'),plugins[0].load(plugins[0].resolveId(input.worker)).replace('virtual:sleek/server-app','./app.mjs'))
+  appendFileSync(join(root,'web.mjs'),plugins[0].load(plugins[0].resolveId(input.index)).replace('@sleekstack/start/node','./node.mjs').replace('server.ts','server.mjs'))
+}
 export function createServer({ root }) {
   const log = (event) => appendFileSync(join(root, 'events'), event + '\\n')
   const layer = () => log(process.env.SLEEK_JOBS_WORKER === 'true' ? 'worker started' : 'migrated')
@@ -46,15 +55,151 @@ export function createServer({ root }) {
     }
   }
   const modules = {
+    '/server.ts': { app: {
+      prerender: async () => ['/legacy'],
+      prerenderReport: process.env.TEST_LEGACY ? undefined : async () => [
+        { path: '/', status: 'stored' }, { path: '/de', status: 'failed', reason: 'invalidated' },
+        { path: '/tag/a', status: 'stored' }, { path: '/de/tag/a', status: 'failed', reason: 'cookie' },
+      ],
+    } },
     effect: { ManagedRuntime: { make }, Layer: {} },
     'virtual:sleek/server-app': { default: { layer } },
     '@sleekstack/db': { dropAllTables: () => log('dropped') },
   }
-  return { ssrLoadModule: async (id) => modules[id], close: async () => log('closed') }
+  return { ssrLoadModule: async (id) => {
+    if (id === 'virtual:sleek/server-app' && process.env.SLEEK_RUNTIME_PUBLIC === 'SECRET')
+      throw Object.assign(Error('private value'), { _tag: 'PublicValueError', key: 'SECRET', reason: 'not-public' })
+    return modules[id]
+  }, close: async () => log('closed') }
 }
 `,
     )
   })
+
+  it('prints committed paths and reports each failed target separately', async () => {
+    expect(await main(['prerender'], io())).toBe(1)
+    expect(out).toEqual(['prerendered /, /tag/a', 'error: /de: invalidated', 'error: /de/tag/a: cookie'])
+  })
+
+  it('accepts a legacy prerender list', async () => {
+    vi.stubEnv('TEST_LEGACY', '1')
+    expect(await main(['prerender'], io())).toBe(0)
+    expect(out).toEqual(['prerendered /legacy'])
+  })
+
+  const build = async () => {
+    vi.stubEnv('NODE_ENV', 'test')
+    fs.writeFileSync(
+      path.join(cwd, 'package.json'),
+      JSON.stringify({ dependencies: { effect: '^4', local: 'workspace:*' } }),
+    )
+    expect(await main(['build'], io())).toBe(0)
+  }
+
+  it('builds named web and Worker entries with production externals', async () => {
+    await build()
+    expect(JSON.parse(read('build.json'))).toMatchObject({
+      input: { index: expect.any(String), worker: expect.any(String) },
+      output: { entryFileNames: '[name].js' },
+      ssr: { noExternal: true, external: ['effect'] },
+    })
+    expect(out.join(' ')).toContain('dist/server/worker.js')
+  })
+
+  it('rejects a single origin pin before listening with locale domains', async () => {
+    await build()
+    fs.writeFileSync(
+      path.join(cwd, 'server.mjs'),
+      `export const app = { localeDomains: { en: 'https://en.test', de: 'https://de.test' } }`,
+    )
+    fs.writeFileSync(
+      path.join(cwd, 'node.mjs'),
+      `export function serve() { console.log('listening'); return { on() {} } }`,
+    )
+    const child = spawn(process.execPath, ['web.mjs'], {
+      cwd,
+      env: { ...process.env, SLEEK_PUBLIC_ORIGIN: 'https://en.test' },
+    })
+    let output = ''
+    for (const stream of [child.stdout, child.stderr])
+      stream.on('data', (chunk) => {
+        output += chunk
+      })
+    expect((await once(child, 'close'))[0]).toBe(1)
+    expect(output.trim()).toBe('SLEEK_PUBLIC_ORIGIN: conflicting-origin')
+  })
+
+  it('does not listen or print the rejected value on web startup', async () => {
+    await build()
+    fs.writeFileSync(path.join(cwd, 'node.mjs'), `export function serve() { console.log('listening') }`)
+    fs.writeFileSync(
+      path.join(cwd, 'server.mjs'),
+      `throw Object.assign(Error('private value'), { _tag: 'PublicValueError', key: 'PUBLIC_SITE', reason: 'invalid' })`,
+    )
+    const child = spawn(process.execPath, ['web.mjs'], { cwd })
+    let output = ''
+    for (const stream of [child.stdout, child.stderr])
+      stream.on('data', (chunk) => {
+        output += chunk
+      })
+    expect((await once(child, 'close'))[0]).toBe(1)
+    expect(output.trim()).toBe('PUBLIC_SITE: invalid')
+  })
+
+  it.each(['SIGINT', 'SIGTERM', 'failure'] as const)('acquires and releases the built Worker on %s', async (mode) => {
+    await build()
+    fs.mkdirSync(path.join(cwd, 'node_modules/effect'))
+    fs.writeFileSync(path.join(cwd, 'node_modules/effect/package.json'), '{"main":"index.mjs"}')
+    fs.writeFileSync(
+      path.join(cwd, 'node_modules/effect/index.mjs'),
+      `
+      export const Layer = {}
+      export const ManagedRuntime = { make: layer => ({context: layer, dispose: async () => console.log('disposed')}) }
+    `,
+    )
+    fs.writeFileSync(
+      path.join(cwd, 'app.mjs'),
+      `
+      const role = process.env.SLEEK_JOBS_WORKER
+      export default {layer: async () => {
+        if(process.env.FAIL) throw Error('private value')
+        console.log('acquired', role)
+      }}
+    `,
+    )
+    const child = spawn(process.execPath, ['worker.mjs'], {
+      cwd,
+      env: { SLEEK_JOBS_WORKER: 'false', FAIL: mode === 'failure' ? '1' : '' },
+    })
+    const closed = once(child, 'close')
+    let log = ''
+    for (const stream of [child.stdout, child.stderr])
+      stream.on('data', (chunk) => {
+        log += chunk
+      })
+    try {
+      if (mode !== 'failure') {
+        await expect.poll(() => log).toContain('acquired true\nWorker ready')
+        expect(child.kill(mode)).toBe(true)
+      }
+      expect((await closed)[0]).toBe(mode === 'failure' ? 1 : 0)
+      expect(log.match(/disposed/g)).toHaveLength(1)
+      expect(log).not.toContain('private value')
+      if (mode === 'failure') expect(log).toContain('Worker failed')
+    } finally {
+      child.kill('SIGKILL')
+    }
+  })
+
+  it.each(['jobs:work', 'db:migrate'])(
+    'rejects invalid public values before acquiring services for %s',
+    async (command) => {
+      vi.stubEnv('SLEEK_RUNTIME_PUBLIC', 'SECRET')
+      expect(await main([command], { ...io(), stopped: Promise.resolve() })).toBe(1)
+      expect(read('events')).toBe('closed\n')
+      expect(out).toEqual(['error: SECRET: not-public'])
+    },
+  )
 
   it('initializes the Layer for db:migrate', async () => {
     expect(await main(['db:migrate'], io())).toBe(0)

@@ -1,6 +1,6 @@
-import { type Child, type Node, Pending, type Store, type Transfer } from '@sleekstack/ui'
+import { type Child, type Node, Pending, useEffect, useLocal, type Store, type Transfer } from '@sleekstack/ui'
 import { jsx } from '@sleekstack/ui/jsx-runtime'
-import { Cause, Data, Effect, type Layer, Option, Result } from 'effect'
+import { Cause, Context, Data, Effect, type Layer, Option, Result } from 'effect'
 import { match, type Route, routeLayer, type Match, type RouteTable } from './index'
 import { keyOf, type Loader, Loaders, useLoader } from './loader'
 import type { Intercept } from './slots'
@@ -21,6 +21,56 @@ export const notFound = (): Effect.Effect<never, NotFound> => Effect.fail(new No
 /** Redirects followed in one navigation before it fails with `RedirectLoop`. */
 export const MAX_REDIRECTS = 10
 
+export class PageShown {
+  static readonly current = Context.Reference<PageShown | undefined>('@sleekstack/router/PageShown', {
+    defaultValue: () => undefined,
+  })
+  private pending: Map<string, Effect.Effect<void>> | undefined = new Map()
+
+  register(key: string, work: Effect.Effect<void>) {
+    this.pending?.set(key, work)
+  }
+
+  discard() {
+    this.pending = undefined
+  }
+
+  release() {
+    const pending = this.pending
+    this.discard()
+    return pending ? Effect.all(pending.values(), { concurrency: 'unbounded', discard: true }) : Effect.void
+  }
+}
+
+/**
+ * Register lazy work from Page content. The last registration per key runs after a successful nonstreamed GET
+ * or winning browser mount. Hydration, preparation and subsequent updates do nothing. Use `after` for slow writes.
+ */
+export const onPageShown = <E, R>(key: string, work: Effect.Effect<void, E, R>): Effect.Effect<void, never, R> =>
+  Effect.gen(function* () {
+    const scope = yield* PageShown.current
+    if (!scope) return
+    const services = yield* Effect.context<R>()
+    scope.register(
+      key,
+      work.pipe(
+        Effect.provide(services),
+        Effect.catchCause((cause) => Effect.logError('onPageShown failed', cause)),
+      ),
+    )
+  })
+
+type Render<R> = Effect.Effect<Node, any, R>
+export interface Wrapper<R = any> {
+  readonly kind: 'layout' | 'loading' | 'error'
+  readonly id: object
+  readonly params?: readonly string[]
+  readonly slots?: readonly (readonly [string, unknown, string?, ReadonlyArray<unknown>?])[]
+  readonly loaders?: ReadonlyArray<Loader<any, any, any, R>>
+  readonly wrap: (children: Render<any>) => Render<R>
+  readonly fallback?: () => Render<R>
+}
+
 /**
  * A page's code: renders the route's view; `loaders` run (and settle redirect / not-found) before it shows. `R` is
  * what its render and loaders need; `startRouter` and `handle` take a layer providing it. A JSX render adds nothing to
@@ -28,6 +78,10 @@ export const MAX_REDIRECTS = 10
  */
 export interface PageCode<R = any> {
   readonly render: () => Effect.Effect<Node, any, R>
+  readonly chain?: {
+    readonly wraps: readonly Wrapper<R>[]
+    readonly leaf: () => Render<R>
+  }
   readonly loaders?: ReadonlyArray<Loader<any, any, any, R>>
   /** Shown while a loader the page reads is still loading; the router wraps the page in `Pending` with it. */
   readonly fallback?: Child
@@ -85,9 +139,56 @@ const failed = (e: LazyLoadError): PageCode => ({ render: () => Effect.fail(e) }
 export const loadPage = (page: Page): Effect.Effect<PageCode> =>
   Effect.catch(codeOf(page), (e) => Effect.succeed(failed(e)))
 
+export type Outlet = (child: Render<any>) => Promise<void>
+
+// The server emits the same reactive host that hydration subscribes to.
+const OutletChild = function* ({ initial, install }: { initial: Render<any>; install?: (set: Outlet) => void }) {
+  const [child, set] = yield* useLocal(initial)
+  install?.((next) => new Promise<void>((done) => set(Effect.ensuring(next, Effect.sync(done)))))
+  return yield* child
+}
+
+// A mount can finish with only a Pending fallback. Commit inside the destination, never around its fallback.
+const Destination = function* ({ scope, children }: { scope: PageShown; children: Render<any> }) {
+  const node = yield* Effect.provideService(children, PageShown.current, scope)
+  yield* useEffect(() => {
+    Effect.runFork(scope.release())
+  }, [scope])
+  return node
+}
+
+export const suffix = (
+  page: PageCode,
+  start: number,
+  outlets?: Map<number, Outlet>,
+  pending?: number,
+  scope?: PageShown,
+) => {
+  const content = () => {
+    const children = page.chain ? page.chain.leaf() : page.render()
+    return scope ? jsx(Destination, { scope, children }) : children
+  }
+  if (!page.chain) return content()
+  const { wraps } = page.chain
+  let child = pending === undefined ? content() : wraps[pending]!.fallback!()
+  for (let i = (pending ?? wraps.length) - 1; i >= start; i--) {
+    const w = wraps[i]!
+    if (w.kind === 'layout') {
+      child = jsx(OutletChild, { initial: child, install: (set: Outlet) => outlets?.set(i + 1, set) })
+    }
+    if (pending === undefined || w.kind !== 'loading') child = w.wrap(child)
+  }
+  return child
+}
+
 /** The routed page under its `Pending`: a loader read suspends to `fallback`; its error fails the render. */
-export const view = (page: PageCode): Effect.Effect<Node, never, never> =>
-  jsx(Pending, { fallback: page.fallback, children: page.render() })
+export const view = (
+  page: PageCode,
+  outlets?: Map<number, Outlet>,
+  pending?: number,
+  scope?: PageShown,
+): Effect.Effect<Node, never, never> =>
+  jsx(Pending, { fallback: page.fallback, children: suffix(page, 0, outlets, pending, scope) })
 
 /**
  * A route table with a page per route and the page shown when nothing matches; `R` is what the pages need beyond
@@ -104,6 +205,8 @@ export interface Router<T extends RouteTable = RouteTable, R = any> {
 // `Route` is provided around matched pages only, so it is dropped here and kept in what `notFound` needs.
 type CodeNeeds<P> =
   | (P extends { readonly render: () => Effect.Effect<any, any, infer R> } ? R : never)
+  | (P extends { readonly chain: { readonly leaf: () => Render<infer R> } } ? R : never)
+  | (P extends { readonly chain: { readonly wraps: ReadonlyArray<Wrapper<infer R>> } } ? R : never)
   | (P extends { readonly loaders: ReadonlyArray<Loader<any, any, any, infer R>> } ? R : never)
 type PageNeeds<P> = Exclude<
   CodeNeeds<P> | (P extends { readonly load: () => Promise<infer C> } ? CodeNeeds<C> : never),
@@ -161,8 +264,10 @@ export const controlOf = (cause: Cause.Cause<unknown>): Redirect | NotFound | un
 // returned as the page's error.
 const run = (l: Loader<any, any, any, any>, pathname: string) =>
   Effect.catchCause(Effect.as(useLoader(l), Option.none<unknown>()), (cause) => {
+    if (Cause.hasInterruptsOnly(cause)) return Effect.interrupt
+    const ctl = controlOf(cause)
+    if (ctl) return Effect.fail(ctl)
     const e = Cause.findErrorOption(cause)
-    if (Option.isSome(e) && isControl(e.value)) return Effect.fail(e.value)
     return Effect.flatMap(Loaders, (all) =>
       Effect.as(
         Effect.sync(() => all.set(keyOf(l, pathname), { failure: cause, readers: 0 })),
@@ -182,6 +287,8 @@ export const resolve = (
   href: string,
   origin: string,
   streaming = false,
+  matched?: (code: PageCode, match: Match, href: string) => ((loader: Loader<any, any, any, any>) => void) | undefined,
+  redirecting?: () => void,
 ): Effect.Effect<Resolved, unknown, Loaders> =>
   Effect.gen(function* () {
     for (let hops = 0; ; hops++) {
@@ -194,7 +301,21 @@ export const resolve = (
         return { _tag: 'Page', match: m.value, href, code: failed(code.failure), error: code.failure } as const
       const { loaders = [], deferred = [] } = code.success
       const blocking = streaming ? loaders.filter((l) => !deferred.includes(l)) : loaders
-      const loads = Effect.forEach(blocking, (l) => run(l, url.pathname), { concurrency: 'unbounded' })
+      const ready = matched?.(code.success, m.value, href)
+      const loads = Effect.forEach(
+        blocking,
+        (l) => {
+          const read = run(l, url.pathname)
+          return ready
+            ? Effect.tap(read, (error) =>
+                Effect.sync(() => {
+                  if (Option.isNone(error)) ready(l)
+                }),
+              )
+            : read
+        },
+        { concurrency: 'unbounded' },
+      )
       const step = yield* loads.pipe(Effect.provide(routeLayer(m.value)), Effect.result)
       if (step._tag === 'Success') {
         const error = step.success.find(Option.isSome)
@@ -209,6 +330,7 @@ export const resolve = (
       const ctl = step.failure as Redirect | NotFound
       if (ctl._tag === 'NotFound') return { _tag: 'NotFound', href } as const
       if (hops >= MAX_REDIRECTS) return yield* new RedirectLoop({ to: ctl.to })
+      redirecting?.()
       href = ctl.to
     }
   }) as Effect.Effect<Resolved, unknown, Loaders>

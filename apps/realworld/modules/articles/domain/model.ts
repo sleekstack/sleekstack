@@ -1,9 +1,16 @@
 import { Schema, Struct } from 'effect'
 import { Profile } from '../../identity'
 
+const pixels = Schema.Int.check(Schema.isGreaterThan(0))
+const coverDimensions = Schema.Struct({ width: pixels, height: pixels }).check(
+  Schema.makeFilter(({ width, height }) => width * height <= 40_000_000),
+)
+
 /** An article as the viewer sees it: `favorited` and `author.following` are false for an anonymous viewer. */
 export const Article = Schema.Struct({
   slug: Schema.String,
+  coverUrl: Schema.optional(Schema.String),
+  coverDimensions: Schema.optional(coverDimensions),
   title: Schema.String,
   description: Schema.String,
   body: Schema.String,
@@ -15,6 +22,21 @@ export const Article = Schema.Struct({
   author: Profile,
 })
 export type Article = typeof Article.Type
+
+const articleId = Schema.Int.check(Schema.isGreaterThan(0))
+export const ReadingRequest = Schema.Struct({ slug: Schema.NonEmptyString })
+export const ReadingSnapshot = Schema.Struct({
+  article: Article,
+  id: articleId,
+  views: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+})
+export type ReadingSnapshot = typeof ReadingSnapshot.Type
+
+// A Struct alone strips excess fields before its checks run.
+const target = Schema.Struct({ id: articleId })
+export const ViewIncrement = Schema.declare(
+  (input): input is typeof target.Type => Schema.is(target)(input) && Object.keys(input).length === 1,
+)
 
 /** One page of articles; `articlesCount` is the total match, not the page size. */
 export const ArticleList = Schema.Struct({ articles: Schema.Array(Article), articlesCount: Schema.Number })
@@ -40,6 +62,21 @@ export const ArticleDraft = Schema.Struct({
   tagList: Schema.Array(Schema.String),
 })
 export type ArticleDraft = typeof ArticleDraft.Type
+
+// Empty identity means new article. Empty revision means no save has been acknowledged yet.
+export const DraftRef = Schema.Struct({ target: Schema.String, articleId: Schema.String, revision: Schema.String })
+export type DraftRef = typeof DraftRef.Type
+export const EditorState = Schema.Struct({
+  ...DraftRef.fields,
+  draft: Schema.NullOr(ArticleDraft),
+  cover: Schema.Union([
+    Schema.Struct({ action: Schema.Literals(['keep', 'remove']) }),
+    Schema.Struct({ action: Schema.Literal('replace'), previewUrl: Schema.NonEmptyString }),
+  ]),
+})
+export type EditorState = typeof EditorState.Type
+export const PublishArticle = Schema.Struct({ ...NewArticle.fields, editor: Schema.optional(DraftRef) })
+export class DraftConflict extends Schema.TaggedError<DraftConflict>()('DraftConflict', {}) {}
 
 /** A partial update: an absent field stays as it is; a new title gives a new slug. */
 export const UpdateArticle = NewArticle.mapFields(Struct.map(Schema.optional))

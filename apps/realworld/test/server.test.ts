@@ -2,14 +2,66 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { Readable, Writable } from 'node:stream'
 import { describe, expect, it, vi } from 'vitest'
+import { bellFrames } from './bell'
+import { Deferred, Effect } from 'effect'
+import { HEAD_HEADER } from '@sleekstack/router'
+// @ts-expect-error jsdom has no bundled declarations
+import { JSDOM } from 'jsdom'
 
 // One in-memory database for this file, set before `server.ts` reads it.
 vi.hoisted(() => {
   process.env.CONDUIT_DB = ':memory:'
 })
 
+const guard = vi.hoisted(() => vi.fn())
+vi.mock('@sleekstack/start', async (original) => {
+  const api = await original<typeof import('@sleekstack/start')>()
+  const middleware: typeof api.middleware = (run, options) =>
+    api.middleware((request, base) => {
+      if (options?.paths) guard(new URL(request.url).pathname)
+      return run(request, base)
+    }, options)
+  const start: typeof api.start = (options = {}) =>
+    api.start({
+      ...options,
+      redirects: [...(options.redirects ?? []), { source: '/old', destination: '/settings' }],
+      rewrites: [
+        ...(options.rewrites ?? []),
+        { source: '/alias', destination: '/settings' },
+        { source: '/alias', destination: '/' },
+      ],
+    })
+  return { ...api, middleware, start }
+})
+
 const { app, SESSION } = await import('../server')
 const { devMiddleware } = await import('../dev')
+const { reading: article } = await import('../modules/shared/loaders')
+
+const heldArticle = async (slug: string, fail = false) => {
+  const gate = Effect.runSync(Deferred.make<void>())
+  const original = article.load
+  const lookup = vi.fn(() => Effect.andThen(Deferred.await(gate), fail ? Effect.die('offline') : original))
+  Object.assign(article, { load: Effect.suspend(lookup) })
+  try {
+    const response = await app.fetch(new Request(`${ORIGIN}/article/${slug}/stream`))
+    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader()
+    const shell = (await reader.read()).value!
+    return {
+      response,
+      shell,
+      lookup,
+      finish: async () => {
+        await Effect.runPromise(Deferred.succeed(gate, undefined))
+        let body = shell
+        for (let r = await reader.read(); !r.done; r = await reader.read()) body += r.value
+        return body
+      },
+    }
+  } finally {
+    Object.assign(article, { load: original })
+  }
+}
 const { isControllerPath } = await import('virtual:sleek/server-app')
 
 const ORIGIN = 'http://conduit.test'
@@ -191,7 +243,7 @@ describe('dev middleware', () => {
   it('serves a page navigation server-rendered inside the document', async () => {
     const page = await respond('GET', '/', 'text/html,*/*')
     expect(page.status).toBe(200)
-    expect(page.body).toMatch(/^<html data-url="\/"><head>.*<\/head><div id="app">.*conduit.*<\/div><\/html>$/s)
+    expect(page.body).toMatch(/^<html lang="en"><head>.*<\/head><div id="app">.*conduit.*<\/div><\/html>$/s)
   })
 
   it("puts the page's metadata in the document head, its title replacing the document's", async () => {
@@ -203,11 +255,34 @@ describe('dev middleware', () => {
     )
     const slug = created.body.value.slug as string
     const page = await respond('GET', `/article/${slug}`, 'text/html')
+    expect(page.body).not.toContain('data-sleek-swap')
     const head = page.body!.slice(0, page.body!.indexOf('<div id="app">'))
     expect(head).toContain(
       `<title>Heads up — Conduit</title><meta name="description" content="About &lt;heads&gt;"><link rel="canonical" href="http://localhost:5173/article/${slug}"><meta property="og:title" content="Heads up">`,
     )
     expect(head.match(/<title>/g)).toHaveLength(1)
+    const held = await heldArticle(slug)
+    expect(decodeURIComponent(held.response.headers.get(HEAD_HEADER)!)).toContain('<title>Conduit</title>')
+    expect(held.shell).toContain('Loading…')
+    expect(held.shell).not.toContain('Heads up')
+    await new Promise((resolve) => setTimeout(resolve, 2000))
+    const body = await held.finish()
+    const initial = decodeURIComponent(held.response.headers.get(HEAD_HEADER)!)
+    const doc: Document = new JSDOM(`<head>${initial}</head><body><div>${body}</div></body>`, {
+      runScripts: 'dangerously',
+    }).window.document
+    const metadata = (d: Document) =>
+      [...d.head.querySelectorAll('title,meta[name=description],link[rel=canonical],meta[property]')]
+        .map((el) => el.outerHTML)
+        .sort()
+    expect(metadata(doc)).toEqual(metadata(new JSDOM(page.body).window.document))
+    expect(doc.querySelector('h1')?.textContent).toBe('Heads up')
+    expect(held.lookup).toHaveBeenCalledOnce()
+    const abandoned = new JSDOM(
+      `<head><title>Current</title></head><body><div>${body.slice(held.shell.length)}</div></body>`,
+      { runScripts: 'dangerously' },
+    )
+    expect(abandoned.window.document.title).toBe('Current')
   })
 
   it('serves /api/ through start and passes modules and assets to Vite', async () => {
@@ -217,6 +292,30 @@ describe('dev middleware', () => {
 })
 
 describe('streaming', () => {
+  it('replaces the full layout on late absence but keeps the Error page for other failures', async () => {
+    for (const fail of [false, true]) {
+      const page = await heldArticle('no-such-article', fail)
+      expect(page.response.status).toBe(200)
+      expect(page.shell).toContain('Loading…')
+      const body = await page.finish()
+      const head = decodeURIComponent(page.response.headers.get(HEAD_HEADER)!)
+      const doc: Document = new JSDOM(`<head>${head}</head><body><main>${body}</main></body>`, {
+        runScripts: 'dangerously',
+        url: `${ORIGIN}/article/no-such-article/stream`,
+      }).window.document
+      expect(page.lookup).toHaveBeenCalledOnce()
+      expect([...doc.querySelectorAll('h1')].map((h) => h.textContent)).toEqual([
+        fail ? 'This article could not be loaded' : 'Page not found',
+      ])
+      expect(doc.querySelectorAll('nav')).toHaveLength(1)
+      expect(doc.querySelector('.loading,.article-content,link[rel=canonical],meta[property]')).toBeNull()
+      if (!fail) {
+        expect(doc.querySelector('main > template[data-sleek-not-found]')).not.toBeNull()
+        expect(doc.querySelector('h1 + a')?.getAttribute('href')).toBe('/')
+        expect(body).not.toMatch(/data-sleek-hydrate|data-sleek-to=/)
+      }
+    }
+  })
   it('sends the home page shell, with the feed loading, before the feed and tags; then each in place', async () => {
     const signedIn = await call('IdentityApi.register', user('streamer'))
     const cookie = pair(signedIn.setCookie)
@@ -233,7 +332,7 @@ describe('streaming', () => {
     ])
     let rest = ''
     for (let r = await reader.read(); !r.done; r = await reader.read()) rest += r.value
-    expect(rest).toMatch(/^<template data-sleek-swap="1">.*Streamed.*live.*<\/template><script>/s)
+    expect(rest).toMatch(/^<template data-sleek-swap="[a-f0-9-]+:1">.*Streamed.*live.*<\/template><script>/s)
     expect(rest).toContain('data-sleek-hydrate')
   })
 
@@ -243,7 +342,75 @@ describe('streaming', () => {
   })
 })
 
+const publishOwners = async () => {
+  const owners = []
+  for (const [name, title] of [
+    ['writerone', 'Sample'],
+    ['writertwo', 'Second story'],
+  ] as const) {
+    const cookie = pair((await call('IdentityApi.register', user(name))).setCookie)
+    expect(
+      (await call('ArticlesApi.create', { title, description: 'd', body: 'Published text' }, cookie)).body._tag,
+    ).toBe('Success')
+    owners.push({ cookie, email: user(name).email, title })
+  }
+  return owners
+}
+
+let seeded: ReturnType<typeof publishOwners> | undefined
+const fixtures = () => (seeded ??= publishOwners())
+
 describe('middleware', () => {
+  it('checks each guarded destination once and skips public articles in both languages', async () => {
+    await fixtures()
+    for (const base of ['', '/de']) {
+      for (const path of ['/settings', '/notifications', '/feed', '/editor', '/editor/sample', '/settings?from=feed']) {
+        guard.mockClear()
+        const res = await app.fetch(new Request(`${ORIGIN}${base}${path}`, { redirect: 'manual' }))
+        expect([res.status, res.headers.get('location')]).toEqual([302, `${base}/login`])
+        expect(guard.mock.calls).toEqual([[base + path.split('?')[0]]])
+      }
+      guard.mockClear()
+      for (const path of ['/settings-old', '/article/settings', '/article/sample']) {
+        const res = await app.fetch(new Request(`${ORIGIN}${base}${path}`))
+        if (path === '/article/sample') {
+          expect(res.status).toBe(200)
+          expect(await res.text()).toContain('Published text')
+          expect(res.headers.get('content-language')).toBe(base ? 'de' : 'en')
+        }
+      }
+      expect(guard).not.toHaveBeenCalled()
+    }
+  })
+
+  it('keeps Settings HTML and Loader data private to each owner', async () => {
+    const owners = await fixtures()
+    for (const owner of owners) {
+      const response = await app.fetch(new Request(`${ORIGIN}/settings`, { headers: { cookie: owner.cookie } }))
+      expect(response.headers.get('cache-control')).toBe('private, no-store')
+      const body = await response.text()
+      const payload = /<script[^>]*data-sleek-hydrate[^>]*>(.*?)<\/script>/s.exec(body)!
+      for (const part of [body.replace(payload[0], ''), JSON.stringify(JSON.parse(payload[1]!).transfer.loaders)]) {
+        expect(part).toContain(owner.email)
+        expect(part).toContain(owner.title)
+        for (const other of owners.filter((o) => o !== owner)) {
+          expect(part).not.toContain(other.email)
+          expect(part).not.toContain(other.title)
+        }
+      }
+    }
+    expect((await call('IdentityApi.current')).body.error._tag).toBe('Unauthorized')
+    guard.mockClear()
+    const moved = await app.fetch(new Request(`${ORIGIN}/old`, { redirect: 'manual' }))
+    expect([moved.status, moved.headers.get('location')]).toEqual([307, '/settings'])
+    expect(guard).not.toHaveBeenCalled()
+    for (const path of ['/alias', '/settings']) {
+      const res = await app.fetch(new Request(`${ORIGIN}${path}`))
+      expect([res.status, res.headers.get('location'), await res.text()]).toEqual([302, '/login', ''])
+    }
+    expect(guard.mock.calls).toEqual([['/settings'], ['/settings']])
+  })
+
   it('the root middleware.ts is discovered and answers a guarded direct request before any page runs', async () => {
     const discovered = (await import('virtual:sleek/server-app')).default
     expect(discovered.middleware).toBe((await import('../middleware')).default)
@@ -262,9 +429,51 @@ describe('middleware', () => {
 })
 
 describe('redirects', () => {
-  it('an old article URL redirects permanently to the article page, keeping its query string', async () => {
-    const res = await app.fetch(new Request(`${ORIGIN}/articles/how-to-train?from=mail`))
-    expect([res.status, res.headers.get('location')]).toEqual([308, '/article/how-to-train?from=mail'])
+  it('routes one partner alias to the article and the other three to Home', async () => {
+    await fixtures()
+    const query = '?ref=mail&tag=a&tag=b'
+    await (await app.fetch(new Request(`${ORIGIN}/${query}`))).text()
+    for (const host of ['read.example', 'conduit.test']) {
+      for (const partner of [true, false]) {
+        const article = partner && host === 'read.example'
+        const res = await app.fetch(
+          new Request(`http://${host}/read/sample${query}`, {
+            headers: partner ? { 'x-edition': 'partner' } : {},
+          }),
+        )
+        expect([res.status, res.headers.get('location'), res.headers.get('x-conduit-edition')]).toEqual([
+          200,
+          null,
+          null,
+        ])
+        const html = await res.text()
+        expect(html).toContain(
+          `data-sleek-rewrite="${encodeURIComponent((article ? '/article/sample' : '/') + query)}"`,
+        )
+        expect(html).toContain(article ? 'Published text' : 'Global Feed')
+      }
+    }
+  })
+
+  it('labels only the exact partner edition of an article', async () => {
+    await fixtures()
+    for (const edition of ['partner', undefined, 'public', 'Partner']) {
+      const res = await app.fetch(
+        new Request(`${ORIGIN}/article/sample`, { headers: edition ? { 'x-edition': edition } : {} }),
+      )
+      expect(res.headers.get('x-conduit-edition')).toBe(edition === 'partner' ? 'partner' : null)
+      expect(await res.text()).toContain('Published text')
+    }
+  })
+
+  it('redirects old article links only on the legacy host', async () => {
+    await fixtures()
+    for (const host of ['LEGACY.example:8080', 'read.example', 'legacy.example.other']) {
+      const res = await app.fetch(new Request(`http://${host}/articles/sample?ref=mail&tag=a&tag=b`))
+      expect([res.status, res.headers.get('location')]).toEqual(
+        host === 'LEGACY.example:8080' ? [308, '/article/sample?ref=mail&tag=a&tag=b'] : [404, null],
+      )
+    }
     // The REST API's `/api/articles/:slug` is not an old page URL.
     expect((await app.fetch(new Request(`${ORIGIN}/api/articles/how-to-train`))).status).toBe(404)
   })
@@ -313,6 +522,63 @@ describe('account recovery pages', () => {
 })
 
 describe('uploads', () => {
+  const submit = (path: string, cookie: string, body: FormData, origin = ORIGIN) =>
+    app.fetch(
+      new Request(ORIGIN + path, {
+        method: 'POST',
+        headers: { cookie, origin, referer: ORIGIN + '/settings?private=1' },
+        body,
+      }),
+    )
+  const settings = (name: string, image?: Blob) => {
+    const body = new FormData()
+    for (const [key, value] of Object.entries({
+      ...user(name),
+      password: '',
+      bio: 'private + bio',
+      _next: '/?private=1',
+    }))
+      body.set(key, value)
+    if (image) body.set('image', image, 'private + photo.png')
+    return body
+  }
+  it.each(['fn', 'form'])('updates all four formats and retains uploads on bio edits via %s', async (mode) => {
+    const name = 'picture' + mode
+    const cookie = pair((await call('IdentityApi.register', user(name))).setCookie)
+    const path = `/_sleek/${mode}/IdentityApi.settings`
+    let previous = ''
+    for (const [extension, data] of Object.entries({
+      png: PNG,
+      gif: 'GIF89a',
+      webp: 'RIFF1234WEBP',
+      jpg: Uint8Array.of(255, 216, 255),
+    })) {
+      const image = new Blob([data])
+      const response = await submit(path, cookie, settings(name, image))
+      if (mode === 'form') expect([response.status, response.headers.get('location')]).toEqual([303, '/'])
+      else expect(await response.json()).toMatchObject({ _tag: 'Success', value: { bio: 'private + bio' } })
+      const account = (await call('IdentityApi.current', undefined, cookie)).body.value
+      expect(account.bio).toBe('private + bio')
+      expect(account.image).toMatch(/^\/uploads\/avatars\//)
+      expect(account.image.endsWith('.' + extension)).toBe(true)
+      expect(await (await app.fetch(new Request(ORIGIN + account.image))).arrayBuffer()).toEqual(
+        await image.arrayBuffer(),
+      )
+      if (previous) expect((await app.fetch(new Request(ORIGIN + previous))).status).toBe(404)
+      previous = account.image
+    }
+    const edit = settings(name)
+    edit.set('bio', 'changed')
+    await submit(path, cookie, edit)
+    expect((await call('IdentityApi.current', undefined, cookie)).body.value).toMatchObject({
+      bio: 'changed',
+      image: previous,
+    })
+    edit.set('imageUrl', 'https://example.org/a.png')
+    await submit(path, cookie, edit)
+    expect((await call('IdentityApi.current', undefined, cookie)).body.value.image).toBe('https://example.org/a.png')
+    expect((await call('IdentityApi.login', user(name))).body._tag).toBe('Success')
+  })
   const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7, 7, 7])
   const post = (file: Blob, cookie?: string) => {
     const body = new FormData()
@@ -326,6 +592,17 @@ describe('uploads', () => {
     )
   }
 
+  it('rejects a disguised cover with a cover issue, outside the avatar quota', async () => {
+    const cookie = pair((await call('IdentityApi.register', user('covercheck'))).setCookie)
+    const body = new FormData()
+    for (const key of ['target', 'articleId', 'revision']) body.set(key, '')
+    body.set('cover', new Blob(['not a picture']), 'fake.png')
+    const response = await submit('/_sleek/fn/DraftsApi.replaceCover', cookie, body)
+    expect(response.status).toBe(422)
+    expect(await response.json()).toMatchObject({ path: ['cover'], reason: 'wrong-type' })
+    for (let i = 0; i < 10; i++) expect((await post(new Blob([PNG]), cookie)).ok).toBe(true)
+  })
+
   it('a signed-in viewer uploads a profile picture, served sandboxed from /uploads/', async () => {
     const cookie = pair((await call('IdentityApi.register', user('pic'))).setCookie)
     const uploaded = await post(new Blob([PNG]), cookie)
@@ -336,6 +613,87 @@ describe('uploads', () => {
     expect(served.headers.get('content-security-policy')).toContain('sandbox')
     expect(new Uint8Array(await served.arrayBuffer())).toEqual(PNG)
     expect((await app.fetch(new Request(`${ORIGIN}/uploads/avatars/nope.png`))).status).toBe(404)
+  })
+
+  it.each(['/uploads', '/_sleek/fn/IdentityApi.settings', '/_sleek/form/IdentityApi.settings'])(
+    'checks the same limits and signatures on %s',
+    async (path) => {
+      const name = path === '/uploads' ? 'limits' : path.includes('/fn/') ? 'limitsfn' : 'limitsform'
+      const cookie = pair((await call('IdentityApi.register', user(name))).setCookie)
+      const native = path.includes('/form/')
+      const body = (image: Blob) => {
+        if (path !== '/uploads') return settings(name, image)
+        const data = new FormData()
+        data.set('image', image, 'private + photo.png')
+        return data
+      }
+      const full = new Blob([PNG, new Uint8Array(1048576 - PNG.length)])
+      expect((await submit(path, cookie, body(full))).status).toBe(native ? 303 : 200)
+      const before = (await call('IdentityApi.current', undefined, cookie)).body
+      const duplicate = body(full.slice(0, 8))
+      duplicate.append('image', new Blob(), 'empty')
+      for (const [reason, data] of Object.entries({
+        duplicate,
+        empty: body(new Blob()),
+        'wrong-type': body(new Blob(['text'])),
+        'file-limit': body(new Blob([full, 'x'])),
+        'body-limit': body(new Blob([full, new Uint8Array(65536)])),
+      })) {
+        const response = await submit(path, cookie, data)
+        if (native) {
+          expect(response.status).toBe(303)
+          expect(response.headers.get('location')).toMatch(/^\/settings\?attempt=[a-f0-9-]{36}$/)
+        } else {
+          expect(await response.json()).toMatchObject({ reason })
+          expect(response.status).toBe(
+            reason === 'body-limit' || (reason === 'file-limit' && path !== '/uploads') ? 413 : 422,
+          )
+        }
+      }
+      expect((await call('IdentityApi.current', undefined, cookie)).body).toEqual(before)
+    },
+  )
+
+  it('rejects anonymous, cross-site and forged targets without changing the viewer', async () => {
+    const name = 'privatepic'
+    const cookie = pair((await call('IdentityApi.register', user(name))).setCookie)
+    for (const mode of ['fn', 'form']) {
+      const path = `/_sleek/${mode}/IdentityApi.settings`
+      const data = settings(name, new Blob([PNG]))
+      const anonymous = await submit(path, '', data)
+      if (mode === 'fn') expect(anonymous.status).toBe(401)
+      else expect(anonymous.headers.get('location')).toMatch(/^\/settings\?attempt=[a-f0-9-]{36}$/)
+      expect((await submit(path, cookie, data, 'https://other.test')).status).toBe(403)
+      data.set('userId', '2')
+      const forged = await submit(path, cookie, data)
+      if (mode === 'fn') expect(forged.status).toBe(400)
+      else expect(forged.headers.get('location')).toMatch(/^\/settings\?attempt=[a-f0-9-]{36}$/)
+    }
+    expect((await call('IdentityApi.current', undefined, cookie)).body.value.image).toBeNull()
+  })
+
+  it('charges failed and successful selections across all three paths, not bio edits', async () => {
+    const name = 'mixedpic'
+    const cookie = pair((await call('IdentityApi.register', user(name))).setCookie)
+    const rpc = '/_sleek/fn/IdentityApi.settings'
+    const native = '/_sleek/form/IdentityApi.settings'
+    for (let i = 0; i < 10; i++) {
+      expect((await submit(rpc, cookie, settings(name))).status).toBe(200)
+      const file = new Blob([i ? PNG : 'text'])
+      const response =
+        i % 3 === 0 ? await post(file, cookie) : await submit(i % 3 === 1 ? rpc : native, cookie, settings(name, file))
+      expect(response.status).toBe(i === 0 ? 422 : i % 3 === 2 ? 303 : 200)
+    }
+    const file = new Blob([PNG])
+    for (const response of [await post(file, cookie), await submit(rpc, cookie, settings(name, file))]) {
+      expect(response.status).toBe(429)
+      expect(Number(response.headers.get('retry-after'))).toBeGreaterThan(0)
+    }
+    expect((await submit(native, cookie, settings(name, file))).headers.get('location')).toMatch(
+      /^\/settings\?attempt=[a-f0-9-]{36}$/,
+    )
+    const other = pair((await call('IdentityApi.register', user('freshpic'))).setCookie)
+    expect((await post(file, other)).status).toBe(200)
   })
 
   it('one viewer uploads at most 10 pictures an hour', async () => {
@@ -393,10 +751,13 @@ describe('uploads', () => {
     const script = await post(new Blob(['<svg onload=alert(1)>'], { type: 'image/png' }), cookie)
     expect([script.status, await script.json()]).toEqual([
       422,
-      { errors: { image: ['must be a PNG, JPEG, GIF or WebP image'] } },
+      { reason: 'wrong-type', errors: { image: ['must be a PNG, JPEG, GIF or WebP image'] } },
     ])
     const large = await post(new Blob([PNG, new Uint8Array(1024 * 1024)]), cookie)
-    expect([large.status, await large.json()]).toEqual([422, { errors: { image: ['must be at most 1 MB'] } }])
+    expect([large.status, await large.json()]).toEqual([
+      422,
+      { reason: 'file-limit', errors: { image: ['must be at most 1 MB'] } },
+    ])
     const body = new FormData()
     body.set('image', new Blob([PNG]), 'me.png')
     const crossSite = await app.fetch(
@@ -407,6 +768,26 @@ describe('uploads', () => {
 })
 
 describe('live bell', () => {
+  it('parses split and combined events and skips heartbeat comments', async () => {
+    const frames = bellFrames(
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            for (const part of [': open\n', '\ndata: 1', '2\n\n: ping\n\ndata: 0\n\n'])
+              controller.enqueue(new TextEncoder().encode(part))
+            controller.close()
+          },
+        }),
+      ),
+    )
+    try {
+      expect(await frames.next()).toBe(': open')
+      expect(await frames.next()).toBe('data: 12')
+      expect(await frames.next()).toBe('data: 0')
+    } finally {
+      await frames.close()
+    }
+  })
   it('the browser receives a new unread count over HTTP while the stream is still open', async () => {
     const middleware = devMiddleware(
       async () => app,
@@ -419,18 +800,52 @@ describe('live bell', () => {
       const url = `http://localhost:${(http.address() as AddressInfo).port}/live/notifications`
       const ann = pair((await call('IdentityApi.register', user('live1'))).setCookie)
       const bob = pair((await call('IdentityApi.register', user('live2'))).setCookie)
-      expect((await fetch(url)).status).toBe(401)
+      const denied = async (cookie = '') => {
+        const response = await fetch(url, { headers: { cookie } })
+        expect([response.status, await response.text()]).toEqual([401, ''])
+      }
+      await denied()
+      await denied(`${SESSION}=bad.token.here`)
       const response = await fetch(url, { headers: { cookie: ann } })
       expect(response.headers.get('content-type')).toBe('text/event-stream; charset=utf-8')
-      const reader = response.body!.getReader()
-      const next = async () => new TextDecoder().decode((await reader.read()).value)
-      expect(await next()).toBe(': open\n\n')
-      // The follow notifies through a queued job: the worker runs it within its poll interval.
-      await call('IdentityApi.follow', { username: 'live1' }, bob)
-      expect(await next()).toBe('data: 1\n\n')
-      await call('NotificationsApi.markAllRead', undefined, ann)
-      expect(await next()).toBe('data: 0\n\n')
-      await reader.cancel()
+      expect(response.status).toBe(200)
+      expect(response.headers.get('cache-control')).toBe('no-store')
+      expect(response.headers.get('x-accel-buffering')).toBe('no')
+      const { next, close } = bellFrames(response)
+      try {
+        expect(await next()).toBe(': open')
+        expect(await next()).toBe('data: 0')
+        await call('IdentityApi.follow', { username: 'live1' }, bob)
+        expect(await next()).toBe('data: 1')
+        const claims = JSON.parse(Buffer.from(ann.split('.')[1]!, 'base64url').toString())
+        const target = claims.sub.split('.')[0]
+        const checkOpen = async (cookie: string, count: number) => {
+          const frames = bellFrames(
+            await fetch(`${url}?recipient=${target}&username=live1&channel=notifications:${target}`, {
+              headers: { cookie },
+            }),
+          )
+          try {
+            expect(await frames.next()).toBe(': open')
+            expect(await frames.next()).toBe(`data: ${count}`)
+          } finally {
+            await frames.close()
+          }
+        }
+        await checkOpen(ann, 1)
+        await checkOpen(bob, 0)
+        vi.useFakeTimers({ toFake: ['Date'] })
+        try {
+          vi.setSystemTime(Date.now() + 31 * 86400000)
+          await denied(ann)
+        } finally {
+          vi.useRealTimers()
+        }
+        await call('NotificationsApi.markAllRead', undefined, ann)
+        expect(await next()).toBe('data: 0')
+      } finally {
+        await close()
+      }
     } finally {
       http.closeAllConnections()
       http.close()

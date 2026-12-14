@@ -3,7 +3,7 @@ export type { BindNode, ElementNode, EventBinding, FragmentNode, Node, ReactiveN
 export type { Component } from './component'
 export { mount } from './dom'
 export type { Mounted } from './dom'
-export { HydrateConflict, HydratePayloadInvalid, HydrationMismatch, hydrateMount } from './hydrate'
+export { applyStreamed, HydrateConflict, HydratePayloadInvalid, HydrationMismatch, hydrateMount } from './hydrate'
 export { renderToString } from './string'
 export { renderToStream, streamScript, streamScriptHash } from './stream'
 export type { StreamOptions } from './stream'

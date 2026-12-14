@@ -1,5 +1,6 @@
 import { Effect, Schema } from 'effect'
 import type { ControllerEntry, ControllerMethodEntry } from './app'
+import type { Method } from './controller'
 import { discover } from './start'
 
 /** The options of `openApi`. */
@@ -9,6 +10,15 @@ export interface OpenApiOptions {
   readonly description?: string
   /** Only the Controllers whose URL pattern starts with it, such as `/api/`. Default every Controller. */
   readonly prefix?: string
+  /** Select by App Directory route and uppercase verb. Return undefined to keep the generic default. */
+  readonly errorResponse?: (operation: {
+    readonly route: string
+    readonly method: Method
+  }) =>
+    | ((
+        failure: NonNullable<ControllerMethodEntry['declaredErrors']>[number],
+      ) => { readonly status: number; readonly description: string; readonly schema: AnySchema } | undefined)
+    | undefined
 }
 
 /** An OpenAPI 3.1 document, as JSON. */
@@ -19,6 +29,30 @@ export type OpenApiDocument = {
   readonly components: { readonly schemas: Record<string, unknown> }
 }
 
+// Compare the referenced shapes, not just their local names. Number repeated references to terminate cycles.
+const schemaKey = (value: unknown, definitions: Record<string, unknown>, prefix: string) => {
+  const seen = new Map<string, number>()
+  return JSON.stringify(value, (key, part) => {
+    if (key === '$ref' && typeof part === 'string' && part.startsWith(prefix)) {
+      const name = part.slice(prefix.length)
+      if (seen.has(name)) return seen.get(name)
+      seen.set(name, seen.size)
+      return definitions[name]
+    }
+    if (Array.isArray(part)) return key === 'required' ? [...part].sort() : part
+    if (part && typeof part === 'object')
+      return Object.fromEntries(
+        Object.keys(part)
+          .sort()
+          .map((k) => [k, part[k]]),
+      )
+    return part
+  })
+}
+const local = '#/$defs/'
+const component = '#/components/schemas/'
+
+type ResponseInfo = { description: string; content?: { 'application/json': { schema: unknown } } }
 type AnySchema = Schema.Codec<any, any, any>
 
 /** `/articles/:slug` and `/files/*path` as OpenAPI paths: `/articles/{slug}`, `/files/{path}`. */
@@ -30,16 +64,32 @@ const pathOf = (pattern: string) => pattern.replace(/[:*](\w+)/g, '{$1}')
  * annotation) become `components/schemas`. A Schema JSON Schema cannot express is left open (`{}`).
  */
 export const openApiOf = (controllers: ReadonlyArray<ControllerEntry>, options: OpenApiOptions): OpenApiDocument => {
-  const schemas: Record<string, unknown> = {}
-  // JSON Schema's local `$defs` refs as OpenAPI component refs.
-  const refs = (value: unknown): unknown =>
-    JSON.parse(JSON.stringify(value), (key, v) =>
-      key === '$ref' && typeof v === 'string' ? v.replace('#/$defs/', '#/components/schemas/') : v,
-    )
+  const schemas: Record<string, unknown> = Object.create(null)
+  const names = new Map<string, string>()
   const json = (schema: AnySchema): unknown => {
     try {
       const document = Schema.toJsonSchemaDocument(schema, { onExcessProperty: 'error' })
-      Object.assign(schemas, refs(document.definitions))
+      // Reserve all names before rewriting, including forward and recursive references.
+      const aliases = new Map<string, string>()
+      for (const [name, definition] of Object.entries(document.definitions)) {
+        const key = schemaKey(definition, document.definitions, local)
+        let target = names.get(key)
+        if (!target) {
+          const base = name.replace(/[^\w.-]/g, '_') || 'Schema'
+          target = base
+          for (let n = 2; Object.hasOwn(schemas, target); n++) target = `${base}_${n}`
+          names.set(key, target)
+          schemas[target] = undefined
+        }
+        aliases.set(name, target)
+      }
+      const refs = (value: unknown): unknown =>
+        JSON.parse(JSON.stringify(value), (key, v) =>
+          key === '$ref' && typeof v === 'string' && v.startsWith(local)
+            ? component + aliases.get(v.slice(local.length))
+            : v,
+        )
+      for (const [name, target] of aliases) schemas[target] ??= refs(document.definitions[name])
       return refs(document.schema)
     } catch {
       return {}
@@ -55,25 +105,64 @@ export const openApiOf = (controllers: ReadonlyArray<ControllerEntry>, options: 
       schema: field,
     }))
   }
-  const operation = (method: string, pattern: string, m: ControllerMethodEntry) => ({
-    operationId: `${method} ${pattern}`,
-    parameters: [...fieldsOf(m.params, 'path'), ...fieldsOf(m.query, 'query')],
-    ...(m.body && { requestBody: { required: true, content: { 'application/json': { schema: json(m.body) } } } }),
-    responses: {
-      '200': {
-        description: 'Success',
-        ...(m.success && { content: { 'application/json': { schema: json(m.success) } } }),
-      },
-      default: { description: 'An error, as the Controller maps it' },
-    },
-  })
+  const content = (schema: unknown) => ({ 'application/json': { schema } })
+  const selected: Array<() => void> = []
+  const operation = (method: Method, { route, pattern }: ControllerEntry, m: ControllerMethodEntry) => {
+    const parameters = [...fieldsOf(m.params, 'path'), ...fieldsOf(m.query, 'query')]
+    const requestBody = m.body && { required: true, content: content(json(m.body)) }
+    const responses: Record<string, ResponseInfo> = {
+      '200': { description: 'Success', ...(m.success && { content: content(json(m.success)) }) },
+    }
+    const resolve = options.errorResponse?.({ route, method })
+    if (!resolve) responses.default = { description: 'An error, as the Controller maps it' }
+    else
+      selected.push(() => {
+        const groups = new Map<number, { descriptions: Set<string>; bodies: Map<string, unknown> }>()
+        for (const failure of m.declaredErrors ?? []) {
+          const mapped = resolve(failure)
+          if (
+            !mapped ||
+            !Number.isInteger(mapped.status) ||
+            mapped.status < 400 ||
+            mapped.status > 599 ||
+            !mapped.description.trim()
+          )
+            continue
+          const group = groups.get(mapped.status) ?? {
+            descriptions: new Set<string>(),
+            bodies: new Map<string, unknown>(),
+          }
+          group.descriptions.add(mapped.description.trim())
+          const body = json(mapped.schema)
+          const key = schemaKey(body, schemas, component)
+          if (!group.bodies.has(key)) group.bodies.set(key, body)
+          groups.set(mapped.status, group)
+        }
+        for (const [status, { descriptions, bodies }] of groups) {
+          const alternatives = [...bodies.values()]
+          responses[status] = {
+            description: [...descriptions].join(' '),
+            content: content(alternatives.length === 1 ? alternatives[0] : { anyOf: alternatives }),
+          }
+        }
+      })
+    return {
+      operationId: `${method} ${pattern}`,
+      ...(m.summary && { summary: m.summary }),
+      parameters,
+      ...(requestBody && { requestBody }),
+      responses,
+    }
+  }
   const paths: Record<string, Record<string, unknown>> = {}
   for (const c of controllers) {
     if (options.prefix && !c.pattern.startsWith(options.prefix)) continue
     for (const [method, m] of Object.entries(c.methods)) {
-      if (m) (paths[pathOf(c.pattern)] ??= {})[method.toLowerCase()] = operation(method, c.pattern, m)
+      if (m) (paths[pathOf(c.pattern)] ??= {})[method.toLowerCase()] = operation(method as Method, c, m)
     }
   }
+  // Adding a public failure must not rename another operation’s input or success component.
+  for (const addResponses of selected) addResponses()
   return {
     openapi: '3.1.0',
     info: {
@@ -109,12 +198,25 @@ export const openApiViewer = (options: OpenApiOptions): Effect.Effect<Response> 
     const pre = (value: unknown) => `<pre>${escape(JSON.stringify(value, null, 2))}</pre>`
     const operations = Object.entries(doc.paths).flatMap(([path, methods]) =>
       Object.entries(methods).map(([method, op]) => {
-        const o = op as { parameters: unknown[]; requestBody?: { content: Record<string, { schema: unknown }> } }
-        const answer = (op as { responses: { '200': { content?: Record<string, { schema: unknown }> } } }).responses[
-          '200'
-        ].content?.['application/json']?.schema
+        const o = op as {
+          summary?: string
+          parameters: unknown[]
+          requestBody?: { content: Record<string, { schema: unknown }> }
+          responses: Record<string, ResponseInfo>
+        }
+        const answer = o.responses['200']!.content?.['application/json'].schema
+        const answers = o.responses.default
+          ? answer
+            ? `<h3>Answer</h3>${pre(answer)}`
+            : ''
+          : Object.entries(o.responses)
+              .map(
+                ([status, response]) =>
+                  `<h3>${escape(status)}</h3><p>${escape(response.description)}</p>${response.content ? pre(response.content['application/json'].schema) : ''}`,
+              )
+              .join('')
         return `<section id="${escape(`${method}-${path}`)}"><h2><code>${method.toUpperCase()} ${escape(path)}</code></h2>
-${o.parameters.length ? `<h3>Parameters</h3>${pre(o.parameters)}` : ''}${o.requestBody ? `<h3>Body</h3>${pre(o.requestBody.content['application/json']!.schema)}` : ''}${answer ? `<h3>Answer</h3>${pre(answer)}` : ''}</section>`
+${o.summary ? `<p>${escape(o.summary)}</p>` : ''}${o.parameters.length ? `<h3>Parameters</h3>${pre(o.parameters)}` : ''}${o.requestBody ? `<h3>Body</h3>${pre(o.requestBody.content['application/json']!.schema)}` : ''}${answers}</section>`
       }),
     )
     const components = Object.keys(doc.components.schemas).length

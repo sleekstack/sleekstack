@@ -11,7 +11,7 @@ declare module 'virtual:sleek/rpc' {
   export interface ArticlesApi {
     readonly 'virtual:sleek/rpc': "ArticlesApi"
   }
-  export const ArticlesApi: import('effect').Context.Service<ArticlesApi, import('@sleekstack/start').GeneratedServiceShape<Pick<typeof import("./server/articles-api.rpc"), "create" | "delete" | "favorite" | "feed" | "get" | "list" | "tags" | "unfavorite" | "update">>>
+  export const ArticlesApi: import('effect').Context.Service<ArticlesApi, import('@sleekstack/start').GeneratedServiceShape<Pick<typeof import("./server/articles-api.rpc"), "create" | "delete" | "favorite" | "feed" | "get" | "list" | "readArticle" | "recordView" | "tags" | "unfavorite" | "update">>>
   export interface CommentsApi {
     readonly 'virtual:sleek/rpc': "CommentsApi"
   }
@@ -19,11 +19,11 @@ declare module 'virtual:sleek/rpc' {
   export interface DraftsApi {
     readonly 'virtual:sleek/rpc': "DraftsApi"
   }
-  export const DraftsApi: import('effect').Context.Service<DraftsApi, import('@sleekstack/start').GeneratedServiceShape<Pick<typeof import("./server/drafts-api.rpc"), "get" | "save">>>
+  export const DraftsApi: import('effect').Context.Service<DraftsApi, import('@sleekstack/start').GeneratedServiceShape<Pick<typeof import("./server/drafts-api.rpc"), "discard" | "get" | "keepCover" | "removeCover" | "replaceCover" | "save">>>
   export interface IdentityApi {
     readonly 'virtual:sleek/rpc': "IdentityApi"
   }
-  export const IdentityApi: import('effect').Context.Service<IdentityApi, import('@sleekstack/start').GeneratedServiceShape<Pick<typeof import("./server/identity-api.rpc"), "current" | "follow" | "login" | "logout" | "profile" | "register" | "requestPasswordReset" | "resetPassword" | "unfollow" | "update" | "verifyEmail">>>
+  export const IdentityApi: import('effect').Context.Service<IdentityApi, import('@sleekstack/start').GeneratedServiceShape<Pick<typeof import("./server/identity-api.rpc"), "avatarResizeEnabled" | "current" | "follow" | "login" | "logout" | "profile" | "register" | "requestPasswordReset" | "resetPassword" | "settings" | "unfollow" | "update" | "verifyEmail">>>
   export interface NotificationsApi {
     readonly 'virtual:sleek/rpc': "NotificationsApi"
   }
@@ -59,7 +59,11 @@ declare module 'virtual:sleek/server-app' {
     readonly "/api/users/login": "/api/users/login"
     readonly "/api/[...rest]": "/api/*rest"
     readonly "/article/[slug]/opengraph-image.png": "/article/:slug/opengraph-image.png"
+    readonly "/avatars/[username]": "/avatars/:username"
+    readonly "/covers/[id]": "/covers/:id"
+    readonly "/draft-covers/[id]": "/draft-covers/:id"
     readonly "/healthz": "/healthz"
+    readonly "/language": "/language"
     readonly "/live/notifications": "/live/notifications"
     readonly "/manifest.webmanifest": "/manifest.webmanifest"
     readonly "/robots.txt": "/robots.txt"
@@ -87,7 +91,11 @@ declare module 'virtual:sleek/server-app' {
     readonly "/api/users/login": typeof import("./app/api/users/login/route")
     readonly "/api/[...rest]": typeof import("./app/api/[...rest]/route")
     readonly "/article/[slug]/opengraph-image.png": typeof import("./app/article/[slug]/opengraph-image.png/route")
+    readonly "/avatars/[username]": typeof import("./app/avatars/[username]/route")
+    readonly "/covers/[id]": typeof import("./app/covers/[id]/route")
+    readonly "/draft-covers/[id]": typeof import("./app/draft-covers/[id]/route")
     readonly "/healthz": typeof import("./app/healthz/route")
+    readonly "/language": typeof import("./app/language/route")
     readonly "/live/notifications": typeof import("./app/live/notifications/route")
     readonly "/manifest.webmanifest": typeof import("./app/manifest.webmanifest/route")
     readonly "/robots.txt": typeof import("./app/robots.txt/route")

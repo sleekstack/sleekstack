@@ -4,15 +4,14 @@
 import { type AtomStore, makeAtomStore } from '@sleekstack/core'
 import { type Navigation, startRouter } from '@sleekstack/router'
 import { flush } from '@sleekstack/testing'
-import { Layer, Option } from 'effect'
+import { Effect, Layer, Option } from 'effect'
 const act = async <T>(f: () => T | Promise<T>): Promise<T> => await f()
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { builtinEnvironments } from 'vitest/environments'
 import { layOutRows } from './layout'
 
-vi.hoisted(() => {
-  process.env.CONDUIT_DB = ':memory:'
-})
+const { counter, holdResponse } = await import('./view-fixture')
+let held: ReturnType<typeof holdResponse> | undefined
 
 const { app } = await import('../server')
 const { pages } = await import('../app')
@@ -32,6 +31,17 @@ const calls = vi.fn<(id: string) => void>()
 let gate: Promise<void> | undefined
 /** A Server Service method the server is down for: its browser calls answer 503. */
 let down: string | undefined
+const queued: Promise<boolean>[] = []
+const holds = new Set<(failed: boolean) => void>()
+const holdList = () => {
+  let finish!: (failed: boolean) => void
+  queued.push(new Promise((resolve) => (finish = resolve)))
+  holds.add(finish)
+  return (failed = false) => {
+    holds.delete(finish)
+    finish(failed)
+  }
+}
 
 beforeAll(() => {
   window.scrollTo = vi.fn() as never
@@ -41,9 +51,13 @@ beforeAll(() => {
     if (cookie) headers.set('cookie', cookie)
     const url = new URL(input, location.href)
     calls(url.pathname.replace('/_sleek/fn/', ''))
+    if (url.pathname.endsWith('/ArticlesApi.list') && (await queued.shift()))
+      return new Response('down', { status: 503 })
     await gate
     if (url.pathname.endsWith(`/${down}`)) return new Response('down', { status: 503 })
-    return app.fetch(new Request(url, { ...init, headers }))
+    const response = await app.fetch(new Request(url, { ...init, headers }))
+    if (held && url.pathname.endsWith(`/${held.method}`)) await held.pause()
+    return response
   })
 })
 
@@ -75,6 +89,11 @@ let nav: Navigation | undefined
 let container: HTMLElement
 const onError = vi.fn()
 afterEach(async () => {
+  held?.release()
+  held = undefined
+  queued.length = 0
+  for (const release of holds) release(false)
+  holds.clear()
   gate = undefined
   down = undefined
   await act(() => nav?.dispose())
@@ -98,6 +117,7 @@ const open = async (path: string, store?: AtomStore) => {
   nav = await act(() =>
     startRouter(pages, {
       container,
+      base: path.startsWith('/de/') ? '/de' : '',
       layer: Layer.mergeAll(QueriesLive, ServerServicesLive),
       onError,
       ...(store && { store }),
@@ -122,6 +142,211 @@ const submit = (selector: string) =>
   act_(() => container.querySelector<HTMLElement>(selector)!.closest('form')!.requestSubmit())
 
 describe('home feeds', () => {
+  it.each(['travel', 'food'])('matches the %s sidebar on direct load, hydration and a Home click', async (tag) => {
+    await post((await user()).session, `Guide ${tag}`, [tag])
+    const path = `/tag/${tag}`
+    const html = await (await serve(path)).text()
+    expect(html.match(/class="sidebar"/g)).toHaveLength(1)
+    expect(html).toContain(`class="selected-tag">#${tag}</p>`)
+    expect(html).toContain(`<h1>Guide ${tag}</h1>`)
+    const check = () => expect([all('.sidebar .selected-tag'), titles()]).toEqual([[`#${tag}`], [`Guide ${tag}`]])
+    await open(path)
+    check()
+    await click('.feed-toggle a[href="/"]')
+    await vi.waitFor(() => expect(activeTab()).toEqual(['Global Feed']))
+    expect(all('.sidebar input[type="search"]')).toHaveLength(1)
+    expect(all('.sidebar .selected-tag')).toEqual([])
+    await click(`.sidebar a[href="${path}"]`)
+    await vi.waitFor(check)
+    expect(all('.sidebar')).toHaveLength(1)
+  })
+
+  it('keeps an empty tag selected under a Locale segment and leaves a missing Page alone', async () => {
+    await open('/de/tag/empty?view=list')
+    expect([all('.sidebar .selected-tag'), titles(), location.search]).toEqual([['#empty'], [], '?view=list'])
+    const missing = await serve('/tag/empty/missing')
+    expect(missing.status).toBe(404)
+    expect(await missing.text()).not.toContain('class="sidebar"')
+  })
+  it('restores the feed and Slot together on Back, Back, Forward and query changes', async () => {
+    const author = await user()
+    await post(author.session, 'Travel notes', ['travel'])
+    await post(author.session, 'Food notes', ['food'])
+    await open('/')
+    const check = (tag?: string) =>
+      vi.waitFor(() => {
+        expect(activeTab()).toEqual([tag ? `#${tag}` : 'Global Feed'])
+        expect(all('.sidebar .selected-tag')).toEqual(tag ? [`#${tag}`] : [])
+        expect(all('.sidebar')).toHaveLength(1)
+        if (tag) expect(titles()).toContain(tag === 'travel' ? 'Travel notes' : 'Food notes')
+      })
+    await click('.sidebar a[href="/tag/travel"]')
+    await check('travel')
+    await click('.sidebar a[href="/tag/food"]')
+    await check('food')
+    history.back()
+    await check('travel')
+    history.back()
+    await check()
+    history.forward()
+    await check('travel')
+    await nav!.navigate('/tag/travel?view=short')
+    await check('travel')
+    expect(location.search).toBe('?view=short')
+  })
+
+  it('does not replace Home or its default Slot after an abandoned tag finishes', async () => {
+    await open('/')
+    const before = titles()
+    const release = holdList()
+    const late = nav!.navigate('/tag/late')
+    await vi.waitFor(() => expect(all('.article-preview.loading')).toHaveLength(1))
+    history.back()
+    await vi.waitFor(() => expect(activeTab()).toEqual(['Global Feed']))
+    release()
+    await late
+    await flush()
+    expect([location.pathname, titles(), all('.sidebar .selected-tag')]).toEqual(['/', before, []])
+    expect(all('.sidebar input[type="search"]')).toHaveLength(1)
+  })
+
+  it('keeps the header while Home, tag, Back and Forward wait for their own list', async () => {
+    const { value } = await post((await user()).session, 'Delayed', ['delay'])
+    await open(`/article/${value.slug}`)
+    const header = container.querySelector('nav')!
+    const visit = async (go: () => void, tab: string) => {
+      const release = holdList()
+      calls.mockClear()
+      go()
+      await vi.waitFor(() => expect(all('.article-preview.loading')).toEqual(['Loading…']))
+      expect(all('.article-page')).toEqual([])
+      expect(container.querySelector('nav')).toBe(header)
+      const login = header.querySelector<HTMLAnchorElement>('a[href="/login"]')!
+      login.focus()
+      expect(document.activeElement).toBe(login)
+      vi.useFakeTimers({ toFake: ['Date'] })
+      try {
+        vi.advanceTimersByTime(2000)
+        expect(all('.article-preview.loading')).toEqual(['Loading…'])
+      } finally {
+        vi.useRealTimers()
+      }
+      release()
+      await vi.waitFor(() => expect(activeTab()).toEqual([tab]))
+      expect(titles()).toContain('Delayed')
+      expect(all('.article-preview.loading')).toEqual([])
+      expect(container.querySelector('nav')).toBe(header)
+      expect(calls.mock.calls.filter(([id]) => id === 'ArticlesApi.list')).toHaveLength(1)
+    }
+    await visit(() => header.querySelector<HTMLAnchorElement>('a[href="/"]')!.click(), 'Global Feed')
+    await visit(() => container.querySelector<HTMLAnchorElement>('a[href="/tag/delay"]')!.click(), '#delay')
+    await visit(() => history.back(), 'Global Feed')
+    await visit(() => history.forward(), '#delay')
+  })
+  let winnerArticle: string | undefined
+  for (const sequence of ['Back', 'link', 'A/B/A']) {
+    it.each([
+      [false, false],
+      [false, true],
+      [true, false],
+      [true, true],
+    ])(`${sequence} interrupted list: failure %s, late completion %s`, async (fail, late) => {
+      // Keep the database below the first pagination threshold for the hydration tests.
+      const article =
+        (winnerArticle ??= `/article/${(await post((await user()).session, 'Winner', ['winner'])).value.slug}`)
+      await open(article)
+      const old = holdList()
+      const abandoned = nav!.navigate('/')
+      const loading = () => expect(all('.article-preview.loading')).toEqual(['Loading…'])
+      await vi.waitFor(loading)
+      const snapshot = () => [
+        location.href,
+        history.state,
+        history.length,
+        document.title,
+        container.innerHTML,
+        vi.mocked(window.scrollTo).mock.calls.length,
+        onError.mock.calls.length,
+      ]
+      if (sequence === 'Back') {
+        let resume!: () => void
+        gate = new Promise<void>((done) => (resume = done))
+        const pop = new Promise((done) => addEventListener('popstate', done, { once: true }))
+        history.back()
+        await pop
+        if (!late) {
+          old(fail)
+          await flush()
+          expect(location.pathname).toBe(article)
+        }
+        resume()
+        await vi.waitFor(() =>
+          expect([location.pathname, all('.article-page .banner h1')]).toEqual([article, ['Winner']]),
+        )
+      } else {
+        if (sequence === 'A/B/A') {
+          const middle = holdList()
+          void nav!.navigate('/tag/winner')
+          await vi.waitFor(() => expect(location.pathname).toBe('/tag/winner'))
+          middle(true)
+        }
+        const finish = holdList()
+        const target = sequence === 'link' ? '/tag/winner' : '/'
+        const winner = nav!.navigate(target)
+        await vi.waitFor(() => {
+          expect(location.pathname).toBe(target)
+          loading()
+        })
+        if (!late) {
+          const pending = snapshot()
+          old(fail)
+          await flush()
+          expect(snapshot()).toEqual(pending)
+        }
+        finish()
+        await winner
+        await vi.waitFor(() => expect(titles()).toContain('Winner'))
+      }
+      const settled = snapshot()
+      if (late) old(fail)
+      await abandoned
+      await flush()
+      expect(snapshot()).toEqual(settled)
+    })
+  }
+
+  it.each([
+    ['/', 'Global Feed'],
+    ['/tag/recover', '#recover'],
+  ] as const)('replays only the first list failure for %s and retries the same visit', async (path, tab) => {
+    const { value } = await post((await user()).session, 'Recovered', ['recover'])
+    await open(`/article/${value.slug}`)
+    const fail = async () => {
+      const release = holdList()
+      const visit = nav!.navigate(path)
+      await vi.waitFor(() => expect(all('.article-preview.loading')).toEqual(['Loading…']))
+      release(true)
+      await visit
+      await vi.waitFor(() => expect(all('.feed-error button')).toEqual(['Try again']))
+      expect(all('.feed-error [role="alert"]')).toEqual(['Articles could not be loaded: try again.'])
+      expect(all('.article-preview.loading')).toEqual([])
+    }
+    await fail()
+    expect(calls.mock.calls.filter(([id]) => id === 'ArticlesApi.list')).toHaveLength(1)
+    await click('nav a[href="/login"]')
+    expect(location.pathname).toBe('/login')
+    await fail()
+    const before = [location.href, history.length, history.state.key]
+    calls.mockClear()
+    down = 'ArticlesApi.tags'
+    await click('.feed-error button')
+    await vi.waitFor(() => expect(activeTab()).toEqual([tab]))
+    expect(titles()).toContain('Recovered')
+    expect(container.textContent).toContain('Tags could not be loaded.')
+    expect([location.href, history.length, history.state.key]).toEqual(before)
+    expect(calls.mock.calls.filter(([id]) => id === 'ArticlesApi.list')).toHaveLength(1)
+  })
+
   it('the tag search filters the sidebar once typing pauses, not on every key', async () => {
     const a = await user()
     await post(a.session, 'Searched', ['dragons', 'drakes', 'wyrms'])
@@ -166,28 +391,154 @@ describe('home feeds', () => {
     expect(titles()).toEqual(['Followed post'])
   })
 
-  it('an article opened from Your Feed shows over it; Back closes it; a reload shows the full page', async () => {
+  it.each(['prepared', 'late', 'missing', 'back'])('opens a modal from the current row: %s', async (mode) => {
     const [writer, reader] = [await user(), await user()]
-    const slug = (await post(writer.session, 'Over the feed')).value.slug as string
+    const slug = (await post(writer.session, `First ${writer.name}`)).value.slug
+    const other = (
+      await fn(
+        'ArticlesApi.create',
+        { title: `Next ${writer.name}`, description: 'd', body: 'Second body' },
+        writer.session,
+      )
+    ).value.slug
+    const a = counter(slug, 12)
+    const b = counter(other, 40)
+    await fn('IdentityApi.follow', { username: writer.name }, reader.session)
+    cookie = reader.session
+    await open('/', makeAtomStore())
+    await nav!.navigate('/feed')
+    const link = `.preview-link[href="/article/${slug}"]`
+    if (mode === 'late') held = holdResponse('ArticlesApi.get')
+    await hover(link)
+    await held?.received
+    a.rename(`${slug}-old`)
+    if (mode !== 'missing') b.rename(slug)
+    if (mode === 'back') held = holdResponse('ArticlesApi.readArticle')
+    calls.mockClear()
+    const opening = nav!.navigate(`/article/${slug}`)
+    if (mode === 'back') {
+      await held!.received
+      history.back()
+      await vi.waitFor(() => expect(location.pathname).toBe('/'))
+      held!.release()
+    }
+    await opening
+    held?.release()
+    await flush()
+    const reading = calls.mock.calls.flat().filter((id) => /^ArticlesApi\.(get|readArticle|recordView)$/.test(id))
+    if (mode === 'missing' || mode === 'back') {
+      if (mode === 'missing') expect(all('h1')).toEqual(['Page not found'])
+      expect(all('.article-modal')).toEqual([])
+      expect(reading).toEqual(['ArticlesApi.readArticle'])
+      expect([a.views(), b.views()]).toEqual([12, 40])
+      return
+    }
+    expect(all('.article-modal .article-content p')).toEqual(['Second body'])
+    expect(all('.article-views')).toEqual(['Views: 40'])
+    expect(reading).toEqual(['ArticlesApi.readArticle', 'ArticlesApi.recordView'])
+    await vi.waitFor(() => expect([a.views(), b.views()]).toEqual([12, 41]))
+  })
+
+  it('keeps the modal readable when the counting RPC is rejected', async () => {
+    const [writer, reader] = [await user(), await user()]
+    const slug = (await post(writer.session, 'Rejected count')).value.slug
+    const row = counter(slug, 12)
     await fn('IdentityApi.follow', { username: writer.name }, reader.session)
     cookie = reader.session
     await open('/feed')
+    down = 'ArticlesApi.recordView'
+    await click('.preview-link')
+    expect(all('.article-modal h1')).toEqual(['Rejected count'])
+    expect(all('.article-views')).toEqual(['Views: 12'])
+    expect(calls.mock.calls.filter(([id]) => id === down)).toHaveLength(1)
+    expect(row.views()).toBe(12)
+  })
+
+  it.each([false, true])('shows zero while the modal write waits (failure %s)', async (fail) => {
+    const [writer, reader] = [await user(), await user()]
+    const slug = (await post(writer.session, `Waiting ${writer.name}`)).value.slug
+    const row = counter(slug, 0)
+    await fn('IdentityApi.follow', { username: writer.name }, reader.session)
+    cookie = reader.session
+    await open('/feed')
+    const { Articles } = await import('../modules/articles/services/articles')
+    const original = Articles.prototype.recordView
+    let release!: () => void
+    const wait = new Promise<void>((resolve) => (release = resolve))
+    const finished = vi.fn()
+    const write = vi.spyOn(Articles.prototype, 'recordView').mockImplementation(function (
+      this: InstanceType<typeof Articles>,
+      id,
+    ) {
+      return Effect.andThen(
+        Effect.promise(() => wait),
+        fail ? Effect.die('failed write') : original.call(this, id),
+      ).pipe(Effect.ensuring(Effect.sync(finished)))
+    })
+    try {
+      await nav!.navigate(`/article/${slug}`)
+      await vi.waitFor(() => expect(write).toHaveBeenCalledOnce())
+      expect(all('.article-modal .article-views')).toEqual(['Views: 0'])
+      expect(row.views()).toBe(0)
+      release()
+      await vi.waitFor(() => expect(finished).toHaveBeenCalledOnce())
+      expect(row.views()).toBe(fail ? 0 : 1)
+      expect(write).toHaveBeenCalledOnce()
+    } finally {
+      release()
+      write.mockRestore()
+    }
+  })
+
+  it('an article opened from Your Feed shows over it; Back closes it; a reload shows the full page', async () => {
+    const [writer, reader] = [await user(), await user()]
+    const slug = (await post(writer.session, 'Over the feed')).value.slug as string
+    const other = (await post(writer.session, 'Control post')).value.slug
+    const target = counter(slug, 13)
+    const control = counter(other, 40)
+    const totals = () => [target.views(), control.views()]
+    await fn('IdentityApi.follow', { username: writer.name }, reader.session)
+    cookie = reader.session
+    await open('/feed')
+    for (let i = 0; i < 10; i++) await hover(`.preview-link[href="/article/${i % 2 ? slug : other}"]`)
+    expect(calls).not.toHaveBeenCalledWith('ArticlesApi.readArticle')
+    expect(calls).not.toHaveBeenCalledWith('ArticlesApi.recordView')
+    expect(totals()).toEqual([13, 40])
     await click(`.article-preview a.preview-link[href="/article/${slug}"]`)
     await vi.waitFor(() => expect(all('.article-modal h1')).toEqual(['Over the feed']))
     expect([location.pathname, all('.article-modal h1'), titles(), all('.article-page')]).toEqual([
       `/article/${slug}`,
       ['Over the feed'],
-      ['Over the feed'],
+      ['Control post', 'Over the feed'],
       [],
     ])
+    expect(all('.article-views')).toEqual(['Views: 13'])
+    await vi.waitFor(() => expect(totals()).toEqual([14, 40]))
     // The full page is a full load: the router leaves a `target` link to the browser.
     expect(container.querySelector('.article-modal a[target="_top"]')!.getAttribute('href')).toBe(`/article/${slug}`)
     history.back()
     await vi.waitFor(() => expect([location.pathname, all('.article-modal')]).toEqual(['/feed', []]))
+    expect(totals()).toEqual([14, 40])
+    await click(`.article-preview a.preview-link[href="/article/${slug}"]`)
+    await vi.waitFor(() => expect(all('.article-modal')).toHaveLength(1))
+    expect(all('.article-views')).toEqual(['Views: 14'])
+    await vi.waitFor(() => expect(totals()).toEqual([15, 40]))
+    for (const id of ['ArticlesApi.readArticle', 'ArticlesApi.recordView'])
+      expect(calls.mock.calls.filter(([name]) => id === name)).toHaveLength(2)
+    expect(all('.sidebar .selected-tag')).toEqual([])
     await act(() => nav!.dispose())
     container.remove()
     await open(`/article/${slug}`)
-    expect([all('.article-modal'), all('.article-page .banner h1')]).toEqual([[], ['Over the feed']])
+    expect(all('.article-views')).toEqual(['Views: 15'])
+    await vi.waitFor(() => expect(totals()).toEqual([16, 40]))
+    expect([all('.article-modal'), all('.article-page .banner h1'), all('.sidebar')]).toEqual([
+      [],
+      ['Over the feed'],
+      [],
+    ])
+    const direct = await (await serve(`/article/${slug}`)).text()
+    expect(direct).toContain('<h1>Over the feed</h1>')
+    expect(direct).not.toMatch(/class="(?:article-modal|sidebar)"/)
   })
 
   it('the tag tab lists only articles with the tag', async () => {
@@ -205,7 +556,7 @@ describe('home feeds', () => {
     ['a tag', '.sidebar a[href="/tag/hover"]', ['ArticlesApi.list']],
     ['an article preview', '.preview-link', ['ArticlesApi.get', 'CommentsApi.list']],
     ['a preview author', '.article-preview .author', ['IdentityApi.profile', 'ArticlesApi.list']],
-  ])("hovering %s link prefetches its route's loaders; following it then makes no call", async (_, link, ids) => {
+  ])('hovering %s prepares its loaders but not a reading snapshot', async (_, link, ids) => {
     const a = await user()
     await post(a.session, 'Hovered', ['hover'])
     await open('/')
@@ -214,7 +565,10 @@ describe('home feeds', () => {
     for (const id of ids) expect(calls).toHaveBeenCalledWith(id)
     calls.mockClear()
     await click(link)
-    expect([location.pathname, calls.mock.calls]).toEqual([href, []])
+    expect(location.pathname).toBe(href)
+    expect(calls.mock.calls.flat()).toEqual(
+      link === '.preview-link' ? ['ArticlesApi.readArticle', 'ArticlesApi.recordView'] : [],
+    )
   })
 
   it('picking a page fetches it; a route change resets to the first page', async () => {
@@ -278,7 +632,7 @@ describe('home feeds', () => {
 describe('one Article record behind every list and page, with the app Store', () => {
   const heart = () => container.querySelector('.article-meta .favorite button')!
 
-  it('favoriting in a list shows on the article page with no call, and on the favorites tab', async () => {
+  it('favoriting in a list shows on a fresh opening and on the favorites tab', async () => {
     const [writer, fan] = [await user(), await user()]
     const { value } = await post(writer.session, 'Shared', ['shared'])
     cookie = fan.session
@@ -290,7 +644,7 @@ describe('one Article record behind every list and page, with the app Store', ()
     await click('.preview-link')
     expect([location.pathname, calls.mock.calls, heart().textContent!.trim(), heart().className]).toEqual([
       `/article/${value.slug}`,
-      [],
+      [['ArticlesApi.readArticle'], ['ArticlesApi.recordView']],
       '1',
       expect.stringContaining('btn-primary'),
     ])

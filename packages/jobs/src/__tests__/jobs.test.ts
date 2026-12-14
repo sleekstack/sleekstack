@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { ManagedRuntime } from 'effect'
 import { Db, postgres, sqlite } from '@sleekstack/db'
 import { Cause, ConfigProvider, Cron, Deferred, Effect, Fiber, Layer, Logger, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
@@ -21,7 +25,44 @@ const rows = (table: string) =>
     Effect.map((rows) => rows.map((r) => r.tag)),
   )
 
+const fileQueue = (filename: string, handler = handle(Flaky, () => Effect.void), worker = false) => {
+  const queue = jobsLayer({ worker, pollInterval: '1 hour' }).pipe(Layer.provideMerge(sqlite({ filename })))
+  return ManagedRuntime.make(
+    Layer.merge(handler, schedule('0 3 * * *', new Flaky())).pipe(
+      Layer.provideMerge(queue),
+      Layer.provideMerge(TestClock.layer()),
+      Layer.provide(quiet),
+    ),
+  )
+}
+
+const database = () => {
+  const dir = mkdtempSync(join(tmpdir(), 'jobs-'))
+  return { filename: join(dir, 'jobs.db'), remove: () => rmSync(dir, { recursive: true, force: true }) }
+}
+
 describe('jobs', () => {
+  it('reopens the queue after the dispatching scope closes', async () => {
+    const db = database()
+    try {
+      const web = fileQueue(db.filename)
+      try {
+        await web.runPromise(dispatch(new Flaky(), { delay: '1 second' }))
+      } finally {
+        await web.dispose()
+      }
+      const next = fileQueue(db.filename)
+      try {
+        expect(await next.runPromise(runPending)).toBe(0)
+        await next.runPromise(TestClock.adjust('1 second'))
+        expect(await next.runPromise(runPending)).toBe(1)
+      } finally {
+        await next.dispose()
+      }
+    } finally {
+      db.remove()
+    }
+  })
   it('a dispatched job runs once with its decoded input, then leaves the queue', async () => {
     const seen: unknown[] = []
     const greet = handle(Greet, (job) => Effect.sync(() => void seen.push([job.name, job.at])))
@@ -33,6 +74,50 @@ describe('jobs', () => {
       }),
     )
     expect([left, seen]).toEqual([[1, 0, []], [['ann', new Date(0)]]])
+  })
+
+  it('retains retries, unknown jobs and terminal failures across restarts', async () => {
+    const db = database()
+    const fails = handle(Flaky, () => Effect.fail('offline'), { attempts: 2 })
+    try {
+      const web = fileQueue(db.filename, fails)
+      try {
+        await web.runPromise(dispatch(new Flaky()))
+        await web.runPromise(dispatch(new Greet({ name: 'ada', at: new Date(0) })))
+        await web.runPromise(TestClock.adjust('1 hour'))
+        expect(await web.runPromise(rows('sleek_jobs'))).toHaveLength(2)
+      } finally {
+        await web.dispose()
+      }
+      for (const [seconds, count] of [
+        [0, 1],
+        [9, 0],
+        [10, 1],
+        [60, 0],
+      ] as const) {
+        const next = fileQueue(db.filename, fails)
+        try {
+          await next.runPromise(TestClock.adjust(`${seconds} seconds`))
+          expect(await next.runPromise(runPending)).toBe(count)
+          if (seconds >= 10) {
+            expect(await next.runPromise(rows('sleek_jobs'))).toEqual(['Greet'])
+            expect(await next.runPromise(Effect.flatMap(Db, (sql) => sql`SELECT * FROM sleek_failed_jobs`))).toEqual([
+              {
+                id: expect.any(Number),
+                tag: 'Flaky',
+                payload: expect.stringContaining('Flaky'),
+                error: expect.stringContaining('offline'),
+                failed_at: 10000,
+              },
+            ])
+          }
+        } finally {
+          await next.dispose()
+        }
+      }
+    } finally {
+      db.remove()
+    }
   })
 
   it('a delayed job waits until it is due', async () => {
@@ -167,6 +252,36 @@ describe('jobs', () => {
     expect(result).toEqual([0, ['Flaky']])
   })
 
+  it.each([{}, { SLEEK_JOBS_WORKER: true }])('polls and schedules automatically with Config %j', async (config) => {
+    let count = 0
+    const handlers = Layer.merge(
+      handle(Flaky, () =>
+        Effect.sync(() => {
+          count++
+        }),
+      ),
+      schedule('0 3 * * *', new Flaky()),
+    )
+    const app = handlers.pipe(
+      Layer.provideMerge(jobsLayer({ pollInterval: '1 hour' })),
+      Layer.provideMerge(sqlite({ filename: ':memory:' })),
+    )
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        yield* dispatch(new Flaky())
+        yield* TestClock.adjust('2 hours')
+        expect(count).toBe(1)
+        yield* TestClock.adjust('2 hours')
+        expect(count).toBe(2)
+        expect(yield* rows('sleek_jobs')).toEqual([])
+      }).pipe(
+        Effect.provide(app),
+        Effect.provide(TestClock.layer()),
+        Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromUnknown(config)),
+      ),
+    )
+  })
+
   it('the worker runs due jobs by itself', async () => {
     const seen: string[] = []
     const queue = jobsLayer({ pollInterval: '10 millis' }).pipe(Layer.provideMerge(sqlite({ filename: ':memory:' })))
@@ -217,6 +332,25 @@ it.skipIf(!postgresUrl)('PostgreSQL skips a job locked by another connection', a
 })
 
 describe('schedule', () => {
+  it('retains the tick after settlement when another connection reaches it late', async () => {
+    const db = database()
+    const first = fileQueue(db.filename, undefined, true)
+    const late = fileQueue(db.filename, undefined, true)
+    try {
+      await first.context()
+      await late.context()
+      await first.runPromise(TestClock.adjust('4 hours'))
+      expect(await first.runPromise(rows('sleek_jobs'))).toEqual([])
+      await late.runPromise(TestClock.adjust('4 hours'))
+      expect(await late.runPromise(Effect.flatMap(Db, (sql) => sql`SELECT tick FROM sleek_schedule_ticks`))).toEqual([
+        { tick: 10800000 },
+      ])
+      expect(await late.runPromise(rows('sleek_jobs'))).toEqual([])
+    } finally {
+      await Promise.all([first.dispose(), late.dispose()])
+      db.remove()
+    }
+  })
   it('queues the job once per tick, even with two runners of the same schedule', async () => {
     const queue = jobsLayer({ pollInterval: '1 hour' }).pipe(Layer.provideMerge(sqlite({ filename: ':memory:' })))
     const nightly = Layer.mergeAll(schedule('0 3 * * *', new Flaky()), schedule('0 3 * * *', new Flaky()))

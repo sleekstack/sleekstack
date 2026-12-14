@@ -53,6 +53,139 @@ const articleShape = (slug: string, author: string) => ({
   author: profileOf(author),
 })
 
+const references = async () => {
+  const { body: doc } = await api('GET', 'openapi.json')
+  const html = await (await app.fetch(new Request('http://conduit.test/api/docs'))).text()
+  expect(html).not.toMatch(/<script\b/i)
+  const section = (method: string) =>
+    html.split(`<code>${method} /api/articles/{slug}</code>`)[1]!.split('</section>')[0]!
+  return { doc, operations: doc.paths['/api/articles/{slug}'], section, html }
+}
+
+const checkLocalRefs = (doc: unknown) => {
+  const visit = (node: unknown) => {
+    if (!node || typeof node !== 'object') return
+    for (const [key, value] of Object.entries(node)) {
+      if (key !== '$ref') {
+        visit(value)
+        continue
+      }
+      if (typeof value !== 'string' || !value.startsWith('#/')) throw new Error(`Not a local pointer: ${value}`)
+      let target = doc
+      for (const token of decodeURIComponent(value.slice(2)).split('/')) {
+        const name = token.replaceAll('~1', '/').replaceAll('~0', '~')
+        if (!target || typeof target !== 'object' || !Object.hasOwn(target, name))
+          throw new Error(`Unresolved $ref: ${value}`)
+        target = (target as Record<string, unknown>)[name]
+      }
+      expect(target, value).not.toBeNull()
+    }
+  }
+  visit(doc)
+}
+
+it('resolves every local $ref in the Conduit OpenAPI document', async () => {
+  const { status, body: doc } = await api('GET', 'openapi.json')
+  expect(status).toBe(200)
+  expect(doc.openapi).toBe('3.1.0')
+  expect(doc.paths).toHaveProperty(['/api/articles/{slug}', 'get', 'responses', '200'])
+  checkLocalRefs(doc)
+})
+
+// Conduit can inline every Schema, so exercise the pointer check with a nested alternative too.
+it('detects a broken local pointer inside a shared response schema', () => {
+  const ref = '#/components/schemas/A~1B~0C'
+  const response = { anyOf: [{ type: 'string' }, { $ref: ref }] }
+  checkLocalRefs({ components: { schemas: { response, 'A/B~C': { type: 'object' } } } })
+  expect(() => checkLocalRefs({ components: { schemas: { response } } })).toThrow(`Unresolved $ref: ${ref}`)
+})
+
+it('describes each article operation and the live article in both references', async () => {
+  const token = await register('reader')
+  await api('POST', 'articles', { token, body: { article: { title: 'Read me', description: 'd', body: 'b' } } })
+  const read = await api('GET', 'articles/read-me')
+  expect(read.status).toBe(200)
+  expect(read.body).toEqual({ article: articleShape('read-me', 'reader') })
+  const { doc, operations, section, html } = await references()
+  for (const [verb, summary] of Object.entries({
+    GET: 'The article at `slug` as the viewer sees it.',
+    PUT: "Updates the viewer's own article; a new title gives a new slug, carried in the answer.",
+    DELETE: "Deletes the viewer's own article: 204.",
+  })) {
+    expect(operations[verb.toLowerCase()].summary).toBe(summary)
+    expect(section(verb)).toContain(summary)
+  }
+  const resolve = (schema: any) => (schema.$ref ? doc.components.schemas[schema.$ref.split('/').pop()] : schema)
+  const answer = operations.get.responses[200].content['application/json'].schema
+  const article = resolve(resolve(answer).properties.article)
+  expect(article.properties.slug).toMatchObject({ type: 'string' })
+  for (const key of Object.keys(read.body.article)) {
+    expect(article.properties).toHaveProperty(key)
+    expect(html).toContain(`&quot;${key}&quot;`)
+  }
+})
+
+it('matches missing reads and refused edits to public responses without changing the article', async () => {
+  const token = await register('writer')
+  const other = await register('visitor')
+  const created = await api('POST', 'articles', {
+    token,
+    body: { article: { title: 'Keep', description: 'd', body: 'b' } },
+  })
+  const { operations, section, html, doc } = await references()
+  expect(JSON.stringify(doc) + html).not.toMatch(/errors\.ts#|_tag|ValidationError/)
+  for (const [verb, statuses] of Object.entries({
+    GET: [200, 404],
+    PUT: [200, 401, 403, 404, 422],
+    DELETE: [200, 401, 403, 404],
+  })) {
+    const responses = operations[verb.toLowerCase()].responses
+    expect(Object.keys(responses).map(Number)).toEqual(statuses)
+    expect([...section(verb).matchAll(/<h3>(\d+)<\/h3>/g)].map((m) => Number(m[1]))).toEqual(statuses)
+    for (const status of statuses) {
+      const response = responses[status]
+      expect(section(verb)).toContain(response.description)
+      if (response.content)
+        expect(section(verb)).toContain(
+          JSON.stringify(response.content['application/json'].schema, null, 2).replaceAll('"', '&quot;'),
+        )
+    }
+  }
+  expect(section('GET')).toContain('<h3>404</h3><p>errors.article lists not found. Stop the lookup for this slug.</p>')
+  expect(section('PUT')).toContain(
+    '<h3>422</h3><p>errors maps field names to message lists. Correct the named field, for example title, and retry.</p>',
+  )
+  const body = { article: { title: 'Changed' } }
+  const missing = { status: 404, body: { errors: { article: ['not found'] } } }
+  expect(await api('GET', 'articles/absent')).toEqual(missing)
+  expect(await api('PUT', 'articles/absent', { token, body })).toEqual(missing)
+  expect(await api('GET', 'articles/absent')).toEqual(missing)
+  expect(await api('PUT', 'articles/keep', { token, body: { article: { title: '' } } })).toEqual({
+    status: 422,
+    body: { errors: { title: ["can't be blank"] } },
+  })
+  expect(await api('PUT', 'articles/keep', { body })).toEqual({
+    status: 401,
+    body: { errors: { token: ['is missing'] } },
+  })
+  expect(await api('PUT', 'articles/keep', { token: other, body })).toEqual({
+    status: 403,
+    body: { errors: { article: ['is not yours'] } },
+  })
+  expect(await api('GET', 'articles/keep')).toEqual({ status: 200, body: created.body })
+  expect(await api('GET', 'articles/changed')).toEqual(missing)
+  const fields = (method: string, status: number) =>
+    operations[method].responses[status].content['application/json'].schema.properties.errors
+  const messages = { type: 'array', items: { type: 'string' } }
+  for (const method of ['get', 'put', 'delete'])
+    expect(fields(method, 404)).toMatchObject({ required: ['article'], properties: { article: messages } })
+  for (const method of ['put', 'delete']) {
+    expect(fields(method, 401)).toMatchObject({ required: ['token'], properties: { token: messages } })
+    expect(fields(method, 403)).toMatchObject({ required: ['article'], properties: { article: messages } })
+  }
+  expect(fields('put', 422)).toMatchObject({ additionalProperties: messages })
+})
+
 describe('users and profiles', () => {
   it('register 201, login, current user and update carry the user envelope with the token', async () => {
     const registered = await api('POST', 'users', {

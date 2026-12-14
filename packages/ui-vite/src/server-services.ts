@@ -391,13 +391,7 @@ export const discoverControllers = async ({ appDir }: { readonly appDir: string 
 }
 
 /** A Controller as the generator needs it, by the analyzer's Controller pass: its form and methods. */
-interface ControllerRead {
-  readonly kind: ControllerDecl['kind']
-  readonly methods: ReadonlyArray<{
-    readonly name: string
-    readonly schema: { readonly input: TypeSchema; readonly success: TypeSchema | undefined }
-  }>
-}
+type ControllerRead = Pick<ControllerDecl, 'kind' | 'methods'>
 
 /** `dirs` relative to `root`, as the analyzer's options take them. */
 const relativeDirs = (root: string, { appDir, modulesDir }: AppDirs) => ({
@@ -409,15 +403,7 @@ const relativeDirs = (root: string, { appDir, modulesDir }: AppDirs) => ({
 const readControllers = async (project: string, root: string, dirs: AppDirs) => {
   const { analyzeControllers } = await analyzer()
   const { controllers, errors } = analyzeControllers({ project, ...relativeDirs(root, dirs) })
-  const methods = new Map<string, ControllerRead>(
-    controllers.map((c) => [
-      c.route,
-      {
-        kind: c.kind,
-        methods: c.methods.map(({ name, schema }) => ({ name, schema })),
-      },
-    ]),
-  )
+  const methods = new Map(controllers.map((c) => [c.route, c]))
   return { methods, errors }
 }
 
@@ -460,12 +446,14 @@ const appCode = (
       controller.kind === 'class'
         ? `${alias(c.file, '*')}.default.run(${JSON.stringify(name)})`
         : `${alias(c.file, '*')}.${name}`
-    const method = ({ name, schema }: ControllerRead['methods'][number]) => {
+    const method = ({ name, schema, summary, declaredErrors }: ControllerRead['methods'][number]) => {
       const parts = schema.input.kind === 'object' ? schema.input.properties : []
       const part = (p: PropertySchema) =>
         `, ${p.name}: ${printSchema(p.name === 'body' ? p.type : defined(p.type), alias)}`
       const success = schema.success ? `, success: ${printSchema(schema.success, alias)}` : ''
-      return `${name}: { run: ${run(name)}${parts.map(part).join('')}${success} }`
+      const failures = declaredErrors ? `, declaredErrors: ${JSON.stringify(declaredErrors)}` : ''
+      const description = summary ? `, summary: ${JSON.stringify(summary)}` : ''
+      return `${name}: { run: ${run(name)}${parts.map(part).join('')}${success}${description}${failures} }`
     }
     const chain = [...c.defaults, c.file].map(
       (f) => `options(${JSON.stringify(normalizePath(path.relative(root, f)))}, ${alias(f, '*')})`,
@@ -683,8 +671,12 @@ ${g.declaration}${controllersDeclaration(d.controllers, d.classes, dir)}`
     fs.mkdirSync(path.dirname(declarationFile), { recursive: true })
     fs.writeFileSync(declarationFile, text)
   }
+  let stopOverlay: (() => void) | undefined
   return {
     name: 'sleekstack:server-services',
+    closeBundle() {
+      stopOverlay?.()
+    },
     sharedDuringBuild: true,
     // Only `PUBLIC_` variables reach the browser; an app's own `envPrefix` wins.
     config: (config) => (config.envPrefix === undefined ? { envPrefix: PUBLIC_PREFIX } : undefined),
@@ -781,7 +773,7 @@ ${g.declaration}${controllersDeclaration(d.controllers, d.classes, dir)}`
         ? [{ tag: 'script', attrs: { type: 'module' }, children: BROWSER_ERRORS, injectTo: 'head' }]
         : undefined,
     configureServer(server) {
-      const stopOverlay = devOverlay(server, root)
+      stopOverlay = devOverlay(server, root)
       server.httpServer?.once('close', stopOverlay)
       /** A Layer File may sit anywhere in the TypeScript program, outside the Vite root too. */
       const watchLayerFiles = (d: Discovered) => {

@@ -1,10 +1,16 @@
 // The files crawlers and browsers ask the site for: the sitemap of articles, robots.txt, the web app manifest, and each
 // article's Open Graph card.
 import { describe, expect, it, vi } from 'vitest'
+import { readFile } from 'node:fs/promises'
+import { createServer } from 'vite'
+import { inDocument } from '@sleekstack/start/node'
+import { checkTouchIcons } from './touch-icons'
 
 // One in-memory database for this file, set before `server.ts` reads it.
 vi.hoisted(() => {
   process.env.CONDUIT_DB = ':memory:'
+  process.env.SLEEK_RUNTIME_PUBLIC = 'PUBLIC_CONDUIT_URL'
+  process.env.PUBLIC_CONDUIT_URL = 'https://east.example/'
 })
 
 const { app } = await import('../server')
@@ -13,7 +19,7 @@ const ORIGIN = 'http://conduit.test'
 const get = (path: string) => app.fetch(new Request(`${ORIGIN}${path}`))
 
 /** Registers `name` and publishes an article titled `title` as them. */
-const publish = async (name: string, title: string) => {
+const publish = async (name: string, title: string, tagList: string[] = []) => {
   const call = (id: string, input: unknown, cookie = '') =>
     app.fetch(
       new Request(`${ORIGIN}/_sleek/fn/${id}`, {
@@ -24,10 +30,22 @@ const publish = async (name: string, title: string) => {
     )
   const registered = await call('IdentityApi.register', { username: name, email: `${name}@x.io`, password: 'secret1' })
   const cookie = registered.headers.getSetCookie()[0]!.split(';')[0]!
-  await call('ArticlesApi.create', { title, description: `About ${title}`, body: 'b' }, cookie)
+  await call('ArticlesApi.create', { title, description: `About ${title}`, body: 'b', tagList }, cookie)
 }
 
 describe('site files', () => {
+  it('serves touch icons alongside the SVG and manifest in development', async () => {
+    const vite = await createServer({ logLevel: 'error', server: { port: 0, watch: null } })
+    try {
+      await vite.listen()
+      await checkTouchIcons(
+        vite.resolvedUrls!.local[0]!,
+        await readFile(new URL('../public/icon.svg', import.meta.url)),
+      )
+    } finally {
+      await vite.close()
+    }
+  })
   it('the sitemap index names one file per 100 articles; the first lists the home page and the newest articles', async () => {
     await publish('mapper', 'Mapped & listed')
     const index = await get('/sitemap.xml')
@@ -59,6 +77,33 @@ describe('site files', () => {
     ])
   })
 
+  it('wraps prepared feeds with the same localized Metadata as live requests', async () => {
+    const document = async (path: string) => {
+      const page = await get(path)
+      const html = await inDocument(page, '<html><head></head><body><div id="app"></div></body></html>').text()
+      return html.split('</head>')[0]!
+    }
+    await publish('traveler', 'River', ['travel'])
+    const targets = [
+      ['/', 'en', 'Global Feed', 'A place to share your knowledge.'],
+      ['/de', 'de', 'Alle Artikel', 'Ein Ort, um dein Wissen zu teilen.'],
+      ['/tag/travel', 'en', '#travel | Global Feed', 'Read articles tagged #travel on Conduit.'],
+      ['/de/tag/travel', 'de', '#travel | Alle Artikel', 'Lies Artikel zum Thema #travel auf Conduit.'],
+    ] as const
+    const heads = new Map<string, string>()
+    for (const [path] of targets) heads.set(path, await document(path))
+    expect(await app.prerender()).toEqual(expect.arrayContaining([...heads.keys()]))
+    for (const [path, lang, title, description] of [...targets].reverse()) {
+      const live = heads.get(path)!
+      expect(await document(path)).toBe(live)
+      expect(live).toContain(`<html lang="${lang}">`)
+      expect(live).toContain(`<title>${title}`)
+      expect(live).toContain(`<meta name="description" content="${description}">`)
+      expect(live).toContain(`<link rel="canonical" href="https://east.example${path}">`)
+      expect(live).toContain(`<meta property="og:url" content="https://east.example${path}">`)
+    }
+  })
+
   it('each article has an Open Graph card, named in its page head; no article, no card', async () => {
     await publish('carder', 'Carded')
     const card = await get('/article/carded/opengraph-image.png')
@@ -72,8 +117,12 @@ describe('site files', () => {
     ])
     expect((await get('/article/nope/opengraph-image.png')).status).toBe(404)
     const page = await app.fetch(new Request(`${ORIGIN}/article/carded`, { headers: { accept: 'text/html' } }))
-    expect(decodeURIComponent(page.headers.get('x-sleek-head')!)).toContain(
-      '<meta property="og:image" content="http://localhost:5173/article/carded/opengraph-image.png">',
-    )
+    expect(page.status).toBe(200)
+    expect(await page.text()).not.toContain('data-sleek-swap')
+    const head = decodeURIComponent(page.headers.get('x-sleek-head')!)
+    const href = 'https://east.example/article/carded'
+    expect(head).toContain(`<link rel="canonical" href="${href}">`)
+    expect(head).toContain(`<meta property="og:url" content="${href}">`)
+    expect(head).toContain(`<meta property="og:image" content="${href}/opengraph-image.png">`)
   })
 })

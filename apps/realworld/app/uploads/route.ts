@@ -6,21 +6,27 @@ import { asViewer } from '../../modules/identity/services/session'
 const MESSAGES: Record<UploadError['reason'], string> = {
   'not-multipart': 'must be sent as a form',
   missing: "can't be blank",
-  'too-large': `must be at most ${AVATAR.maxSize / 1024 / 1024} MB`,
+  empty: 'must not be empty',
+  duplicate: 'send only one picture',
+  malformed: 'send only the image field',
+  'body-limit': 'request is too large',
+  'file-limit': `must be at most ${AVATAR.maxSize / 1024 / 1024} MB`,
   'wrong-type': 'must be a PNG, JPEG, GIF or WebP image',
 }
 
-/**
- * The settings page's profile picture upload, as the session cookie's viewer: `{ url }` of the stored file, 401 when
- * signed out, 429 past 10 an hour, else 422 with `{ errors: { image } }`. Same-origin only, as every
- * cookie-authenticated write.
- */
+/** Accept a picture without changing the viewer's profile. */
 export const POST = () =>
   asViewer(uploadAvatar).pipe(
     Effect.map((answer) => Response.json(answer)),
     Effect.catchTags({
       Unauthorized: () => Effect.succeed(Response.json({ errors: { token: ['is missing'] } }, { status: 401 })),
-      UploadError: (e) => Effect.succeed(Response.json({ errors: { image: [MESSAGES[e.reason]] } }, { status: 422 })),
+      UploadError: (e) =>
+        Effect.succeed(
+          Response.json(
+            { reason: e.reason, errors: { image: [MESSAGES[e.reason]] } },
+            { status: e.reason === 'body-limit' ? 413 : 422 },
+          ),
+        ),
       TooManyRequests: (e) =>
         Effect.succeed(
           Response.json(

@@ -1,3 +1,5 @@
+import { Storage } from '@sleekstack/storage'
+import { admitAvatar } from '../modules/identity/services/avatar'
 import { eventsLayer, listen } from '@sleekstack/events'
 import { Effect, Layer, Option } from 'effect'
 import { TestClock } from 'effect/testing'
@@ -23,6 +25,109 @@ const failure = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.flip(effect)
 const alice = { username: 'alice', email: 'alice@x.io', password: 'secret1' }
 const bob = { username: 'bob', email: 'bob@x.io', password: 'secret2' }
 
+describe('avatar ownership', () => {
+  const file = { name: 'a.gif', extension: 'gif', type: 'image/gif', data: new TextEncoder().encode('GIF89a') }
+  it('resets the viewer allowance after an hour', async () => {
+    await run(
+      Effect.gen(function* () {
+        const user = yield* register(alice)
+        const charge = actingAs(user.token)(admitAvatar)
+        for (let i = 0; i < 10; i++) yield* charge
+        expect((yield* Effect.flip(charge))._tag).toBe('TooManyRequests')
+        yield* TestClock.adjust('1 hour')
+        yield* charge
+      }),
+    )
+  })
+  it.each(['put', 'interrupt', 'db'])('compensates a failed %s after writing bytes', async (fault) => {
+    await run(
+      Effect.gen(function* () {
+        const user = yield* register(alice)
+        const as = actingAs(user.token)
+        const before = yield* as(updateUser({}, file))
+        const storage = yield* Storage
+        const sql = yield* Db
+        if (fault === 'db')
+          yield* sql`CREATE TRIGGER broken BEFORE UPDATE ON users BEGIN SELECT RAISE(ABORT, 'failed'); END`
+        let staged = ''
+        const result = yield* Effect.exit(
+          as(updateUser({ bio: 'changed' }, file)).pipe(
+            Effect.provideService(Storage, {
+              ...storage,
+              put: (key, data) => {
+                staged = key
+                return Effect.andThen(
+                  storage.put(key, data),
+                  fault === 'db' ? Effect.void : fault === 'put' ? Effect.die('disk') : Effect.interrupt,
+                )
+              },
+            }),
+          ),
+        )
+        expect(result._tag).toBe('Failure')
+        expect(staged).toMatch(/^avatars\//)
+        expect(yield* storage.get(staged)).toEqual(Option.none())
+        expect(yield* as(currentUser)).toEqual(before)
+      }),
+    )
+  })
+  it('refreshes the Session before retiring the owned picture and never deletes linked URLs', async () => {
+    await run(
+      Effect.gen(function* () {
+        const user = yield* register(alice)
+        const as = actingAs(user.token)
+        const linked = 'https://example.org/a.png'
+        yield* as(updateUser({ image: linked }))
+        const events: string[] = []
+        const storage = yield* Storage
+        const save = as(
+          updateUser({}, file, () =>
+            Effect.sync(() => {
+              events.push('session')
+            }),
+          ),
+        ).pipe(
+          Effect.provideService(Storage, {
+            ...storage,
+            delete: (key) =>
+              Effect.andThen(
+                Effect.sync(() => events.push(key)),
+                storage.delete(key),
+              ),
+          }),
+        )
+        const first = yield* save
+        yield* save
+        expect(events).toEqual(['session', 'session', first.image!.slice(storage.url('').length)])
+      }),
+    )
+  })
+  it('retires all superseded keys after concurrent saves and retries a failed delete', async () => {
+    await run(
+      Effect.gen(function* () {
+        const user = yield* register(alice)
+        const as = actingAs(user.token)
+        const storage = yield* Storage
+        let deletes = 0
+        const save = as(updateUser({}, file)).pipe(
+          Effect.provideService(Storage, {
+            ...storage,
+            delete: (key) => Effect.suspend(() => (++deletes === 1 ? Effect.die('disk') : storage.delete(key))),
+          }),
+        )
+        const first = yield* save
+        const others = yield* Effect.all([save, save], { concurrency: 'unbounded' })
+        const current = yield* as(currentUser)
+        for (const account of [first, ...others]) {
+          const key = account.image!.slice(storage.url('').length)
+          expect(Option.isSome(yield* storage.get(key))).toBe(account.image === current.image)
+        }
+        expect(deletes).toBe(3)
+      }),
+    )
+  })
+})
+
 describe('register and login', () => {
   it('registers, signs in by email in any case, and the token resolves to the user', async () => {
     const [registered, signedIn, current] = await run(
@@ -35,6 +140,25 @@ describe('register and login', () => {
     expect(registered).toMatchObject({ username: 'alice', email: 'alice@x.io', bio: null, image: null })
     expect(signedIn.username).toBe('alice')
     expect(current).toEqual({ ...signedIn })
+  })
+
+  it.each([
+    [alice, { email: 'taken', username: 'taken' }],
+    [{ ...bob, username: alice.username }, { username: 'taken' }],
+    [{ ...bob, password: '' }, { password: 'blank' }],
+  ] as const)('rejects without another write, then accepts one correction: %j', async (input, reasons) => {
+    const result = await run(
+      Effect.gen(function* () {
+        const sql = yield* Db
+        const count = () => sql<{ n: number }>`SELECT count(*) AS n FROM users`.pipe(Effect.orDie)
+        yield* register(alice)
+        const rejected = yield* failure(register(input))
+        const before = yield* count()
+        yield* register(bob)
+        return { rejected, before, after: yield* count() }
+      }),
+    )
+    expect(result).toMatchObject({ rejected: { reasons }, before: [{ n: 1 }], after: [{ n: 2 }] })
   })
 
   it.each([

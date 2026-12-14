@@ -33,10 +33,16 @@ The config module reads server settings, so it belongs in a module's `services/`
 
 ## Public variables
 
-The browser gets only `PUBLIC_` variables, through `import.meta.env`, written into the build when it runs. Everything else is server-only, and the build enforces it: an app file in the browser build that reads another variable (`import.meta.env.CONDUIT_SECRET`, or any `process.env` but `NODE_ENV`) fails the build, or the dev load, with its file and line. Tests are exempt. An app's own `envPrefix` in the Vite config replaces `PUBLIC_`.
+Vite writes `PUBLIC_` variables into the browser build through `import.meta.env`. Everything else is server-only, and the build enforces it: an app file in the browser build that reads another variable (`import.meta.env.CONDUIT_SECRET`, or any `process.env` but `NODE_ENV`) fails the build, or the dev load, with its file and line. Tests are exempt. An app's own `envPrefix` in the Vite config replaces `PUBLIC_`.
 
-The app's address is public: the server reads it with `Config` for the links in mail, and the pages read it for absolute URLs in the head, the same on the server and in the browser:
+Conduit declares `PUBLIC_CONDUIT_URL` with its build value, a local default and an origin Schema. Mail, article Metadata and browser navigation use the same origin. A request's Host cannot change it.
 
 <include>../../../realworld/modules/shared/site.ts</include>
+
+To override the build value, set `SLEEK_RUNTIME_PUBLIC=PUBLIC_CONDUIT_URL` and supply `PUBLIC_CONDUIT_URL` at startup. The server reads only the declared names in this comma-separated list. An absent or empty list keeps the build defaults. A private or undeclared name, a missing value or an invalid origin stops startup. Use an HTTP or HTTPS origin with an optional port, without credentials, path, query or fragment.
+
+The server sends only selected overrides as inert JSON outside the page mount. The browser validates them before hydration and keeps them through navigation. Restart the processes and reload the document to change the values. The original build literals remain in the assets. Never put secrets in Public variables.
+
+<include>../../../realworld/main.tsx</include>
 
 <include>../../../realworld/app/article/[slug]/_metadata.ts</include>

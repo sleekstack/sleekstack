@@ -26,11 +26,19 @@ It loads the `.env` files of the mode into `process.env` for the server code (se
 
 ## Fonts
 
-`fonts(families)` self-hosts font files from the public directory. It serves one stylesheet at `/_sleek/fonts.css`, linked from `index.html` after the page's own stylesheets. The stylesheet has an `@font-face` for each file with `font-display: swap`. Each family also gets a fallback face: an installed font, Arial or Times New Roman, scaled to the family's average glyph width, ascent, descent and line gap. They are read from the first file's own tables, WOFF2 included. A family's `selector` sets its elements to the font and then its fallback, so the text keeps its place when the font arrives. A file marked `preload` is fetched with the document.
+`fonts(families)` self-hosts font files from the public directory. It serves one stylesheet at `/_sleek/fonts.css`, linked from `index.html` after the page's own stylesheets. The stylesheet has an `@font-face` for each file with `font-display: swap`. Each family also gets a fallback face: an installed font, Arial or Times New Roman, scaled to the family's average glyph width, ascent, descent and line gap. By default, Vite reads the metrics from the first file, including WOFF2 files. A family's `selector` sets its elements to the font and then its fallback, so the text keeps its place when the font arrives. A file marked `preload` is fetched with the document.
 
-The app's `vite.config.ts` above self-hosts Conduit's four families. Its test runs the app's own Vite config:
+Set `unicodeRange` on each font subset to list its Unicode points, intervals or trailing wildcards. The browser uses that range only for that file. Omit it for an unrestricted face. Vite does not split fonts. Set `metricsSrc` to the complete face so that changing the subset order cannot change the fallback measurements. This setting does not preload the file.
+
+Conduit's `vite.config.ts` above uses the full Source Sans Pro faces until you supply both the basic and German files for weights 400 and 700. With all four files present, the browser preloads the regular basic subset and the brand face. The test checks the stylesheet and character coverage:
 
 <include>../../../realworld/test/fonts.test.ts</include>
+
+## Touch icons
+
+`touchIcons` uses the public SVG and sizes in the config above. Conduit uses `sharp` to render each distinct size and decode the entire PNG. Vite adds one `apple-touch-icon` link per size. Each URL includes a digest of the PNG bytes, so a change to the picture changes its URL.
+
+The dev server serves the images directly. The client build writes the files and checks their format, dimensions and digest again. A missing or damaged file stops the build. The [manifest and favicon](/docs/routing#site-files) still use the SVG.
 
 ## The dev server
 
@@ -40,10 +48,10 @@ The app mounts `server.ts` on Vite's dev server through `dev.ts`. Pages and RPC 
 
 ## Errors in the browser
 
-In dev, `serverServices()` shows errors in Vite's overlay, each linked to its file and line:
+In development, `serverServices()` uses Vite's Error overlay. Select a file and line to open it in your editor.
 
-- A page render that fails with nothing to show answers its error as the overlay, its stack mapped back to the source, in place of an empty 500. So does a Controller's defect on a browser navigation.
-- An error the page reports opens the overlay: an uncaught one, a rejected promise, and whatever `startRouter` cannot show itself, which it hands to the browser's `reportError` unless given its own `onError`.
-- When the app has the `sleekstack` CLI, `sleekstack check` runs in the background at start and after each edit, and its first error opens the overlay, a page loaded later included. The [errors page](/docs/errors) explains each code.
+- For an uncaught error, an unhandled promise rejection or a call to `reportError`, the message appears immediately. Vite adds a link only when the served module's source map identifies the original location. For example, a failure in Conduit's Favorite control can link to `modules/articles/presentation/preview.tsx`.
+- If a page render or a Controller fails on a browser navigation, the overlay can replace an empty 500 response. If the Global Feed fails unexpectedly after the layout arrives, only that development page receives the report. The Error page still works. A missing article or a redirect to login does not open the overlay.
+- With the CLI installed, `sleekstack check` runs at startup and after edits. Open and newly connected pages show all findings from the latest completed check. Fix Settings and its finding disappears. An unresolved editor finding stays, as do unrelated browser errors. The [errors page](/docs/errors) explains each code and fix.
 
-The overlay goes with the next update; a production build has none of this.
+Press Escape to dismiss the overlay. Shared pages and production builds do not carry development reports.

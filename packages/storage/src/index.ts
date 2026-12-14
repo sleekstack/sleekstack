@@ -3,6 +3,7 @@ export {
   type DiskStorageOptions,
   diskStorage,
   imageWidths,
+  type ImageFormat,
   InvalidKey,
   memoryStorage,
   type Key,
@@ -11,4 +12,23 @@ export {
   type StorageService,
   type StoredFile,
 } from './storage.js'
-export { readUpload, sniff, type Upload, UploadError, type UploadOptions } from './upload.js'
+export {
+  type MultipartPolicy,
+  readMultipart,
+  readUpload,
+  sniff,
+  type Upload,
+  UploadError,
+  type UploadOptions,
+} from './upload.js'
+export {
+  remoteImagePolicy,
+  remoteImageIO,
+  resizeRemoteImage,
+  RemoteDenied,
+  RemoteInvalid,
+  RemoteLimit,
+  RemoteUnavailable,
+  type RemoteImageIO,
+  type RemoteImagePolicy,
+} from './remote-image.js'

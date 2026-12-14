@@ -160,13 +160,12 @@ describe('the Article record with the app Store', () => {
     calls.mockClear()
     await act(() => nav!.navigate(path))
     await flush()
-    // The router reloads the route's loaders (the layout's `viewer` and `unread` too) on every navigation; the record is
-    // not fetched, and the reload, newer than anything pushed before the navigation, replaces it.
-    expect(calls.mock.calls).toEqual([
-      ['IdentityApi.current'],
-      ['NotificationsApi.unread'],
-      ['ArticlesApi.get'],
+    expect(calls).toHaveBeenCalledWith('IdentityApi.current')
+    expect(calls).toHaveBeenCalledWith('NotificationsApi.unread')
+    expect(calls.mock.calls.filter(([id]) => /^(Articles|Comments)Api\./.test(id))).toEqual([
+      ['ArticlesApi.readArticle'],
       ['CommentsApi.list'],
+      ['ArticlesApi.recordView'],
     ])
     expect([Option.map(store.get(ArticleRecord.atom(slug)), (a) => a.favoritesCount), heart()]).toEqual([
       Option.some(1),

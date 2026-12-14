@@ -125,6 +125,19 @@ export const taggedErrorBase = (
   return undefined
 }
 
+/** Unlike RPC, a Controller may fail with opaque values alongside public Schema failures. */
+export const declaredErrorsOf = (error: ts.Type, checker: ts.TypeChecker, root: string) =>
+  (error.isUnion() ? error.types : [error]).flatMap((member) => {
+    const symbol = member.getSymbol()
+    const decl = symbol?.valueDeclaration
+    if (!symbol || !decl || !ts.isClassLike(decl) || !taggedErrorBase(decl, checker)?.schema) return []
+    const property = checker.getPropertyOfType(member, '_tag')
+    const tag = property && checker.getTypeOfSymbol(property)
+    if (!tag?.isStringLiteral()) return []
+    const file = path.relative(root, decl.getSourceFile().fileName).split(path.sep).join('/')
+    return [{ identity: `${file}#${symbol.getName()}`, tag: tag.value }]
+  })
+
 /**
  * The method's types as a `MethodSchema`. `written` is the signature, whose parameter and return type nodes are the
  * text a Schema reference is read from: inline, through a type alias of the signature's file, as a property, an array

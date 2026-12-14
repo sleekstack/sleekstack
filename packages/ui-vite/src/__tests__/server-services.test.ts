@@ -332,7 +332,12 @@ describe('server boundary', () => {
     fs.writeFileSync(path.join(root, '.env'), 'PUBLIC_SITE=https://site.test\nSECRET_KEY=s3cret\n')
     const out = JSON.stringify(await client(root))
     expect([out.includes('https://site.test'), out.includes('s3cret')]).toEqual([true, false])
-    for (const read of ['import.meta.env.SECRET_KEY', 'process.env.SECRET_KEY']) {
+    for (const read of [
+      'import.meta.env.SECRET_KEY',
+      'process.env.SECRET_KEY',
+      'import.meta.env.SLEEK_RUNTIME_PUBLIC',
+      'process.env.PUBLIC_CONDUIT_URL',
+    ]) {
       fs.writeFileSync(path.join(root, 'src/page.ts'), `// the key\nexport const page = ${read}\n`)
       await expect(client(root)).rejects.toThrow(`src/page.ts:2 reads ${read} in the browser build`)
     }
@@ -761,6 +766,49 @@ export const other: Controllers['/users/[id]'] = '/users/1'
 `,
     )
     expect(typeErrors(root)).toEqual([])
+  })
+
+  it('emits method descriptions as server literals only', async () => {
+    const { server, declaration } = await serve({
+      '../app/named/route.ts': `import { Effect } from 'effect'
+        /** Read "<text>" &
+         * more. @remarks private */
+        export const GET = () => Effect.void`,
+      '../app/class/route.ts': `import { Controller, type Gen } from '@sleekstack/start'
+        export default class extends Controller() {
+          /** Delete <text>. */
+          *DELETE(): Gen<void> {}
+        }`,
+    })
+    const app = (await server.ssrLoadModule(SERVER_APP)).default
+    expect(app.controllers).toMatchObject([
+      { methods: { DELETE: { summary: 'Delete <text>.' } } },
+      { methods: { GET: { summary: 'Read "<text>" & more.' } } },
+    ])
+    expect(fs.readFileSync(declaration, 'utf8')).not.toContain('<text>')
+  })
+
+  it('refreshes server metadata on comment-only edits and removal of the last error', async () => {
+    const source = (doc: string, error = 'Missing') => `import {Effect, Schema} from 'effect'
+      class Missing extends Schema.TaggedError<Missing>()('Missing', {secret: Schema.String}) {}
+      ${doc}
+      export const GET = (): Effect.Effect<void, ${error}> => Effect.void`
+    const { server, root, load, declaration } = await serve({ '../app/info/route.ts': source('/** Original */') })
+    const file = path.join(root, 'app/info/route.ts')
+    const before = fs.readFileSync(declaration, 'utf8')
+    const edit = async (text: string) => {
+      fs.writeFileSync(file, text)
+      server.watcher.emit('change', file)
+      await new Promise((r) => setTimeout(r, 0))
+      return load(SERVER_APP)
+    }
+    expect(await load(SERVER_APP)).toContain('Original')
+    const revised = await edit(source('/** Revised */'))
+    expect(revised).toContain('Revised')
+    expect(revised).toContain('app/info/route.ts#Missing')
+    expect(revised).not.toMatch(/Original|secret/)
+    expect(await edit(source('', 'never'))).not.toMatch(/Revised|declaredErrors/)
+    expect(fs.readFileSync(declaration, 'utf8')).toEqual(before)
   })
 
   it('invalidates the discovered app in every environment on a Controller or _defaults.ts added, removed, renamed or edited', async () => {

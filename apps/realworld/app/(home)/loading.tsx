@@ -1,10 +1,12 @@
 /** @jsxImportSource @sleekstack/ui */
 
-/** Shown in the layout while a page below waits on data its route did not load first. */
-export default function Loading() {
+import { tasks } from '../_messages'
+
+export default function* Loading() {
+  const { t } = yield* tasks.use
   return (
     <div class="container page">
-      <div class="article-preview loading">Loading…</div>
+      <div class="article-preview loading">{t('article.loading')}</div>
     </div>
   )
 }

@@ -11,7 +11,11 @@ A job is work that runs after the request that asked for it: it may be slow, may
 
 <include>../../../realworld/modules/shared/services/jobs.layer.ts</include>
 
-The worker starts with the app's runtime and takes one due job at a time, so two workers (two server processes) never run the same job. `jobsLayer({ worker: false })` queues without running, for a process that only dispatches; without the option, `SLEEK_JOBS_WORKER=false` turns the worker off, so web processes can leave the jobs to a separate `sleekstack jobs:work` process; `pollInterval` (1 second) and `timeout` (5 minutes, after which a job whose worker died runs again) tune it.
+By default, `node dist/server/index.js` starts the Worker when the app initializes. To [deploy separately](/docs/deploy#separate-worker), run `SLEEK_JOBS_WORKER=false node dist/server/index.js` for web and `node dist/server/worker.js` for Jobs and Schedules. Both must use the same persistent database. Use `sleekstack jobs:work` in development.
+
+The dedicated entry sets `SLEEK_JOBS_WORKER=true` before it loads the app, even if it inherited `false`. An explicit `jobsLayer({ worker: false })` overrides that setting. It allows dispatch but disables polling and Schedules.
+
+Each Worker reserves one due job at a time. An idle Worker checks every second (`pollInterval`). If a reservation expires (`timeout`, five minutes by default), another Worker can retry the job. Stop between completed attempts. A restart preserves pending retries, but a crash after SMTP accepts Mail and before the Worker records success can cause a duplicate.
 
 ## Declaring a job
 
@@ -35,7 +39,7 @@ A handler that fails runs again after `backoff` (10 seconds), doubled after each
 
 ## Schedules
 
-`schedule(expression, job, { tz })` queues a job at every tick of a cron expression, read in UTC unless `tz` names a zone. It is a Layer File too. Every worker runs the schedule, and the first to claim a tick (in the `sleek_schedule_ticks` table) queues it, so two server processes queue the job once. `sleekstack schedule:list` prints each schedule and its next run. The app prunes the tags every night as well:
+`schedule(expression, job, { tz })` queues a job at every tick of a cron expression, read in UTC unless `tz` names a zone. It is a Layer File too. Every worker runs the schedule, and the first to claim a tick (in the `sleek_schedule_ticks` table) queues it, so overlapping Workers queue the job once. Workers do not replay ticks missed while all Workers were stopped. `sleekstack schedule:list` prints each schedule and its next run. The app prunes the tags every night as well:
 
 <include>../../../realworld/modules/articles/services/prune-tags-nightly.layer.ts</include>
 

@@ -1,7 +1,21 @@
+import { FormReturn, type FormFeedback } from './client'
 import { Cause, Context, Data, Effect, Layer, Option } from 'effect'
 
 /** The incoming request, read-only: method, url and headers. Its body belongs to the stage that answers it. */
 export class Request extends Context.Service<Request, globalThis.Request>()('@sleekstack/start/Request') {}
+
+/** File bytes and metadata supplied by the request's multipart reader. */
+export interface RequestUpload {
+  readonly name: string
+  readonly type: string
+  readonly extension: string
+  readonly data: Uint8Array
+}
+
+/** Only the multipart reader can supply a file to a wire call. */
+export const CheckedUpload = Context.Reference<RequestUpload | undefined>('@sleekstack/start/CheckedUpload', {
+  defaultValue: () => undefined,
+})
 
 /** `Set-Cookie` attributes. */
 export interface CookieOptions {
@@ -132,15 +146,22 @@ const serialize = (name: string, value: string, o: CookieOptions): Effect.Effect
 
 /** One request's services and what they add to its response. */
 export const requestServices = (request: globalThis.Request) => {
+  let feedback: { method: string; value: FormFeedback } | undefined
   const values = parse(request.headers.get('cookie'))
   const setCookies = new Map<string, string>()
+  let attemptedCookie = false
   const write = (name: string, value: string | undefined, options: CookieOptions) =>
-    Effect.map(serialize(name, value ?? '', options), (line) => {
-      // One line per cookie: a name at another path or domain is another cookie.
-      setCookies.set(`${name};${options.path ?? ''};${options.domain ?? ''}`, line)
-      if (value === undefined) values.delete(name)
-      else values.set(name, value)
-    })
+    Effect.suspend(() => {
+      attemptedCookie = true
+      return serialize(name, value ?? '', options)
+    }).pipe(
+      Effect.map((line) => {
+        // One line per cookie: a name at another path or domain is another cookie.
+        setCookies.set(`${name};${options.path ?? ''};${options.domain ?? ''}`, line)
+        if (value === undefined) values.delete(name)
+        else values.set(name, value)
+      }),
+    )
   const jar: CookieJar = {
     get: (name) => values.get(name),
     set: (name, value, options = {}) => write(name, value, options),
@@ -153,15 +174,21 @@ export const requestServices = (request: globalThis.Request) => {
       ? Effect.sync(() => void (status = n))
       : Effect.die(new InvalidStatus({ status: n }))
   return {
+    jar,
+    setFeedback: (method: string, value: FormFeedback) => {
+      feedback = { method, value }
+    },
     layer: Layer.succeedContext(
       Context.make(Request, request).pipe(
         Context.add(Cookies, jar),
+        Context.add(FormReturn, (method) => (feedback?.method === method ? feedback.value : undefined)),
         Context.add(ResponseStatus, { set: setStatus }),
         Context.add(After, { add: (run) => void later.push(run) }),
       ),
     ),
     /** Starts the `after` work, on a later turn than the one the response is returned on. */
     runAfter: (): void => void (later.length && setTimeout(() => later.splice(0).forEach((run) => run()))),
+    hasCookieWrites: () => attemptedCookie,
     /** The status set through `ResponseStatus`, if any. */
     status: (): number | undefined => status,
     /** `response` with the `Set-Cookie` lines added. */

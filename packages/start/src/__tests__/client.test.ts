@@ -1,8 +1,41 @@
 import { NotFound, notFound, Redirect, redirect } from '@sleekstack/router'
 import { Context, Data, Effect, Result, Schema } from 'effect'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { DecodeError, NetworkError, serverClients, type ServerServiceEntry, taggedError } from '../client'
+import {
+  DecodeError,
+  NetworkError,
+  multipartPost,
+  PublicOrigin,
+  readPublicValues,
+  serverClients,
+  type ServerServiceEntry,
+  taggedError,
+} from '../client'
 import { type DiscoveredApp, type GeneratedServiceShape, serviceLayer, start } from '../index'
+
+const declarations = { PUBLIC_SITE: { build: 'https://build.test', schema: PublicOrigin } }
+
+it('decodes the selected origin and keeps build values without a transfer', () => {
+  expect(readPublicValues(declarations, '{"PUBLIC_SITE":"https://east.test/"}')).toEqual({
+    PUBLIC_SITE: 'https://east.test',
+  })
+  expect(readPublicValues(declarations, null)).toEqual({ PUBLIC_SITE: 'https://build.test' })
+})
+
+it.each([
+  '',
+  'null',
+  '[]',
+  '1',
+  '{',
+  '{"SECRET":"private"}',
+  '{"PUBLIC_OTHER":"private"}',
+  '{"PUBLIC_SITE":null}',
+  '{"PUBLIC_SITE":1}',
+  '{"PUBLIC_SITE":"https://private@site.test"}',
+])('refuses invalid public data before hydration: %s', (payload) => {
+  expect(() => readPublicValues(declarations, payload)).toThrow('Invalid public values')
+})
 
 class NameTaken extends Data.TaggedError('NameTaken')<{ readonly name: string }> {}
 
@@ -56,6 +89,29 @@ afterEach(() => {
 })
 
 describe('serverClients', () => {
+  it('lets fetch frame multipart and decodes declared and transport failures separately', async () => {
+    const form = new FormData()
+    form.set('name', 'ada')
+    const send = () => viaClient(multipartPost(Profiles, 'rename', form))
+    stubFetch(async (url, init) => {
+      expect(url).toBe('/_sleek/fn/Profiles.rename')
+      expect(init.body).toBe(form)
+      expect(init.headers).toBeUndefined()
+      return Response.json({ _tag: 'Success', value: { name: 'ada' } })
+    })
+    expect(await send()).toEqual(Result.succeed({ name: 'ada' }))
+    stubFetch(async () => Response.json({ _tag: 'Failure', error: { _tag: 'NameTaken', name: 'ada' } }))
+    expect(await send()).toMatchObject({ failure: expect.any(NameTaken) })
+    for (const [status, reason] of [
+      [413, 'body-limit'],
+      [422, 'wrong-type'],
+    ] as const) {
+      stubFetch(async () => Response.json({ _tag: 'UploadError', path: ['image'], reason }, { status }))
+      expect(await send()).toMatchObject({ failure: { _tag: 'UploadError', path: ['image'], reason } })
+    }
+    stubFetch(async () => new Response(null, { status: 429, headers: { 'retry-after': '32' } }))
+    expect(await send()).toMatchObject({ failure: { status: 429, retryAfter: 32 } })
+  })
   it('a method posts its encoded input to /_sleek/fn/<Tag>.<method> and decodes the success value', async () => {
     stubFetch()
     expect(await viaClient(Effect.flatMap(Profiles, (p) => p.rename({ name: 'ada' })))).toEqual(

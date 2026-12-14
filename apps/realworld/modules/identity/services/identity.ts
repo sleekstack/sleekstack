@@ -1,9 +1,10 @@
 import type { SqlError } from '@sleekstack/db'
 import { type AuthSecret, hashPassword, signToken, verifyPassword, verifyToken } from '@sleekstack/auth'
-import { rateLimit } from '@sleekstack/cache'
+import { rateLimit, TooManyRequests } from '@sleekstack/cache'
 import { publish } from '@sleekstack/events'
-import { clientAddress } from '@sleekstack/start'
-import { Storage } from '@sleekstack/storage'
+import { clientAddress, type FormFeedback } from '@sleekstack/start'
+import { Storage, type Upload } from '@sleekstack/storage'
+import { removeAvatar, withAvatar } from './avatar'
 import { Effect, Layer, Option } from 'effect'
 import { Forbidden, NotFound, requireFields, Unauthorized, ValidationError } from '../../../errors'
 import {
@@ -55,14 +56,20 @@ const requireFree = (fields: Partial<Record<'email' | 'username', string>>, self
       const row = yield* byField(field, value)
       if (row && row.id !== self) errors[field] = TAKEN
     }
-    if (Object.keys(errors).length) return yield* new ValidationError({ errors })
+    if (Object.keys(errors).length)
+      return yield* new ValidationError({
+        errors,
+        reasons: Object.fromEntries(Object.keys(errors).map((k) => [k, 'taken' as const])),
+      })
   })
 
 // A concurrent write can take the email or username between the check and the write; the UNIQUE index catches it.
 const write = <A>(query: Effect.Effect<A, SqlError>) =>
   Effect.catch(query, (error) => {
     const field = /UNIQUE constraint failed: users\.(email|username)/.exec(String(error.reason.cause))?.[1]
-    return field ? Effect.fail(new ValidationError({ errors: { [field]: TAKEN } })) : Effect.die(error)
+    return field
+      ? Effect.fail(new ValidationError({ errors: { [field]: TAKEN }, reasons: { [field]: 'taken' } }))
+      : Effect.die(error)
   })
 
 /** A token naming the user and their session epoch: it stops working once the epoch moves on. */
@@ -96,6 +103,13 @@ export const throttle = (action: 'login' | 'register' | 'reset', email: string) 
     if (address) yield* rateLimit({ key: `${action}:address:${address}`, limit: 20, window: '1 minute' })
     yield* rateLimit({ key: `${action}:email:${email.trim().toLowerCase()}`, limit: 5, window: '1 minute' })
   })
+
+export const registrationFeedback = (error: unknown): FormFeedback => {
+  if (error instanceof TooManyRequests) return { issues: [], reason: 'TooManyRequests' }
+  if (error instanceof ValidationError && error.reasons)
+    return { issues: Object.entries(error.reasons).map(([field, reason]) => ({ path: [field], reason })) }
+  return { issues: [], reason: 'Failure' }
+}
 
 /** Registers a user and signs them in. */
 export const register = (input: NewUser) =>
@@ -146,23 +160,18 @@ const viewerRow = Effect.gen(function* () {
 /** The signed-in user, with the token they presented. */
 export const currentUser = Effect.map(viewerRow, ({ row, token }) => toUser(row, token))
 
-/**
- * Updates the signed-in user's given fields; an absent field or an empty password stays as it is. A new password ends
- * every other session: the answer carries a new token for this one.
- */
-/**
- * Deletes a replaced profile picture when it was this user's upload (`uploadAvatar`'s key starts with their id), so
- * pointing `image` at another user's picture and replacing it deletes nothing of theirs.
- */
+/** A linked URL or another viewer's key never belongs to this replacement. */
 const dropAvatar = (id: number, previous: string | null) =>
   Effect.flatMap(Storage, (storage) => {
     const root = storage.url('')
-    return previous?.startsWith(storage.url(`avatars/${id}-`))
-      ? Effect.ignore(storage.delete(previous.slice(root.length)))
-      : Effect.void
+    return previous?.startsWith(storage.url(`avatars/${id}-`)) ? removeAvatar(previous.slice(root.length)) : Effect.void
   })
 
-export const updateUser = (input: UpdateUser) =>
+export const updateUser = <R = never>(
+  input: UpdateUser,
+  file?: Upload,
+  refresh?: (user: User) => Effect.Effect<void, never, R>,
+) =>
   Effect.gen(function* () {
     const { row, token } = yield* viewerRow
     const email = input.email?.trim()
@@ -173,25 +182,42 @@ export const updateUser = (input: UpdateUser) =>
       ...(input.password && { password: input.password }),
     })
     yield* requireFree({ ...(email && { email }), ...(username && { username }) }, row.id)
-    const changes: Record<string, string | number | null> = {
-      ...(email && { email }),
-      ...(username && { username }),
-      ...(input.password && {
-        password_hash: yield* hashPassword(input.password),
-        session_epoch: row.session_epoch + 1,
-      }),
-      ...(input.bio !== undefined && { bio: input.bio }),
-      ...(input.image !== undefined && { image: input.image }),
-    }
-    // Only the given columns are written, so a concurrent update to another field is kept.
-    if (Object.keys(changes).length) {
-      const sql = yield* Db
-      yield* write(sql`UPDATE users SET ${sql.update(changes)} WHERE id = ${row.id}`)
-    }
-    if (input.image !== undefined && input.image !== row.image) yield* dropAvatar(row.id, row.image)
-    const updated = (yield* byId(row.id))!
-    return toUser(updated, updated.session_epoch === row.session_epoch ? token : yield* signed(updated))
+    const hash = input.password ? yield* hashPassword(input.password) : undefined
+    const sql = yield* Db
+    const commit = (image: string | null | undefined) =>
+      Effect.gen(function* () {
+        const lock = sql.onDialectOrElse({ pg: () => sql`FOR UPDATE`, orElse: () => sql`` })
+        const previous = yield* one(sql<Row>`SELECT * FROM users WHERE id = ${row.id} ${lock}`)
+        if (!previous || previous.session_epoch !== row.session_epoch) return yield* new Unauthorized()
+        const changes: Record<string, string | number | null> = {
+          ...(email && { email }),
+          ...(username && { username }),
+          ...(hash && { password_hash: hash, session_epoch: previous.session_epoch + 1 }),
+          ...(input.bio !== undefined && { bio: input.bio }),
+          ...(image !== undefined && { image }),
+        }
+        if (Object.keys(changes).length) yield* write(sql`UPDATE users SET ${sql.update(changes)} WHERE id = ${row.id}`)
+        const updated = (yield* byId(row.id))!
+        return { account: toUser(updated, hash ? yield* signed(updated) : token), previous: previous.image }
+      }).pipe(sql.withTransaction, Effect.catchTag('SqlError', Effect.die))
+    const finish = ({ account, previous }: { account: User; previous: string | null }) =>
+      Effect.gen(function* () {
+        if (refresh) yield* refresh(account)
+        if (account.image !== previous) yield* dropAvatar(row.id, previous)
+      })
+    const result = file
+      ? yield* withAvatar(row.id, file, commit, finish)
+      : yield* commit(input.image).pipe(Effect.tap(finish), Effect.uninterruptible)
+    return result.account
   })
+
+export const publicPicture = (username: string) =>
+  Effect.flatMap(Db, (sql) =>
+    Effect.map(
+      one(sql<Pick<Row, 'image'>>`SELECT image FROM users WHERE username = ${username}`),
+      (row) => row?.image ?? null,
+    ),
+  )
 
 const profileRow = (username: string) =>
   Effect.flatMap(byField('username', username), (row) =>

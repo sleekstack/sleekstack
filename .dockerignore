@@ -3,5 +3,10 @@
 **/dist
 **/.turbo
 **/data
+**/.env
+**/.env.*
+!**/.env.example
+**/*.log
+**/coverage
 .git
 apps/sleek-codes

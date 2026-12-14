@@ -12,6 +12,9 @@ type AnySchema = Schema.Codec<any, any, never>
  * `success` the answer is serialized as it is.
  */
 export interface ControllerMethodEntry {
+  readonly summary?: string
+  /** Server-only identities of declared Schema failures, without their fields. */
+  readonly declaredErrors?: readonly { readonly identity: string; readonly tag: string }[]
   /** The Controller Method: decoded `{ params?, query?, body? }` in, the answer's Effect out. */
   readonly run: (input: any) => Effect.Effect<unknown, unknown, unknown>
   /** Decodes `params` from the path's strings. */

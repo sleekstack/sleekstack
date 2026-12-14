@@ -1,7 +1,23 @@
-import { Effect, Option } from 'effect'
+import { Effect, Option, Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
 import { el, renderToString } from '@sleekstack/ui'
-import { fill, match, revalidateOf, Route, routeLayer, router, routes, staticPaths } from '../index'
+import {
+  ErrorBoundary,
+  fill,
+  handle,
+  loader,
+  match,
+  notFound,
+  onPageShown,
+  redirect,
+  revalidateOf,
+  Route,
+  routeLayer,
+  router,
+  routes,
+  staticPaths,
+} from '../index'
+import { PageShown } from '../resolve'
 import { type Params as Params_, Route as Route_, type RouteTable as RouteTable_ } from '../index'
 
 // The matched route's params, typed from `table[name]`.
@@ -20,6 +36,85 @@ const table = routes({
   midOptional: '/m/:x?/y',
   midSplat: '/s/*x/y',
   docs: '/docs/*slug?',
+})
+
+describe('onPageShown', () => {
+  it('seals before dispatch and ignores absent and discarded scopes', async () => {
+    const log: string[] = []
+    const add = (value: string) =>
+      onPageShown(
+        'key',
+        Effect.sync(() => void log.push(value)),
+      )
+    await Effect.runPromise(add('outside'))
+    for (const cancelled of [false, true]) {
+      const scope = new PageShown()
+      const register = (value: string) => Effect.runPromise(Effect.provideService(add(value), PageShown.current, scope))
+      await register('old')
+      await register('new')
+      if (cancelled) scope.discard()
+      await Effect.runPromise(scope.release())
+      await register('late')
+      await Effect.runPromise(scope.release())
+    }
+    expect(log).toEqual(['new'])
+  })
+
+  it('discards registrations when an Error page replaces the content with a 200 response', async () => {
+    const log: string[] = []
+    const render = () =>
+      ErrorBoundary({
+        children: Effect.andThen(
+          onPageShown(
+            'article',
+            Effect.sync(() => void log.push('read')),
+          ),
+          Effect.fail('broken'),
+        ),
+        fallback: () => Effect.succeed(el('p', {}, 'try again')),
+      })
+    const r = router({ table: routes({ home: '/' }), pages: { home: { render } }, notFound: render })
+    const response = await handle(r, new Request('http://test/'))
+    expect(response.status).toBe(200)
+    expect(await response.text()).toContain('try again')
+    expect(log).toEqual([])
+  })
+
+  it.each(['success', 'failure', 'redirect', 'missing', 'abort', 'prefetch', 'head', 'stream'])(
+    'direct %s',
+    async (mode) => {
+      const log: string[] = []
+      const controller = new AbortController()
+      const render = () =>
+        Effect.gen(function* () {
+          for (const value of ['old', 'new'])
+            yield* onPageShown(
+              'key',
+              Effect.sync(() => void log.push(value)),
+            )
+          if (mode === 'abort') controller.abort()
+          if (mode === 'failure') return yield* Effect.fail('broken')
+          if (mode === 'redirect') return yield* redirect('/elsewhere')
+          if (mode === 'missing') return yield* notFound()
+          return el('p', {}, 'ok')
+        })
+      const app = router({
+        table: routes({ home: '/' }),
+        pages: { home: { render, deferred: mode === 'stream' ? [loader('later', Schema.String, Effect.never)] : [] } },
+        notFound: () => Effect.succeed(el('p', {}, 'missing')),
+      })
+      const response = await handle(
+        app,
+        new Request('http://test/', {
+          method: mode === 'head' ? 'HEAD' : 'GET',
+          signal: controller.signal,
+          headers: mode === 'prefetch' ? { 'sec-purpose': 'prefetch' } : {},
+        }),
+      )
+      await response.text()
+      expect(log).toEqual(mode === 'success' ? ['new'] : [])
+    },
+  )
 })
 
 describe('match', () => {

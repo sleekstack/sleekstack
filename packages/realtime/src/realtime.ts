@@ -1,11 +1,22 @@
 import { Context, type Duration, Effect, Layer, PubSub, Queue, type Scope, Schema, Stream } from 'effect'
 
+import { traceRealtime } from './trace.js'
+
+/** Lets a subscriber refresh its snapshot after the broker confirms a subscription. */
+export interface SubscribeOptions {
+  /** Runs after the broker confirms LISTEN. Never sent to raw followers. */
+  readonly onReady?: Effect.Effect<void>
+}
+
 /** The app's live channels: what is published on a channel reaches every open stream that follows it. */
 export interface RealtimeService {
   /** Sends `data`, as JSON, to every follower of `channel`. */
   readonly publish: (channel: string, data: unknown) => Effect.Effect<void>
   /** The JSON messages published on `channel` from now on, until the Scope closes. */
-  readonly subscribe: (channel: string) => Effect.Effect<Stream.Stream<string>, never, Scope.Scope>
+  readonly subscribe: (
+    channel: string,
+    options?: SubscribeOptions,
+  ) => Effect.Effect<Stream.Stream<string>, never, Scope.Scope>
 }
 
 /** The app's live channels: provided by `memoryRealtime`. */
@@ -39,9 +50,43 @@ export const publish = (channel: string, data: unknown): Effect.Effect<void, nev
 export interface SseOptions {
   /** How often a comment line keeps an idle stream open through proxies. Default 15 seconds. */
   readonly heartbeat?: Duration.Input
+  /** Read authoritative state instead of forwarding publication payloads. */
+  readonly snapshot?: Effect.Effect<number>
+  readonly refreshInterval?: Duration.Input
 }
 
 const encoder = new TextEncoder()
+
+const snapshots = (
+  realtime: RealtimeService,
+  channel: string,
+  snapshot: Effect.Effect<number>,
+  interval: Duration.Input,
+) =>
+  Effect.gen(function* () {
+    const trace = (event: string) => traceRealtime(channel, event)
+    const pending = yield* Queue.dropping<void>(1)
+    const refresh = (reason: string) =>
+      Effect.sync(() => {
+        trace(reason)
+        Queue.offerUnsafe(pending, undefined)
+      })
+    trace('initial')
+    const messages = yield* realtime.subscribe(channel, { onReady: refresh('ready') })
+    yield* Effect.forkScoped(Stream.runForEach(messages, () => refresh('publication')))
+    yield* Effect.forkScoped(Effect.forever(Effect.andThen(Effect.sleep(interval), refresh('safety'))))
+    // A single consumer serializes reads. One queued signal covers all changes during a read.
+    const read = Effect.tap(snapshot, (count) =>
+      Effect.sync(() => {
+        trace(`read:${count}`)
+        if (!Queue.sizeUnsafe(pending)) trace('idle')
+      }),
+    )
+    return Stream.concat(
+      Stream.fromEffect(read),
+      Stream.fromEffectRepeat(Effect.andThen(Queue.take(pending), read)),
+    ).pipe(Stream.changes, Stream.map(String))
+  })
 
 /**
  * A Server-Sent Events answer that follows `channel`: each message published on it is one `data:` event, until the
@@ -54,15 +99,19 @@ export const sse = (channel: string, options: SseOptions = {}): Effect.Effect<Re
     const runtime = yield* Effect.context<never>()
     // The subscription outlives this Effect: the body's Stream owns it and closes it when the client goes away.
     const events = Stream.unwrap(
-      Effect.map(realtime.subscribe(channel), (messages) =>
-        Stream.merge(
-          Stream.concat(
-            Stream.make(': open\n\n'),
-            Stream.map(messages, (json) => `data: ${json}\n\n`),
+      Effect.map(
+        options.snapshot
+          ? snapshots(realtime, channel, options.snapshot, options.refreshInterval ?? '30 seconds')
+          : realtime.subscribe(channel),
+        (messages) =>
+          Stream.merge(
+            Stream.concat(
+              Stream.make(': open\n\n'),
+              Stream.map(messages, (json) => `data: ${json}\n\n`),
+            ),
+            Stream.map(Stream.tick(options.heartbeat ?? '15 seconds'), () => ': ping\n\n').pipe(Stream.drop(1)),
+            { haltStrategy: 'left' },
           ),
-          Stream.map(Stream.tick(options.heartbeat ?? '15 seconds'), () => ': ping\n\n').pipe(Stream.drop(1)),
-          { haltStrategy: 'left' },
-        ),
       ),
     )
     const body = Stream.toReadableStreamWith(

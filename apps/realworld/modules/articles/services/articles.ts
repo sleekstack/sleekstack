@@ -1,28 +1,35 @@
-import { authorize } from '@sleekstack/auth'
 import { Cache, revalidatePath } from '@sleekstack/cache'
 import { Events } from '@sleekstack/events'
 import { Jobs } from '@sleekstack/jobs'
 import { Service } from '@sleekstack/start'
+import { Storage, type StorageService } from '@sleekstack/storage'
+import sharp from 'sharp'
 import type { Fragment, SqlError } from '@sleekstack/db'
 import { Clock, Effect, Option, Schema } from 'effect'
-import { Forbidden, NotFound, requireFields, ValidationError } from '../../../errors'
+import { NotFound, requireFields, ValidationError } from '../../../errors'
 import {
   type Article,
   type ArticleList,
   type ArticleQuery,
   ArticlePublished,
   type NewArticle,
+  type DraftRef,
   type Page,
   type UpdateArticle,
 } from '..'
 import { Viewer } from '../../identity'
 import { Db } from '../../shared/services/db'
 import { requireViewer } from '../../identity/services/identity'
-import { articlePolicy } from './policy'
+import { lockAuthor, ownedArticle } from './policy'
+import { cleanCovers, consumeDraft, coverUrl, retire } from './drafts'
 import { PruneTags } from './prune-tags'
 
 interface Row {
   readonly id: number
+  readonly views: number
+  readonly cover_key: string | null
+  readonly cover_width: number | null
+  readonly cover_height: number | null
   readonly slug: string
   readonly title: string
   readonly description: string
@@ -59,18 +66,58 @@ SELECT a.*, u.username, u.bio, u.image,
   EXISTS (SELECT 1 FROM follows w WHERE w.followed_id = a.author_id AND w.follower_id = ${viewer}) AS following
 FROM articles a JOIN users u ON u.id = a.author_id`
 
-const toArticle = (row: Row): Article => ({
-  slug: row.slug,
-  title: row.title,
-  description: row.description,
-  body: row.body,
-  tagList: (JSON.parse(row.tags) as string[]).sort(),
-  createdAt: row.created_at,
-  updatedAt: row.updated_at,
-  favorited: Boolean(row.favorited),
-  favoritesCount: row.favorites_count,
-  author: { username: row.username, bio: row.bio, image: row.image, following: Boolean(row.following) },
-})
+const measure = (storage: StorageService, key: string, prepare: boolean) =>
+  Effect.gen(function* () {
+    const file = yield* storage.get(key)
+    if (Option.isNone(file)) return yield* Effect.fail('missing')
+    return yield* Effect.tryPromise(async () => {
+      const image = sharp(file.value.data, { limitInputPixels: 40_000_000 })
+      const { width, height } = (await image.metadata()).autoOrient
+      if (
+        !Number.isSafeInteger(width) ||
+        !Number.isSafeInteger(height) ||
+        width <= 0 ||
+        height <= 0 ||
+        width * height > 40_000_000
+      )
+        throw new Error('Invalid dimensions')
+      if (prepare) {
+        // A browser that selects AVIF will not retry WebP after a failed download.
+        const sample = image.rotate().resize({ width: 800, withoutEnlargement: true })
+        await sample.clone().avif().toBuffer()
+        await sample.webp({ quality: 75 }).toBuffer()
+      }
+      return { width, height }
+    })
+  }).pipe(Effect.mapError(() => new ValidationError({ errors: { cover: ['could not be processed'] } })))
+
+const publication = (storage: StorageService, cover_key: string | null) =>
+  Effect.gen(function* () {
+    const size = cover_key ? yield* measure(storage, cover_key, true) : null
+    return { cover_key, cover_width: size?.width ?? null, cover_height: size?.height ?? null }
+  })
+
+const toArticle = (row: Row, storage: StorageService) =>
+  Effect.gen(function* () {
+    const size = !row.cover_key
+      ? null
+      : row.cover_width && row.cover_height
+        ? { width: row.cover_width, height: row.cover_height }
+        : yield* measure(storage, row.cover_key, false).pipe(Effect.orElseSucceed(() => null))
+    return {
+      slug: row.slug,
+      ...(row.cover_key && size && { coverUrl: coverUrl(row.cover_key), coverDimensions: size }),
+      title: row.title,
+      description: row.description,
+      body: row.body,
+      tagList: (JSON.parse(row.tags) as string[]).sort(),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      favorited: Boolean(row.favorited),
+      favoritesCount: row.favorites_count,
+      author: { username: row.username, bio: row.bio, image: row.image, following: Boolean(row.following) },
+    } satisfies Article
+  })
 
 const param = (name: 'limit' | 'offset', value: string | number | undefined, fallback: number) =>
   Effect.gen(function* () {
@@ -164,16 +211,28 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
   cache: Cache,
   events: Events,
   jobs: Jobs,
+  storage: Storage,
 }) {
-  /** The article at `slug` as the viewer sees it, or `NotFound`. */
-  *get(slug: string) {
+  private *published(slug: string) {
     const [row] = yield* this.sql<Row>`${select(this.sql, yield* viewerId)} WHERE a.slug = ${slug}`.pipe(Effect.orDie)
-    return row ? toArticle(row) : yield* new NotFound({ resource: 'article' })
+    return row ?? (yield* new NotFound({ resource: 'article' }))
   }
 
-  /** Counts one view of the article at `slug`; an unknown slug counts nothing. */
-  recordView(slug: string) {
-    return this.sql`UPDATE articles SET views = views + 1 WHERE slug = ${slug}`.pipe(Effect.orDie, Effect.asVoid)
+  /** The article at `slug` as the viewer sees it, or `NotFound`. */
+  *get(slug: string) {
+    return yield* toArticle(yield* this.published(slug), this.storage)
+  }
+
+  /** Read the content and its target together: a title edit can transfer the slug to another article. */
+  readArticle(slug: string) {
+    return Effect.gen({ self: this }, function* () {
+      const row = yield* this.published(slug)
+      return { article: yield* toArticle(row, this.storage), id: row.id, views: row.views }
+    })
+  }
+
+  recordView(id: number) {
+    return this.sql`UPDATE articles SET views = views + 1 WHERE id = ${id}`.pipe(Effect.orDie, Effect.asVoid)
   }
 
   /** The id and author of the article at `slug`, or `NotFound`. */
@@ -183,15 +242,17 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
     return row ?? (yield* new NotFound({ resource: 'article' }))
   }
 
-  /** The article at `slug`, if `articlePolicy` lets the viewer take `action` on it: `Forbidden` otherwise. */
-  *allowed(slug: string, action: 'update' | 'delete') {
-    const viewer = yield* requireViewer
-    const row = yield* this.at(slug)
-    yield* Effect.mapError(
-      authorize(articlePolicy, viewer, action, row),
-      () => new Forbidden({ errors: { article: ['is not yours'] } }),
+  private refresh(...articles: Article[]) {
+    const paths = new Set(['/'])
+    for (const article of articles) {
+      paths.add(`/article/${article.slug}`)
+      for (const tag of article.tagList) paths.add(`/tag/${encodeURIComponent(tag)}`)
+    }
+    // Shared pages use the same path tag across language segments.
+    return Effect.andThen(
+      Effect.provideService(revalidatePath(...paths), Cache, this.cache),
+      cleanCovers(this.sql, this.storage),
     )
-    return row
   }
 
   /** The page of articles matching every `where` clause, newest first, with the total match. */
@@ -206,7 +267,10 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
       SELECT CAST(COUNT(*) AS INTEGER) AS n FROM articles a JOIN users u ON u.id = a.author_id ${clause}`.pipe(
       Effect.orDie,
     )
-    return { articles: rows.map(toArticle), articlesCount: total!.n } satisfies ArticleList
+    return {
+      articles: yield* Effect.forEach(rows, (row) => toArticle(row, this.storage)),
+      articlesCount: total!.n,
+    } satisfies ArticleList
   }
 
   /** Articles filtered by tag, author, favoriting user and published days (combined), newest first. */
@@ -252,17 +316,29 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
 
   /** Publishes an article by the signed-in viewer, under a slug made unique from its title. */
   *create(input: NewArticle) {
+    return yield* Effect.gen({ self: this }, function* () {
+      return yield* this.publishNew(input)
+    }).pipe(Effect.catchTag('DraftConflict', Effect.die))
+  }
+
+  *publishNew(input: NewArticle, editor?: DraftRef) {
     const viewer = yield* requireViewer
     yield* requireFields({ title: input.title, description: input.description, body: input.body })
     const at = yield* now
     const sql = this.sql
-    const [slug, id] = yield* Effect.gen(function* () {
+    const [article, id] = yield* Effect.gen({ self: this }, function* () {
+      yield* lockAuthor(sql, viewer.id)
+      const cover_key = yield* consumeDraft(sql, viewer.id, '', null, editor)
+      const cover = yield* publication(this.storage, cover_key)
+      const editor_id = crypto.randomUUID()
       const [slug, [inserted]] = yield* withSlug(
         sql,
         input.title,
         (slug) =>
           sql<{ id: number }>`INSERT INTO articles ${sql.insert({
             slug,
+            editor_id,
+            ...cover,
             title: input.title.trim(),
             description: input.description,
             body: input.body,
@@ -272,20 +348,23 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
           })} RETURNING id`,
       )
       yield* setTags(sql, inserted!.id, input.tagList ?? [])
-      return [slug, inserted!.id] as const
-    }).pipe(sql.withTransaction, Effect.orDie)
+      return [yield* this.get(slug), inserted!.id] as const
+    }).pipe(sql.withTransaction, Effect.catchTag('SqlError', Effect.die))
     yield* this.cache.invalidate(TAGS)
-    yield* this.events.publish(new ArticlePublished({ articleId: id, slug, authorId: viewer.id }))
-    const article = yield* this.get(slug)
-    // Signed-out visitors see a new article at once on the shared home page and its tags' pages.
-    const pages = ['/', ...article.tagList.map((tag) => `/tag/${encodeURIComponent(tag)}`)]
-    yield* Effect.provideService(revalidatePath(...pages), Cache, this.cache)
+    yield* this.refresh(article)
+    yield* this.events.publish(new ArticlePublished({ articleId: id, slug: article.slug, authorId: viewer.id }))
     return article
   }
 
   /** Updates the given fields of the viewer's own article; a new title gives a new slug, returned in the article. */
   *update(slug: string, input: UpdateArticle) {
-    const { id } = yield* this.allowed(slug, 'update')
+    return yield* Effect.gen({ self: this }, function* () {
+      return yield* this.publishEdit(slug, input)
+    }).pipe(Effect.catchTag('DraftConflict', Effect.die))
+  }
+
+  *publishEdit(slug: string, input: UpdateArticle, editor?: DraftRef) {
+    const viewer = yield* requireViewer
     yield* requireFields({
       ...(input.title !== undefined && { title: input.title }),
       ...(input.description !== undefined && { description: input.description }),
@@ -300,23 +379,47 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
       updated_at: at,
     }
     const sql = this.sql
-    const next = yield* Effect.gen(function* () {
-      // The title before this write, read in its transaction: a new title is what gives a new slug.
-      const [current] = yield* sql<{ title: string }>`SELECT title FROM articles WHERE id = ${id}`
-      yield* sql`UPDATE articles SET ${sql.update(changes)} WHERE id = ${id}`
+    const [before, after] = yield* Effect.gen({ self: this }, function* () {
+      yield* lockAuthor(sql, viewer.id)
+      const current = yield* ownedArticle(sql, viewer, slug, 'update')
+      const { id } = current
+      const before = yield* this.get(slug)
+      const cover_key = yield* consumeDraft(sql, viewer.id, slug, current, editor)
+      const cover = cover_key === current.cover_key ? {} : yield* publication(this.storage, cover_key)
+      yield* sql`UPDATE articles SET ${sql.update({ ...changes, ...cover })} WHERE id = ${id}`
       if (input.tagList !== undefined) yield* setTags(sql, id, input.tagList)
-      if (changes.title === undefined || changes.title === current!.title) return slug
-      const [next] = yield* withSlug(sql, changes.title, (s) => sql`UPDATE articles SET slug = ${s} WHERE id = ${id}`)
-      return next
-    }).pipe(sql.withTransaction, Effect.orDie)
+      let next = slug
+      if (changes.title !== undefined && changes.title !== current.title) {
+        const [renamed] = yield* withSlug(
+          sql,
+          changes.title,
+          (s) => sql`UPDATE articles SET slug = ${s} WHERE id = ${id}`,
+        )
+        next = renamed
+        yield* sql`UPDATE drafts SET target = ${next} WHERE article_id = ${id}`
+      }
+      return [before, yield* this.get(next)] as const
+    }).pipe(sql.withTransaction, Effect.catchTag('SqlError', Effect.die))
+    yield* this.refresh(before, after)
     if (input.tagList !== undefined) yield* this.tagsChanged
-    return yield* this.get(next)
+    return after
   }
 
   /** Deletes the viewer's own article with its tags links, favorites and comments. */
   *delete(slug: string) {
-    const { id } = yield* this.allowed(slug, 'delete')
-    yield* this.sql`DELETE FROM articles WHERE id = ${id}`.pipe(Effect.orDie)
+    const viewer = yield* requireViewer
+    const sql = this.sql
+    const before = yield* Effect.gen({ self: this }, function* () {
+      yield* lockAuthor(sql, viewer.id)
+      const { id, cover_key } = yield* ownedArticle(sql, viewer, slug, 'delete')
+      const article = yield* this.get(slug)
+      yield* retire(sql, cover_key)
+      yield* sql`INSERT INTO retired_covers (cover_key) SELECT cover_key FROM drafts
+        WHERE article_id = ${id} AND cover_key IS NOT NULL ON CONFLICT DO NOTHING`
+      yield* sql`DELETE FROM articles WHERE id = ${id}`
+      return article
+    }).pipe(sql.withTransaction, Effect.catchTag('SqlError', Effect.die))
+    yield* this.refresh(before)
     yield* this.tagsChanged
   }
 

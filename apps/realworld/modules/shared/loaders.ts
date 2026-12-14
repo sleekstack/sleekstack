@@ -10,12 +10,12 @@ import {
 } from '@sleekstack/router'
 import { type Context, Effect, Schema } from 'effect'
 import { ArticlesApi, CommentsApi, DraftsApi, IdentityApi, NotificationsApi } from 'virtual:sleek/rpc'
-import { Article, ArticleDraft, ArticleList } from '../articles'
+import { Article, EditorState, ArticleList, ReadingSnapshot } from '../articles'
 import { Comment } from '../comments'
-import { Account, Profile, stampLoad } from '../identity'
+import { Account, avatarMode, Profile, stampLoad } from '../identity'
 
 // The loaders that a link on another page names, apart from the pages so any page imports them without a cycle.
-// The ones whose result fills the records (`first`, `article`, `profile`) are stamped with when their load started, so a
+// The ones whose result fills records (`first`, `article`, `reading`, `profile`) carry their start time, so a
 // page that reads a prefetch late is still ordered against the writes made meanwhile.
 
 /**
@@ -98,18 +98,25 @@ export const articleSource = (key: string, query: Query): ArticleSource => ({
 // The article and editor routes both name the article `:slug`.
 const slug = Effect.map(Route, (m) => m.params['slug']!)
 
-/**
- * The article the route names; an unknown slug is the 404 page. Read for the article page (not the editor), it counts
- * a view. shortcut: a hover prefetch never followed by the click counts too; pass `view` from the navigation once the
- * router tells a prefetch apart.
- */
+/** Read-only preparation and editor data. */
 export const article = loader(
   'article',
   Article,
   stampLoad(
-    Effect.flatMap(Effect.zip(ArticlesApi, Route), ([api, m]) =>
-      api.get({ slug: m.params['slug']!, view: !m.name.includes('/editor/') }),
-    ).pipe(Effect.catchTag('NotFound', notFound)),
+    Effect.flatMap(Effect.zip(ArticlesApi, slug), ([api, slug]) => api.get({ slug })).pipe(
+      Effect.catchTag('NotFound', notFound),
+    ),
+  ),
+)
+
+/** Only reading Pages declare this Loader. Never include it in a Link's preparation list. */
+export const reading = loader(
+  'reading',
+  ReadingSnapshot,
+  stampLoad(
+    Effect.flatMap(Effect.zip(ArticlesApi, slug), ([api, slug]) => api.readArticle({ slug })).pipe(
+      Effect.catchTag('NotFound', notFound),
+    ),
   ),
 )
 
@@ -157,15 +164,15 @@ export const editable = loader(
 /** The viewer's saved draft for the editor the route names: the edited article's (`:slug`), else a new article's. */
 export const savedDraft = loader(
   'savedDraft',
-  Schema.NullOr(ArticleDraft),
+  EditorState,
   Effect.flatMap(Effect.zip(DraftsApi, Route), ([api, m]) => api.get({ target: m.params['slug'] ?? '' })),
 )
 
 // Each linked route's loaders as its route file and layouts declare them, for hover and focus prefetch.
-export const articleLoaders: RouteLoaders = [viewer, unread, article, comments]
-export const profileLoaders: RouteLoaders = [viewer, unread, profile, authoredArticles.first]
-export const favoritesLoaders: RouteLoaders = [viewer, unread, profile, favoritedArticles.first]
-export const editLoaders: RouteLoaders = [viewer, unread, signedIn, article, editable, savedDraft]
-/** `/login` and `/register` both declare only `viewer`. */
-export const authLoaders: RouteLoaders = [viewer, unread]
-export const settingsLoaders: RouteLoaders = [viewer, unread, signedIn, myArticles]
+export const rootLoaders = [viewer, unread, avatarMode] as const
+export const articleLoaders: RouteLoaders = [...rootLoaders, article, comments]
+export const profileLoaders: RouteLoaders = [...rootLoaders, profile, authoredArticles.first]
+export const favoritesLoaders: RouteLoaders = [...rootLoaders, profile, favoritedArticles.first]
+export const editLoaders: RouteLoaders = [...rootLoaders, signedIn, article, editable, savedDraft]
+export const authLoaders: RouteLoaders = rootLoaders
+export const settingsLoaders: RouteLoaders = [...rootLoaders, signedIn, myArticles]

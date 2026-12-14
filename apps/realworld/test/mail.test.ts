@@ -1,7 +1,15 @@
-import { dispatch, runPending } from '@sleekstack/jobs'
-import { SentMail } from '@sleekstack/mail'
-import { Effect } from 'effect'
-import { describe, expect, it } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { eventsLayer } from '@sleekstack/events'
+import { dispatch, jobsLayer, runPending } from '@sleekstack/jobs'
+import { Mailer, MailError, makeMailer, SentMail } from '@sleekstack/mail'
+import { Effect, Layer, Logger } from 'effect'
+import { TestClock } from 'effect/testing'
+import welcome from '../modules/identity/services/welcome.layer'
+import { DbLive } from '../modules/shared/services/db'
+import { testAppOn } from './support'
+import { describe, expect, it, vi } from 'vitest'
 import { run } from './support'
 import { articles } from './articles-effects'
 import { SendDigests } from '../modules/articles/services/digest'
@@ -31,6 +39,49 @@ describe('mail', () => {
         [['ann@x.io'], 'Confirm your Conduit email', expect.any(String)],
       ],
     ])
+  })
+
+  it('retries welcome Mail only when due across Worker restarts', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'welcome-'))
+    const file = join(dir, 'conduit.db')
+    const sent: string[] = []
+    let attempts = 0
+    const mailer = makeMailer(
+      (message) =>
+        Effect.suspend(() => {
+          if (message.subject !== 'Welcome to Conduit') return Effect.void
+          expect(message.to).toEqual(['ada@x.io'])
+          if (++attempts === 1) return Effect.fail(new MailError({ cause: 'offline' }))
+          sent.push(message.text.split('\n')[0]!)
+          return Effect.void
+        }),
+      { from: 'test@x.io' },
+    )
+    const worker = welcome.pipe(
+      Layer.provideMerge(Layer.mergeAll(eventsLayer, jobsLayer({ worker: false }), Layer.succeed(Mailer, mailer))),
+      Layer.provide(DbLive(file)),
+    )
+    try {
+      await Effect.runPromise(user('ada').pipe(Effect.provide(testAppOn(file)), Effect.provide(TestClock.layer())))
+      for (const [seconds, expected] of [
+        [0, 1],
+        [9, 1],
+        [10, 2],
+        [60, 2],
+      ] as const) {
+        await Effect.runPromise(
+          TestClock.adjust(`${seconds} seconds`).pipe(
+            Effect.andThen(runPending),
+            Effect.provide(worker),
+            Effect.provide(Layer.merge(TestClock.layer(), Logger.layer([]))),
+          ),
+        )
+        expect(attempts).toBe(expected)
+      }
+      expect(sent).toEqual(['Welcome to Conduit, ada'])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('the weekly digest mails each reader the new articles of the authors they follow', async () => {
@@ -64,6 +115,22 @@ const linkToken = (subject: string) =>
   )
 
 describe('account recovery', () => {
+  it('keeps the boot origin for reset Mail after the environment changes', async () => {
+    vi.stubEnv('PUBLIC_CONDUIT_URL', 'https://changed.example')
+    try {
+      const mail = await run(
+        Effect.gen(function* () {
+          yield* user('river')
+          yield* requestPasswordReset('river@x.io')
+          yield* runPending
+          return (yield* SentMail).find((m) => m.subject === 'Reset your Conduit password')
+        }),
+      )
+      expect(mail?.text).toContain('http://localhost:5173/reset-password/')
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
   it('the confirm link mailed on registration confirms the email once', async () => {
     const outcomes = await run(
       Effect.gen(function* () {

@@ -1,1 +1,10 @@
-export { follow, memoryRealtime, publish, Realtime, type RealtimeService, type SseOptions, sse } from './realtime.js'
+export {
+  follow,
+  memoryRealtime,
+  publish,
+  Realtime,
+  type RealtimeService,
+  type SseOptions,
+  type SubscribeOptions,
+  sse,
+} from './realtime.js'

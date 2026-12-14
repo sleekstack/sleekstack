@@ -1,13 +1,13 @@
 /** @jsxImportSource @sleekstack/ui */
-import { type AtomStore, Result } from '@sleekstack/core'
+import type { AtomStore } from '@sleekstack/core'
 import { Link, type Metadata, useLoader } from '@sleekstack/router'
-import { type Child, Store, useAtomValue } from '@sleekstack/ui'
-import { Effect, Option } from 'effect'
+import { type Child, Store } from '@sleekstack/ui'
+import { Effect } from 'effect'
 import { table } from 'virtual:sleekstack/routes'
 import { evictArticles } from '../modules/articles'
 import { evictComments } from '../modules/comments'
-import { type Account, Avatar, evictIdentity } from '../modules/identity'
-import { liveUnread } from '../modules/shared/live'
+import { type Account, Avatar, avatarMode, evictIdentity } from '../modules/identity'
+import { LiveUnread } from '../modules/shared/live'
 import { unread, viewer } from '../modules/shared/loaders'
 import { Footer } from './_footer'
 import { shell } from './_messages'
@@ -40,17 +40,14 @@ const Header = function* () {
   // Home is the viewer's default tab: Your Feed when signed in, else the Global Feed.
   const home = user ? '/feed' : '/'
   const loadedUnread = user ? yield* Effect.orElseSucceed(useLoader(unread), () => 0) : 0
-  // The server publishes the count on every change (a new notification, the inbox read), so once one has arrived it is
-  // the newest.
-  const live = user ? Result.value(yield* useAtomValue(liveUnread(user.username))) : Option.none<number>()
-  const unreadCount = Option.getOrElse(live, () => loadedUnread)
+
   return (
     <nav class="navbar navbar-light">
-      <div class="container">
+      <div class="container" style="flex-wrap:wrap">
         <Link table={table} class="navbar-brand" href={home}>
           conduit
         </Link>
-        <ul class="nav navbar-nav pull-xs-right">
+        <ul class="nav navbar-nav pull-xs-right" style="flex-wrap:wrap;max-width:100%;overflow-wrap:anywhere">
           <li class="nav-item">
             <Link table={table} class="nav-link" href={home}>
               {t('home')}
@@ -66,7 +63,11 @@ const Header = function* () {
               <li class="nav-item">
                 <Link table={table} class="nav-link" href="/notifications">
                   <i class="ion-ios-bell"></i>{' '}
-                  {unreadCount > 0 ? t('notificationsUnread', { count: unreadCount }) : t('notifications')}
+                  <LiveUnread
+                    username={user.username}
+                    loaded={loadedUnread}
+                    label={(count) => (count > 0 ? t('notificationsUnread', { count }) : t('notifications'))}
+                  />
                 </Link>
               </li>
               <li class="nav-item">
@@ -76,7 +77,7 @@ const Header = function* () {
               </li>
               <li class="nav-item">
                 <Link table={table} class="nav-link" href={profileHref(user.username)}>
-                  {user.image && <Avatar class="user-pic" src={user.image} size={26} />}
+                  {user.image && <Avatar username={user.username} class="user-pic" src={user.image} size={26} />}
                   {user.username}
                 </Link>
               </li>
@@ -115,7 +116,7 @@ export default function* Layout({ children }: { children?: Child }) {
   )
 }
 
-export const loaders = [viewer, unread]
+export const loaders = [viewer, unread, avatarMode]
 
 /** Every page's title and description, until a page sets its own. */
 export const metadata: Metadata = { title: 'Conduit', description: 'A place to share your knowledge.' }

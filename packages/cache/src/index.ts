@@ -7,6 +7,10 @@ export {
   type Hits,
   invalidate,
   makeCache,
+  type PageClaim,
+  type PageVersions,
+  type RefreshOwner,
+  type Revision,
   revalidatePath,
   type Ttl,
 } from './cache.js'

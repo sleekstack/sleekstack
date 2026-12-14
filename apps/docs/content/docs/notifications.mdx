@@ -25,6 +25,8 @@ A notification usually follows an [event](/docs/events). The app queues a [job](
 
 ## The bell
 
-The header shows the unread count from a loader of the root layout, and the inbox page lists the notifications with a button that marks them read:
+The bell starts with the unread count from the root layout's Loader. The [live stream](/docs/realtime#following-a-channel) reads the count again when the browser connects or reconnects. This restores the correct count even if the browser missed a Notification.
+
+The inbox page lists the Notifications and lets the viewer mark them all as read:
 
 <include>../../../realworld/app/(guarded)/notifications/page.tsx</include>

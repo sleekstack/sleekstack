@@ -10,21 +10,163 @@ pnpm --filter realworld check   # sleekstack check: no diagnostics
 
 Settings are read with Effect `Config` in `modules/shared/services/config.ts`; dev loads them from `.env` (copy `.env.example`). The database is `./data/conduit.db` by default; set `CONDUIT_DB` to use another file (`:memory:` in tests). Tokens are signed with `CONDUIT_SECRET`, which a production boot requires.
 
+## Deployment
+
+Run `pnpm --filter realworld build` from the repository root. From `apps/realworld`, use the default command or run both separate roles. Production reads the process environment, not `.env`.
+
+| Role | Command | Readiness |
+| --- | --- | --- |
+| Web and Worker (default) | `pnpm start` | `/healthz` |
+| Web only | `SLEEK_JOBS_WORKER=false pnpm start` | `/healthz` |
+| Worker only | `pnpm worker` | `Worker ready` in the log, no HTTP port |
+
+For live bell updates across processes, set `CONDUIT_REALTIME_POSTGRES_URL` to the same Postgres database on web and Worker. Use a connection that preserves sessions. Without this setting, Channels stay in memory even if `CONDUIT_DB` uses Postgres. See [Realtime](../docs/content/docs/realtime.mdx).
+
+By default, Mail links, article Metadata and browser navigation use one origin. Set the same values on web and Worker.
+
+| Origin | Startup settings |
+| --- | --- |
+| Build default | Leave `SLEEK_RUNTIME_PUBLIC` unset or empty. Setting `PUBLIC_CONDUIT_URL` alone no longer changes Mail links. |
+| Runtime override | Set `SLEEK_RUNTIME_PUBLIC=PUBLIC_CONDUIT_URL` and `PUBLIC_CONDUIT_URL=https://east.example`. Restart both processes. |
+
+For a single origin behind a reverse proxy, set `SLEEK_PUBLIC_ORIGIN` to the same origin. For direct HTTP, clear any old Docker pin. A conflicting pin stops startup.
+
+Use the same release, `CONDUIT_SECRET`, Mail settings and persistent `CONDUIT_DB` for both roles. Share one SQLite file on the same host or use Postgres, never `:memory:`. On a new database, wait for web readiness before starting the Worker. See [Deploy](../docs/content/docs/deploy.mdx) for Docker settings.
+
+### Locale domains
+
+Leave `PUBLIC_CONDUIT_DE_URL` unconfigured to keep `/de`. To select both origins at startup, use these settings on web and Worker:
+
+| Setting | Example |
+| --- | --- |
+| `SLEEK_RUNTIME_PUBLIC` | `PUBLIC_CONDUIT_URL,PUBLIC_CONDUIT_DE_URL` |
+| `PUBLIC_CONDUIT_URL` | `https://en.conduit.test` |
+| `PUBLIC_CONDUIT_DE_URL` | `https://de.conduit.test` |
+| `SLEEK_PUBLIC_ORIGIN` | Unset, including any Docker default |
+
+Use distinct HTTPS hostnames. The proxy must preserve the public `Host` and port. Unknown authorities return 400. Each host selects its language, including on Home, regardless of cookies and `Accept-Language`. Local links and login redirects stay on that host. Article canonical and Open Graph URLs use its configured origin.
+
+The footer links to the other host with the same unprefixed Page path and query. It does not transfer the Session. Sign in separately on each host. A GET or HEAD for `/de/article/test?ref=mail` on either host returns a 308 to `https://de.conduit.test/article/test?ref=mail` with the example settings.
+
+Each host caches its own HTML, Metadata and Loader data. The cache key includes the mapped origin, language, pathname and query in its original order. Anonymous refresh uses that same address. Neither host falls back to a path-only copy. Signed-in requests bypass the page cache.
+
+## Linked avatars and site assets
+
+Leave `CONDUIT_AVATAR_ORIGINS` empty for direct browser requests. To resize Linked avatars on the server, set a comma-separated list of exact HTTPS origins. `/avatars/:username?w=...` looks up the profile URL and returns WebP without storing it. A denied or failed request does not retry the original URL in the browser. Uploads still use `/uploads/`.
+
+| Setting | Default |
+| --- | --- |
+| `CONDUIT_AVATAR_MAX_BYTES` | 2,097,152 bytes |
+| `CONDUIT_AVATAR_MAX_PIXELS` | 4,000,000 pixels |
+| `CONDUIT_AVATAR_TIMEOUT_MS` | 3,000 ms including redirects and decoding |
+
+[Vite](vite.config.ts) renders 152 and 180 pixel Touch icons from `/icon.svg`. The basic and German Source Sans Pro Font subsets for weights 400 and 700 are not bundled. With all four absent, Conduit uses full fonts. Installing only some of the four stops startup.
+
 ## Pages
 
 The pages live in `app/`, laid out as a Next.js app directory (`@sleekstack/ui-vite`'s routes plugin, in `vite.config.ts`): a `page.tsx` per route folder, `layout.tsx` files and a root `not-found.tsx`. `app.tsx` passes `virtual:sleekstack/routes` to `router()`. `/` is the Global Feed, `/feed` Your Feed and `/tag/:tag` the tag tab: loaders see only the pathname, so tabs are routes and the page number is a client atom. The other pages are `/login`, `/register`, `/settings`, `/editor` and `/editor/:slug` (signed in only; another user's edit page sends them to the article), `/article/:slug`, `/profile/:username` and `/profile/:username/favorites`.
 
 The root `layout.tsx` renders the header and footer and declares the `viewer` loader for every page. The `(guarded)` group's layout adds `signedIn`, which sends a signed-out visitor to `/login`. `not-found.tsx` is the page for an unknown path. Files whose names start with `_` are private: they hold what several pages share. `modules/shared` holds the shared loaders and the form parts. `app/routes.gen.d.ts` is generated and committed, because `tsc` and `sleekstack check` run without Vite. `vite` and `vite build` rewrite it when a route file is added or removed.
 
+| Address or action | What Conduit shows |
+| --- | --- |
+| `/` and `/tag/:tag` | The [Home layout](app/%28home%29/layout.tsx) renders the `@sidebar` Slot. Home uses `default.tsx`. The tag Page matches `@sidebar/tag/[tag]/page.tsx` and passes the tag to `Sidebar`. |
+| `/article/:slug` | The full article and its Metadata arrive without the swap script. Opening an article from Your Feed instead fills `@modal` over the feed. Reloading opens the full Page. |
+| `/article/:slug/stream` | The Loading page arrives first. The swap script applies the article and its Metadata later. The canonical URL still points to the full article. A late not-found result cannot change the shell's 200 status. |
+| `/de/article/:slug`, `/de/editor`, `/de/settings` | German controls and messages. Article text, comments and profile data stay as written. |
+| Footer language button in Locale segment mode | `POST /language` saves `en` or `de` in the `conduit_lang` cookie for one year and redirects to the equivalent local Page with its query. It works without JavaScript. |
+
+In Locale segment mode, on direct `GET /`, [Middleware](middleware.ts) checks the saved Language choice, then `Accept-Language`, then defaults to English. German gets a 302 to `/de` with the query intact. Direct means `Sec-Fetch-Site: none`, or neither that header nor `Referer`. Explicit `/de` addresses and English deep links override the choice without changing it. The choice is separate from the Session and does not personalize Shared pages.
+
+### Shared Home and tag pages
+
+On a signed-out cache miss, the server sends the Loading page before the feed finishes. A later visit can replay the completed response with its Metadata and Loader data. An empty feed is valid. An interrupted or failed feed cannot replace a good copy.
+
+Home and tag copies stay fresh for 60 seconds after completion. For another 30 seconds, visitors can receive the previous copy while one refresh runs. Publication invalidates the affected paths across language and query variants. A Session gets a separate `private, no-store` response.
+
+[Home](app/%28home%29/page.tsx) and [popular tags](app/%28home%29/tag/%5Btag%5D/page.tsx) export `staticParams`. To prepare them, run these commands from the repository root with the web server's database and Public variable settings:
+
+| Mode | Command | Stored paths for Home and an example popular tag |
+| --- | --- | --- |
+| Locale segments (default) | `pnpm --filter realworld exec sleekstack prerender` | `/`, `/de`, `/tag/travel`, `/de/tag/travel` |
+| English domain | `pnpm --filter realworld exec sleekstack prerender https://en.conduit.test` | `/` and `/tag/travel` on the English host |
+| German domain | `pnpm --filter realworld exec sleekstack prerender https://de.conduit.test` | `/` and `/tag/travel` on the German host |
+
+Use your configured origins in place of the examples. The command stores completed public responses in the database, not static files. In domain mode, omitting the origin selects nothing. The CLI reports a failed target separately and exits with status 1. A successful target remains available.
+
+### Export a Snapshot
+
+Run `pnpm --filter realworld build` first. Use the same production database, uploads and Public variables for export. Replace the example origin with your configured origin. Include `travel` only if it is a popular tag.
+
+| Mode | Command from the repository root |
+| --- | --- |
+| Locale segments | `pnpm --filter realworld export --origin https://conduit.example --out dist/snapshot-a / /de /tag/travel /de/tag/travel` |
+| German domain | `pnpm --filter realworld export --origin https://de.conduit.test --out dist/snapshot-de / /tag/travel` |
+
+Choose a new directory for each release and each origin. Check the [JSON report](../../packages/cli/README.md#export-a-snapshot) before serving that directory as the site root. Only `complete` paths have files. All readers see the signed-out feed. Unselected articles, account access, favorites and publishing still need live Conduit. See [Export public pages](../docs/content/docs/export.mdx).
+
+### Article covers
+
+The editor saves a cover choice with the author's private text. Choose a PNG, JPEG, GIF or WebP up to 1 MiB. The multipart body limit is 1 MiB plus 64 KiB. Selecting a file uses JavaScript and `DraftsApi.replaceCover`. A text autosave preserves the selection. **Remove cover** takes effect on publication. **Keep published cover** cancels a pending change.
+
+| Address | Access |
+| --- | --- |
+| `/draft-covers/:id` | Only the author of the current Saved draft. Other requests get 404. Responses are `private, no-store`. |
+| `/covers/:id` | Only a currently published image. Replacement, removal or article deletion retires the old URL. The Controller checks the reference again after resizing. |
+
+Publish uses the last acknowledged draft revision. Reload after `DraftConflict`. An update without the editor reference, including a REST edit, keeps the published cover and does not publish private changes. Cleanup can retry later if deleting retired files fails.
+
+The full article uses `coverUrl` and `coverDimensions` only when both are available. Publication checks oriented dimensions and tests AVIF and WebP conversion. The browser chooses from 400 and 800 pixel widths, capped at the source width. Storage retains the converted copies, but the Controller sends `no-store` so a retired URL cannot serve an old copy from the browser cache.
+
+For an existing database, let the normal migrations run. `0006_article_covers` preserves text-only articles and drafts. It keeps unmatched drafts separate from reused slugs. `0007_cover_dimensions` adds nullable dimensions. Conduit measures older covers on read if needed and omits the image if measurement fails.
+
+### Article views
+
+The full article and Your Feed's Intercepting route show the count from `ArticlesApi.readArticle({ slug })` before the current increment. The old `view` flag is gone. Preparation and editing use `ArticlesApi.get({ slug })` without counting.
+
+[ArticleViews](app/_article-views.tsx) registers `ArticlesApi.recordView({ id })` with `onPageShown`. Hydration and updates do not repeat it. Direct streamed requests skip this hook. The public RPC schedules After-work by database id. Independent calls and replays can each count, even without a Page opening. A failed or lost write has no automatic retry. The total counts committed increments, not verified reads or unique people.
+
 An article body is markdown, rendered by `modules/articles/presentation/markdown.ts`: headings, paragraphs, fenced code, flat lists, inline code, strong, emphasis and links. It builds ui nodes, and ui has no raw-HTML node, so HTML in a body shows as text. A link that is not relative, `http:`, `https:` or `mailto:` keeps its label as text and loses the link.
 
+On `/settings`, [My articles](app/%28guarded%29/settings/_my-articles.tsx) uses `useTable` from `@sleekstack/table`. Each row has only `th` or `td` elements as direct children.
+
+| Column | Header and cell content |
+| --- | --- |
+| Title | `TitleHeader` renders the sort button inside `th`. `TitleLink` opens the article by slug from inside `td`. |
+| Published and Favorites | `sortButton` renders the buttons. `publishedCell` and `favoritesCell` return native cells with the formatted date and count. |
+
+Selection follows the article slug when rows move. **Select all** affects only visible rows. **Delete selected** acts on all selected articles, including hidden ones. If the server refuses a delete, the article stays selected and the page shows the error.
+
+`server.ts` matches these rules before `middleware.ts` checks the routed path for guarded pages:
+
+| Requested path | Condition | Result |
+| --- | --- | --- |
+| `/articles/:slug` | `legacy.example` in segment mode, the German host in domain mode | 308 to `/article/:slug` with the original query |
+| `/article/:slug` | `X-Edition: partner` | Adds `X-Conduit-Edition: partner` |
+| `/read/:slug` | `read.example` and `X-Edition: partner` | Shows the article at the alias |
+| `/read/:slug` | All other requests | Shows Home at the alias |
+
 The tests in `test/` run the pages in a browser: each page is server-rendered by the real app, hydrated by `startRouter`, and calls the same app through `fetch`.
+
+## Settings and avatar uploads
+
+| Submission | Result |
+| --- | --- |
+| Settings with JavaScript | `multipartPost(IdentityApi, 'settings', event.formData)` saves profile fields and an optional `image` together, then updates the Account record. |
+| Settings without JavaScript | The same method redirects to `/` on success or `/settings?attempt=...` for private feedback. Select the file again after a refusal. |
+| `POST /uploads` | Requires one `image` and no text fields. Returns a URL without changing the profile. A body over the limit returns 413. Other upload refusals return 422. |
+
+A selected file takes precedence over `imageUrl`. The reader checks PNG, JPEG, GIF or WebP signatures. The file limit is 1 MiB. The whole body limit is 1 MiB plus 64 KiB for the file, text and multipart framing combined. The three paths share a limit of 10 upload attempts per member per hour. A rejected file can consume an attempt. A Settings edit without a file does not.
+
+## Registration without JavaScript
+
+[Registration](app/_auth.tsx) uses the Form fallback for `IdentityApi.register`. Success goes to `/`. On failure the server redirects to `/register?attempt=...` with a separate proof cookie. The return Page reads field reasons once, without putting submitted values in the URL. Feedback expires after two minutes and requires the same server instance. Login still uses the `?error=` fallback. After hydration, the form's `action` handles submission.
 
 ## Two server surfaces
 
 Both call the same services, in each module's `services/` folder (`modules/articles/services/articles.ts`); `server/` holds only the RPC Files. The infra is Layer Files beside those services (`modules/shared/services/db.layer.ts`, SQLite at `CONDUIT_DB`; `identity/services/auth-secret.layer.ts`; `shared/services/queries.layer.ts`), found and composed by the Vite plugin, so `server.ts` is `start({ router: pages, services })` with no `layer`. The browser's `AppLive` and `QueriesLive` stay hand-written in `layers.ts`.
 
-- **Server Services** (`POST /_sleek/fn/<Tag>.<method>`) serve the UI. `IdentityApi`, `ArticlesApi` and `CommentsApi` are RPC Files (`server/identity-api.rpc.ts`, `articles-api.rpc.ts`, `comments-api.rpc.ts`): each exported function is a method, and the build generates the Tag, the client and the implementation Layer, with no contract file and no `implement`. Pages and loaders import the Tag from `virtual:sleek/rpc` and call `yield* <Tag>`, a generated client in the browser and the implementation in process on the server. Each file's `wrap` is `asViewer` from `server/session.ts` (with `SESSION`, `secure` and `signIn`), which authenticates with the `HttpOnly` session cookie, read per call; in `identity-api.rpc.ts` it also covers register, login and logout. They never return the token.
+- **Server Services** (`POST /_sleek/fn/<Tag>.<method>`) serve the UI. `IdentityApi`, `ArticlesApi`, `DraftsApi` and `CommentsApi` are RPC Files (`server/identity-api.rpc.ts`, `articles-api.rpc.ts`, `drafts-api.rpc.ts`, `comments-api.rpc.ts`): each exported function is a method, and the build generates the Tag, the client and the implementation Layer, with no contract file and no `implement`. Pages and loaders import the Tag from `virtual:sleek/rpc` and call `yield* <Tag>`, a generated client in the browser and the implementation in process on the server. Each file's `wrap` is `asViewer` from `server/session.ts` (with `SESSION`, `secure` and `signIn`), which authenticates with the `HttpOnly` session cookie, read per call; in `identity-api.rpc.ts` it also covers register, login and logout. They never return the token.
 - **The REST facade** (`/api/...`) follows the RealWorld API. Each route is a Controller under `app/api`, one `route.ts` per path (`app/api/articles/[slug]/route.ts` is `/api/articles/:slug`), served by `start` with no route table. The article Controllers (articles, feed, comments, favorite, tags) are class Controllers that declare the `Articles` Service; the user and profile ones are named-export Controller Methods. The directory's `_defaults.ts` `wrap` authenticates with `Authorization: Token <jwt>` only and maps every failure to the table below. Without the header the viewer is anonymous. A bad token, or any other scheme, is 401 on every path, unknown ones and the optional-auth routes included.
 
 REST status codes and error bodies:

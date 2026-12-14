@@ -15,6 +15,7 @@ import { Articles } from '../modules/articles/services/articles'
 import digest from '../modules/articles/services/digest.layer'
 import pruneTags from '../modules/articles/services/prune-tags.layer'
 import notifyComment from '../modules/comments/services/notify-comment.layer'
+import { userFactory } from '../modules/identity/services/factories'
 import { ViewerLive } from '../modules/identity/services/identity'
 import notifyFollowed from '../modules/identity/services/notify-followed.layer'
 import recovery from '../modules/identity/services/recovery.layer'
@@ -40,6 +41,12 @@ export const testAppOn = (url: string) =>
   )
 
 export const testApp = testAppOn(':memory:')
+
+export const coverAuthors = Effect.gen(function* () {
+  const author = yield* userFactory.create({ username: 'writer' })
+  const other = yield* userFactory.create({ username: 'reader' })
+  return { author: actingAs(author.token), other: actingAs(other.token), visitor: actingAs(undefined) }
+})
 
 /** Runs `effect` in a fresh test app. */
 export const run = testRunner(testApp)

@@ -1,26 +1,447 @@
-// The same article round trip on SQLite and on Postgres: the migrations and the queries hold in both dialects. The
-// Postgres run needs a server, such as CI's service: `CONDUIT_TEST_POSTGRES_URL=postgres://postgres@localhost:5432/conduit`.
-import { dropAllTables } from '@sleekstack/db'
+// The Postgres cases drop all tables. Point CONDUIT_TEST_POSTGRES_URL only at a disposable test database.
+import { database, dropAllTables } from '@sleekstack/db'
 import { runPending } from '@sleekstack/jobs'
 import { SentMail } from '@sleekstack/mail'
 import { Notifications } from '@sleekstack/notifications'
 import { testRunner } from '@sleekstack/testing'
-import { Effect } from 'effect'
-import { describe, expect, it } from 'vitest'
+import { Storage } from '@sleekstack/storage'
+import { Effect, Layer, Option } from 'effect'
+import { describe, expect, it, vi } from 'vitest'
+import { start } from '@sleekstack/start'
+import { Cache } from '@sleekstack/cache'
+import { asViewer, SESSION } from '../modules/identity/services/session'
+import sharp from 'sharp'
+import type { EditorState } from '../modules/articles'
+import { checkCoverExport, checkPublishedCover, coverPaths, liveDimensions } from './cover-export'
+
 import { articleFactory } from '../modules/articles/services/factories'
 import { addComment, listComments } from '../modules/comments/services/comments'
 import { userFactory } from '../modules/identity/services/factories'
-import { Db } from '../modules/shared/services/db'
+import { Db, DbLive, migrations } from '../modules/shared/services/db'
 import { follow, login, profile } from '../modules/identity/services/identity'
 import { articles } from './articles-effects'
-import { actingAs, testAppOn } from './support'
+import { readCover, savedDraft, saveDraft } from '../modules/articles/services/drafts'
+import { actingAs, coverAuthors, testAppOn } from './support'
 
+// Effect's default ConfigProvider snapshots the environment on first use, before the second Dialect runs.
+let httpDatabase = ':memory:'
+vi.mock('../modules/shared/services/db.layer', () => ({
+  default: Layer.unwrap(Effect.sync(() => DbLive(httpDatabase))),
+}))
+vi.mock('../modules/shared/services/realtime.layer', async () => ({
+  default: (await import('@sleekstack/realtime')).memoryRealtime,
+}))
+vi.mock('../modules/shared/services/storage.layer', async () => ({
+  default: (await import('@sleekstack/storage')).memoryStorage(),
+}))
+
+const file = {
+  name: 'cover.png',
+  type: 'image/png',
+  extension: 'png',
+  data: Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    'base64',
+  ),
+}
 const postgres = process.env.CONDUIT_TEST_POSTGRES_URL
 
 describe.each([
   ['SQLite', ':memory:'],
   ['Postgres', postgres],
 ])('%s', (dialect, url) => {
+  it.skipIf(!url)('upgrades only owned draft targets and rejects invalid covers', async () => {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const sql = yield* Db
+        if (dialect === 'Postgres') yield* dropAllTables
+        const steps = Object.entries(migrations).sort(([a], [b]) => a.localeCompare(b))
+        for (const [, step] of steps.slice(0, 5)) yield* step
+        yield* sql`INSERT INTO users (id,email,username,password_hash) VALUES (1,'a','a','h'),(2,'b','b','h')`
+        yield* sql`INSERT INTO articles (slug,title,description,body,author_id,created_at,updated_at) VALUES ('old','t','d','b',1,'','')`
+        yield* sql`INSERT INTO drafts VALUES (1,'old','mine','','','[]',''),(2,'old','foreign','','','[]',''),(1,'gone','gone','','','[]','')`
+        expect(steps[5]?.[0]).toContain('article_covers')
+        yield* steps[5]![1]
+        expect(yield* sql`SELECT cover_key FROM articles`).toEqual([{ cover_key: null }])
+        const rows = yield* sql<{
+          article_id: number | null
+          revision: string
+          cover_action: string
+        }>`SELECT * FROM drafts ORDER BY title`
+        expect(rows.map((r) => r.article_id)).toEqual([null, null, 1])
+        expect(new Set(rows.map((r) => r.revision)).size).toBe(3)
+        expect(rows.every((r) => r.cover_action === 'keep')).toBe(true)
+        for (const [action, key] of [
+          ['keep', 'k'],
+          ['remove', 'k'],
+          ['replace', null],
+          ['unknown', null],
+        ] as const) {
+          expect(
+            yield* Effect.isFailure(sql`UPDATE drafts SET cover_action=${action}, cover_key=${key} WHERE title='mine'`),
+          ).toBe(true)
+        }
+        if (dialect === 'Postgres') yield* dropAllTables
+      }).pipe(Effect.provide(database({ url: url! }))),
+    )
+  })
+
+  const scenario = async () => {
+    const run = testRunner(testAppOn(url!))
+    if (dialect === 'Postgres') await run(dropAllTables)
+    return run
+  }
+  const text = { title: 'Original', description: 'd', body: 'b', tagList: ['travel'] }
+  it.skipIf(!url)('publishes the acknowledged cover and keeps it on plain edits and rename', async () => {
+    const run = await scenario()
+    await run(
+      Effect.gen(function* () {
+        const { author, other, visitor } = yield* coverAuthors
+        const empty = yield* author(savedDraft(''))
+        expect(empty).toMatchObject({ revision: '', draft: null })
+        const plain = yield* other(articles.create(text))
+        expect(plain).not.toHaveProperty('coverUrl')
+        const saved = yield* author(saveDraft(empty, text, file))
+        const published = yield* author(articles.publishNew(text, saved))
+        expect(published.coverUrl).toMatch(/^\/covers\//)
+        expect((yield* author(savedDraft(''))).draft).toBeNull()
+        const renamed = yield* author(articles.update(published.slug, { title: 'Moved' }))
+        expect((yield* visitor(articles.get(renamed.slug))).coverUrl).toBe(published.coverUrl)
+        expect((yield* Effect.flip(visitor(articles.get(published.slug))))._tag).toBe('NotFound')
+        const edit = yield* other(savedDraft(plain.slug))
+        const staged = yield* other(saveDraft(edit, text, file))
+        expect((yield* other(articles.publishEdit(plain.slug, text, staged))).coverUrl).toMatch(/^\/covers\//)
+      }),
+    )
+  })
+
+  it.skipIf(!url)('accepts only one concurrent save for an acknowledged revision', async () => {
+    const run = await scenario()
+    await run(
+      Effect.gen(function* () {
+        const { author } = yield* coverAuthors
+        const ref = yield* author(saveDraft(yield* author(savedDraft('')), text))
+        const results = yield* Effect.all(
+          [Effect.result(author(saveDraft(ref, text, file))), Effect.result(author(saveDraft(ref, text, 'remove')))],
+          { concurrency: 'unbounded' },
+        )
+        expect(results.map((r) => r._tag).sort()).toEqual(['Failure', 'Success'])
+        const current = yield* author(savedDraft(''))
+        for (const result of results) {
+          if (result._tag === 'Success') expect(current).toEqual(result.success)
+          else expect(result.failure._tag).toBe('DraftConflict')
+        }
+      }),
+    )
+  })
+
+  it.skipIf(!url)('retires only displaced covers and sizes, including retries, discard and delete', async () => {
+    const run = await scenario()
+    await run(
+      Effect.gen(function* () {
+        const { author, other, visitor } = yield* coverAuthors
+        const storage = yield* Storage
+        const sql = yield* Db
+        const key = (url: string) => `article-images/${url.split('/').pop()}`
+        const bytes = (url: string) =>
+          Effect.gen(function* () {
+            const path = key(url)
+            const size = yield* storage.serve(new Request('http://x/?w=32'), path)
+            return [
+              Option.isSome(yield* storage.get(path)),
+              size.status,
+              Option.isSome(yield* storage.get(`_sized/32/${path}.webp`)),
+            ]
+          })
+        const present = [true, 200, true]
+        const absent = [false, 404, false]
+        const empty = yield* author(savedDraft(''))
+        const first = yield* author(saveDraft(empty, text, file))
+        const live = yield* author(articles.publishNew(text, first))
+        const control = yield* other(articles.publishNew(text, yield* other(saveDraft(empty, text, file))))
+        expect(yield* bytes(live.coverUrl!)).toEqual(present)
+        const edit = yield* author(savedDraft(live.slug))
+        const pending = yield* author(saveDraft(edit, text, file))
+        const preview = (state: typeof pending) => (state.cover.action === 'replace' ? state.cover.previewUrl : '')
+        expect(yield* bytes(preview(pending))).toEqual(present)
+        const next = yield* author(saveDraft(pending, text, file))
+        expect(yield* bytes(preview(pending))).toEqual(absent)
+        expect((yield* Effect.flip(author(saveDraft(pending, text, file))))._tag).toBe('DraftConflict')
+        expect((yield* Effect.flip(author(articles.publishEdit(live.slug, text, pending))))._tag).toBe('DraftConflict')
+        expect((yield* Effect.flip(author(articles.publishEdit(live.slug, { title: '' }, next))))._tag).toBe(
+          'ValidationError',
+        )
+        expect(yield* author(savedDraft(live.slug))).toEqual(next)
+        expect(yield* bytes(live.coverUrl!)).toEqual(present)
+        const replaced = yield* author(articles.publishEdit(live.slug, text, next))
+        expect(yield* bytes(live.coverUrl!)).toEqual(absent)
+        expect(yield* bytes(replaced.coverUrl!)).toEqual(present)
+        const proposed = yield* author(saveDraft(edit, text, file))
+        yield* author(saveDraft(proposed, undefined, 'discard')).pipe(
+          Effect.provideService(Storage, { ...storage, delete: () => Effect.die('disk offline') }),
+        )
+        expect(yield* sql`SELECT * FROM retired_covers`).toHaveLength(1)
+        const removal = yield* author(saveDraft(edit, text, 'remove'))
+        expect(yield* bytes(preview(proposed))).toEqual(absent)
+        expect(yield* bytes(replaced.coverUrl!)).toEqual(present)
+        expect(yield* author(articles.publishEdit(live.slug, text, removal))).not.toHaveProperty('coverUrl')
+        expect(yield* bytes(replaced.coverUrl!)).toEqual(absent)
+        const again = yield* author(articles.publishEdit(live.slug, text, yield* author(saveDraft(edit, text, file))))
+        const last = yield* author(saveDraft(edit, text, file))
+        const moved = yield* author(articles.update(live.slug, { title: 'Moved' }))
+        expect((yield* author(savedDraft(moved.slug))).cover).toEqual(last.cover)
+        expect((yield* Effect.flip(author(saveDraft(last, text, file))))._tag).toBe('NotFound')
+        yield* author(articles.delete(moved.slug))
+        expect(yield* bytes(again.coverUrl!)).toEqual(absent)
+        expect(yield* bytes(preview(last))).toEqual(absent)
+        yield* author(articles.create(text))
+        expect((yield* Effect.flip(author(saveDraft(edit, text, file))))._tag).toBe('DraftConflict')
+        expect(yield* bytes((yield* visitor(articles.get(control.slug))).coverUrl!)).toEqual(present)
+      }),
+    )
+  })
+
+  it.skipIf(!url)(
+    'keeps proposed covers private across direct requests and exports before and after anonymous revalidation',
+    async () => {
+      await scenario()
+      httpDatabase = url!
+      const origin = 'http://conduit.test'
+      const app = start({
+        bases: ['/de'],
+        publicValues: { values: { PUBLIC_CONDUIT_URL: origin }, transfer: {} },
+        pageCache: { cache: Cache, sessions: [SESSION], stale: 30, origin, prerenderLocales: { en: '', de: '/de' } },
+        multipart: {
+          'DraftsApi.replaceCover': { field: 'cover', read: (req) => asViewer(readCover(req)) },
+        },
+      })
+      const get = (path: string, cookie = '') =>
+        app.fetch(new Request(origin + path, { headers: cookie ? { cookie } : {} }))
+      const rpc = (id: string, input: unknown, cookie = '') =>
+        app.fetch(
+          new Request(`${origin}/_sleek/fn/${id}`, {
+            method: 'POST',
+            headers: { origin, cookie },
+            body: input instanceof FormData ? input : JSON.stringify(input),
+          }),
+        )
+      const success = async (id: string, input: unknown, cookie: string) => {
+        const response = await rpc(id, input, cookie)
+        const result = await response.json()
+        expect(result._tag, JSON.stringify(result)).toBe('Success')
+        return result.value
+      }
+      const register = async (username: string) =>
+        (await rpc('IdentityApi.register', { username, email: `${username}@x.io`, password: 'secret1' })).headers
+          .getSetCookie()[0]!
+          .split(';')[0]!
+      const writer = await register('writer')
+      const reader = await register('reader')
+      const png = (width: number, height: number, background: string) =>
+        sharp({ create: { width, height, channels: 3, background } })
+          .png()
+          .toBuffer()
+      const liveBytes = await png(liveDimensions.width, liveDimensions.height, 'blue')
+      const newBytes = await png(317, 193, 'red')
+      const replacementBytes = await png(521, 239, 'green')
+      const upload = ({ target, articleId, revision }: Record<string, string>, bytes: Buffer | string = liveBytes) => {
+        const data = new FormData()
+        for (const [k, v] of Object.entries({ target, articleId, revision })) data.set(k, v!)
+        data.set('cover', new Blob([typeof bytes === 'string' ? bytes : new Uint8Array(bytes)]), 'file.png')
+        return data
+      }
+      const check = async (live?: string, secret?: string) => {
+        for (const session of ['', writer, reader]) {
+          for (const path of ['/article/original', ...coverPaths, '/api/articles/original']) {
+            const response = await get(path, session)
+            expect(response.status, path).toBe(200)
+            const body = await response.text()
+            expect(body).not.toMatch(/draft-covers|article-images|previewUrl|cover_action/)
+            if (secret) expect(body).not.toContain(secret)
+            if (session && !path.startsWith('/api'))
+              expect(response.headers.get('cache-control')).toBe('private, no-store')
+            if (path.startsWith('/api')) checkPublishedCover(JSON.parse(body).article, live)
+            if (live) {
+              expect(body, path).toContain(live)
+              if (path.startsWith('/article')) {
+                expect(body).toContain(`src="${live}?w=`)
+                const image = body.match(/<picture>.*?(<img [^>]+>)/s)?.[1]
+                expect(image).toContain(`width="${liveDimensions.width}"`)
+                expect(image).toContain(`height="${liveDimensions.height}"`)
+              }
+            } else expect(body).not.toMatch(/\/covers\/|coverDimensions/)
+          }
+        }
+      }
+      const secrets: (string | Buffer)[] = [writer.split('=')[1]!, reader.split('=')[1]!, newBytes, replacementBytes]
+      const matrix = async (choice: 'new' | 'replacement' | 'removal', state: EditorState, live?: string) => {
+        expect(state.cover.action).toBe(choice === 'removal' ? 'remove' : 'replace')
+        expect(state.target).toBe(choice === 'new' ? '' : 'original')
+        expect(state.revision).toBeTruthy()
+        secrets.push(state.revision)
+        if (state.articleId) secrets.push(state.articleId)
+        const id = state.cover.action === 'replace' ? state.cover.previewUrl.split('/').pop() : undefined
+        if (state.cover.action === 'replace') {
+          const preview = state.cover.previewUrl
+          expect(preview).toMatch(/^\/draft-covers\/.+/)
+          secrets.push(id!, preview)
+          const original = Buffer.from(await (await get(preview, writer)).arrayBuffer())
+          expect(original.equals(choice === 'new' ? newBytes : replacementBytes)).toBe(true)
+          for (const suffix of ['?w=32', '?w=400&format=avif', '?w=400&format=webp']) {
+            const response = await get(preview + suffix, writer)
+            expect(response.status).toBe(200)
+            expect(response.headers.get('cache-control')).toBe('private, no-store')
+            secrets.push(Buffer.from(await response.arrayBuffer()))
+            for (const session of ['', reader]) expect((await get(preview + suffix, session)).status).toBe(404)
+          }
+        }
+        for (const phase of ['before', 'after']) {
+          if (phase === 'after') {
+            vi.setSystemTime(Date.now() + 95_000)
+            await check(live, id)
+            expect(await app.prerenderReport(origin)).toEqual(
+              expect.arrayContaining(coverPaths.map((path) => ({ path, status: 'stored' }))),
+            )
+          }
+          await check(live, id)
+          const label = `${dialect} ${choice} ${phase} anonymous revalidation`
+          expect(await success('DraftsApi.get', { target: state.target }, writer)).toEqual(state)
+          await checkCoverExport(app, origin, label, secrets, live)
+        }
+      }
+      try {
+        vi.useFakeTimers({ toFake: ['Date'] })
+        await success('ArticlesApi.create', text, writer)
+        if (dialect === 'Postgres') {
+          // A second connection must see the HTTP write, not just the test runner's migrations.
+          const rows = await Effect.runPromise(
+            Effect.flatMap(Db, (sql) => sql`SELECT slug FROM articles`).pipe(Effect.provide(database({ url: url! }))),
+          )
+          expect(rows).toEqual([{ slug: 'original' }])
+        }
+        await check()
+        const fresh = await success('DraftsApi.get', { target: '' }, writer)
+        const saved = await success(
+          'DraftsApi.save',
+          { ...fresh, draft: { ...text, title: 'private-new-cover-title' } },
+          writer,
+        )
+        secrets.push('private-new-cover-title', 'private-replacement-title')
+        const proposed = await success('DraftsApi.replaceCover', upload(saved, newBytes), writer)
+
+        expect((await get(proposed.cover.previewUrl, writer)).status).toBe(200)
+        for (const session of ['', reader]) expect((await get(proposed.cover.previewUrl, session)).status).toBe(404)
+        await matrix('new', proposed)
+        await success('DraftsApi.discard', proposed, writer)
+        expect((await get(proposed.cover.previewUrl, writer)).status).toBe(404)
+        let first = await success('DraftsApi.get', { target: 'original' }, writer)
+        const staged = await success('DraftsApi.replaceCover', upload(first), writer)
+        const live = (await success('ArticlesApi.update', { slug: 'original', article: text, editor: staged }, writer))
+          .coverUrl
+        expect(live).toMatch(/^\/covers\//)
+        await check(live)
+        for (const suffix of ['', '?w=32']) {
+          const response = await get(live + suffix)
+          expect(response.headers.get('cache-control')).toBe('no-store')
+          expect(response.headers.get('content-type')).toBe(suffix ? 'image/webp' : 'image/png')
+        }
+        const pending = await success('DraftsApi.replaceCover', upload(first, replacementBytes), writer)
+        const preview = pending.cover.previewUrl
+        const id = preview.split('/').pop()
+        for (const session of [writer, reader, ''])
+          for (const suffix of ['', '?w=32']) {
+            const response = await get(preview + suffix, session)
+            expect(response.status).toBe(session === writer ? 200 : 404)
+            expect(response.headers.get('cache-control')).toBe('private, no-store')
+            for (const alias of [
+              `/uploads/article-images/${id}`,
+              `/uploads/article-images%2F${id}`,
+              `/uploads/_sized/32/article-images/${id}.webp`,
+              `/covers/${id}`,
+            ])
+              expect((await get(alias + suffix, session)).status).toBe(404)
+          }
+        for (const session of [reader, '']) {
+          for (const [method, input] of [
+            ['DraftsApi.save', { ...pending, draft: text }],
+            ['DraftsApi.removeCover', pending],
+            ['DraftsApi.keepCover', pending],
+            ['DraftsApi.discard', pending],
+            ['ArticlesApi.update', { slug: 'original', article: text, editor: pending }],
+          ] as const) {
+            expect((await (await rpc(method, input, session)).json()).error._tag).toBe(
+              session ? 'Forbidden' : 'Unauthorized',
+            )
+          }
+          const denied = await rpc('DraftsApi.replaceCover', upload(pending), session)
+          if (session) expect((await denied.json()).error._tag).toBe('Forbidden')
+          else expect(denied.status).toBe(401)
+        }
+        const kept = await success(
+          'DraftsApi.save',
+          { ...pending, draft: { ...text, title: 'private-replacement-title' } },
+          writer,
+        )
+        expect(kept.cover).toEqual(pending.cover)
+        expect(await (await get('/editor/original', writer)).text()).toContain(preview)
+        await matrix('replacement', kept, live)
+        const removal = await success('DraftsApi.removeCover', kept, writer)
+        expect((await success('DraftsApi.get', first, writer)).cover.action).toBe('remove')
+        expect(await (await get('/editor/original', writer)).text()).toContain('Cover will be removed')
+        await matrix('removal', removal, live)
+        const restored = await success('DraftsApi.keepCover', removal, writer)
+        expect(restored.cover.action).toBe('keep')
+        const replacement = await success('DraftsApi.replaceCover', upload(restored), writer)
+        const invalid = await rpc('DraftsApi.replaceCover', upload(replacement, 'fake'), writer)
+        expect(await invalid.json()).toMatchObject({ path: ['cover'], reason: 'wrong-type' })
+        expect(await success('DraftsApi.get', first, writer)).toEqual(replacement)
+        const updated = await success(
+          'ArticlesApi.update',
+          { slug: 'original', article: text, editor: replacement },
+          writer,
+        )
+        await check(updated.coverUrl)
+        const remove = await success('DraftsApi.removeCover', first, writer)
+        await success('ArticlesApi.update', { slug: 'original', article: text, editor: remove }, writer)
+        await check()
+        for (const old of [live, preview, updated.coverUrl])
+          for (const suffix of ['', '?w=32']) expect((await get(old + suffix, writer)).status).toBe(404)
+        for (const method of ['REST', 'My articles']) {
+          const draft = await success('DraftsApi.replaceCover', upload(first), writer)
+          const article = await success(
+            'ArticlesApi.update',
+            { slug: 'original', article: text, editor: draft },
+            writer,
+          )
+          const privateEdit = await success('DraftsApi.replaceCover', upload(first), writer)
+          await check(article.coverUrl, privateEdit.cover.previewUrl.split('/').pop())
+          if (method === 'REST') {
+            const response = await app.fetch(
+              new Request(`${origin}/api/articles/original`, {
+                method: 'DELETE',
+                headers: { authorization: `Token ${writer.slice(writer.indexOf('=') + 1)}` },
+              }),
+            )
+            expect(response.status).toBe(204)
+          } else await success('ArticlesApi.delete', { slug: 'original' }, writer)
+          expect((await get('/api/articles/original')).status).toBe(404)
+          for (const path of [article.coverUrl, privateEdit.cover.previewUrl])
+            for (const suffix of ['', '?w=32']) expect((await get(path + suffix, writer)).status).toBe(404)
+          for (const path of ['/', '/tag/travel', '/de/tag/travel'])
+            expect(await (await get(path)).text()).not.toContain(article.coverUrl)
+          if (method === 'REST') {
+            await success('ArticlesApi.create', text, writer)
+            first = await success('DraftsApi.get', { target: 'original' }, writer)
+          }
+        }
+      } finally {
+        vi.useRealTimers()
+        httpDatabase = ':memory:'
+      }
+    },
+    20000,
+  )
+
   it.skipIf(!url)('creates and reads a tagged article, favorited, followed and commented', async () => {
     const run = testRunner(testAppOn(url!))
     if (dialect === 'Postgres') await run(dropAllTables)

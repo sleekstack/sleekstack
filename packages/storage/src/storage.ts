@@ -32,8 +32,8 @@ export interface StorageService {
   /**
    * The answer to a `GET` of the file at `key`: the file, else 404. A private storage answers 404 unless `request`
    * carries a valid signature from `signedUrl`. Files are sandboxed (no script runs from one) and cached. A PNG, JPEG,
-   * WebP or GIF requested with `?w=<width>` is served as a WebP at most that wide, its width rounded up to one of
-   * `imageWidths`; each size is made once and kept beside the file.
+   * WebP or GIF requested with `?w=<width>` defaults to WebP. Explicit `format=avif` or `format=webp` requires
+   * one positive integer width and returns 422 instead of the original on conversion failure.
    */
   readonly serve: (request: Request, key: Key) => Effect.Effect<Response>
 }
@@ -44,24 +44,24 @@ export class Storage extends Context.Service<Storage, StorageService>()('@sleeks
 const SEGMENT = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/
 
 /** The widths `serve` resizes an image to: a requested `?w=` is rounded up to the next one, so few sizes are kept. */
-export const imageWidths = [16, 32, 48, 64, 96, 128, 256, 384, 640, 750, 828, 1080, 1200, 1920] as const
+export const imageWidths = [16, 32, 48, 64, 96, 128, 256, 384, 400, 640, 750, 800, 828, 1080, 1200, 1920] as const
+
+export const imageWidth = (asked: number) => imageWidths.find((w) => w >= asked) ?? imageWidths[imageWidths.length - 1]
 
 // Where a resized image is kept: a key no `put` may take.
 const SIZED = '_sized'
-const sizedKey = (key: Key, width: number) => `${SIZED}/${width}/${key}.webp`
+const formats = ['webp', 'avif'] as const
+/** Output format of a resized image, independent of the original file type. */
+export type ImageFormat = (typeof formats)[number]
+const sizedKey = (key: Key, width: number, format: ImageFormat) => `${SIZED}/${width}/${key}.${format}`
 const RESIZABLE = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
-// A larger source is refused by `sharp` (a decompression bomb), and the original is served instead.
 const MAX_PIXELS = 40_000_000
 
-/** `data` as a WebP at most `width` wide, else `undefined` when it does not decode. */
-const resize = (data: Uint8Array, width: number) =>
-  sharp(data, { limitInputPixels: MAX_PIXELS })
-    .rotate()
-    .resize({ width, withoutEnlargement: true })
-    .webp({ quality: 75 })
-    .toBuffer()
-    .then((b) => new Uint8Array(b))
-    .catch(() => undefined)
+const resize = (data: Uint8Array, width: number, format: ImageFormat) =>
+  Effect.tryPromise(async () => {
+    const image = sharp(data, { limitInputPixels: MAX_PIXELS }).rotate().resize({ width, withoutEnlargement: true })
+    return (format === 'avif' ? image.avif() : image.webp({ quality: 75 })).toBuffer()
+  })
 
 /** `key`'s segments, when every one is safe. */
 const segmentsOf = (key: string): Effect.Effect<ReadonlyArray<string>, InvalidKey> => {
@@ -165,25 +165,28 @@ const makeStorage = (options: StorageOptions, driver: Driver): StorageService =>
         'cache-control': options.private ? 'private, no-store' : 'public, max-age=31536000, immutable',
       },
     })
-  /**
-   * The image at `key` at most `width` wide: the kept size, else made from the file and kept. A file that does not
-   * decode as an image is served as it is.
-   */
-  const sized = (key: Key, width: number) =>
+  const sized = (key: Key, width: number, explicit: ImageFormat | null) =>
     Effect.gen(function* () {
-      const segments = yield* segmentsOf(sizedKey(key, width))
-      const kept = yield* Effect.promise(() => driver.read(segments))
-      if (kept) return Option.some(answer(kept, 'image/webp'))
+      const format = explicit ?? 'webp'
       const file = yield* get(key)
       if (Option.isNone(file)) return Option.none()
-      const made = yield* Effect.promise(() => resize(file.value.data, width))
-      if (!made) return Option.some(answer(file.value.data, file.value.contentType))
+      if (!RESIZABLE.has(file.value.contentType)) return Option.some(new Response(null, { status: 422 }))
+      const segments = yield* segmentsOf(sizedKey(key, width, format))
+      const kept = yield* Effect.promise(() => driver.read(segments))
+      if (kept) return Option.some(answer(kept, `image/${format}`))
+      const made = yield* resize(file.value.data, width, format).pipe(Effect.orElseSucceed(() => null))
+      if (!made)
+        return Option.some(
+          explicit ? new Response(null, { status: 422 }) : answer(file.value.data, file.value.contentType),
+        )
       yield* mutate(() => driver.write(segments, made))
-      return Option.some(answer(made, 'image/webp'))
+      return Option.some(answer(made, `image/${format}`))
     })
   // A replaced or deleted image's sizes go with it.
   const dropSizes = (key: Key) =>
-    Promise.all(imageWidths.map((w) => driver.remove(sizedKey(key, w).split('/')))).then(() => undefined)
+    Promise.all(
+      imageWidths.flatMap((w) => formats.map((format) => driver.remove(sizedKey(key, w, format).split('/')))),
+    ).then(() => undefined)
   return {
     put: (key, data) =>
       key.startsWith(`${SIZED}/`)
@@ -211,10 +214,26 @@ const makeStorage = (options: StorageOptions, driver: Driver): StorageService =>
     serve: (request, key) =>
       Effect.gen(function* () {
         if (options.private && !(yield* validSignature(request, key))) return new Response(null, { status: 404 })
-        const asked = Number(new URL(request.url).searchParams.get('w'))
-        if (asked > 0 && RESIZABLE.has(contentTypeOf(key))) {
-          const width = imageWidths.find((w) => w >= asked) ?? imageWidths[imageWidths.length - 1]
-          const image = yield* withKey(key, sized(key, width)).pipe(Effect.orElseSucceed(() => Option.none<Response>()))
+        if (key.startsWith(`${SIZED}/`)) return new Response(null, { status: 404 })
+        const params = new URL(request.url).searchParams
+        const format = params.get('format')
+        const raw = params.get('w')
+        const asked = Number(raw)
+        if (
+          format !== null &&
+          ((format !== 'avif' && format !== 'webp') ||
+            params.getAll('format').length !== 1 ||
+            params.getAll('w').length !== 1 ||
+            !/^[0-9]+$/.test(raw ?? '') ||
+            !Number.isSafeInteger(asked) ||
+            asked <= 0)
+        )
+          return new Response(null, { status: 400 })
+        if (asked > 0 && (format || RESIZABLE.has(contentTypeOf(key)))) {
+          const width = imageWidth(asked)
+          const image = yield* withKey(key, sized(key, width, format)).pipe(
+            Effect.orElseSucceed(() => Option.none<Response>()),
+          )
           return Option.getOrElse(image, () => new Response(null, { status: 404 }))
         }
         const file = yield* get(key).pipe(Effect.orElseSucceed(() => Option.none<StoredFile>()))

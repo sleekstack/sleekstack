@@ -1,7 +1,28 @@
-import { Base } from '@sleekstack/router'
-import { Effect } from 'effect'
+import { Base, Locale } from '@sleekstack/router'
+import { Effect, Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
-import { messages, negotiate, translator } from '../index'
+import { catalog, messages, negotiate, supportedChoice, translator } from '../index'
+
+it('rejects duplicate task messages before building a catalog', () => {
+  expect(() =>
+    catalog([
+      ['editor.title', 'Title'],
+      ['editor.title', 'Other'],
+    ]),
+  ).toThrow(/editor.title/)
+})
+
+it('decodes only exact supported choices, not regional preferences', () => {
+  const decode = Schema.decodeUnknownOption(supportedChoice(['en', 'de']))
+  expect(['en', 'de', 'de-AT', 'DE', '', null].map((v) => decode(v)._tag)).toEqual([
+    'Some',
+    'Some',
+    'None',
+    'None',
+    'None',
+    'None',
+  ])
+})
 
 const en = {
   hello: 'Hello, {name}',
@@ -29,7 +50,12 @@ describe('translator', () => {
 })
 
 describe('messages', () => {
-  const de = { hello: 'Hallo, {name}', articles: { one: 'ein Artikel', other: '{count} Artikel' } }
+  const de = { hello: 'Hallo, {name}', articles: { one: '{count} Artikel', other: '{count} Artikel' } }
+
+  it('uses the mapped locale even without a Base', () => {
+    const m = messages('en', en, { de })
+    expect(Effect.runSync(Effect.provideService(m.use, Locale, 'de')).t('hello', { name: 'A' })).toBe('Hallo, A')
+  })
 
   it('takes the render locale from the router Base', () => {
     const m = messages('en', en, { de })
@@ -38,6 +64,8 @@ describe('messages', () => {
   })
 
   it.each([
+    ['a missing plural form', { ...de, articles: { other: '{count} Artikel' } }],
+    ['a changed plural variable', { ...de, articles: { ...de.articles, one: '{n} Artikel' } }],
     ['a missing key', { hello: 'Hallo, {name}' }],
     ['an unknown key', { ...de, bye: 'Tschüss' }],
     ['a changed variable', { ...de, hello: 'Hallo, {nom}' }],

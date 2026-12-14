@@ -1,18 +1,23 @@
 /** @jsxImportSource @sleekstack/ui */
+import { Result } from '@sleekstack/core'
 import { type DraftSpec, useDraft } from '@sleekstack/model'
 import { useThrottler } from '@sleekstack/pacer'
 import { useLoader } from '@sleekstack/router'
-import { useAction, useAtomValue, useEffect, useFormStatus, useRef, useSetAtom } from '@sleekstack/ui'
-import { Effect, Fiber, Option, Schema } from 'effect'
+import { multipartPost } from '@sleekstack/start/client'
+import { Image, useLocal, useAction, useAtomValue, useEffect, useFormStatus, useRef, useSetAtom } from '@sleekstack/ui'
+import { Cause, Effect, Fiber, Option, Schema } from 'effect'
 import { ArticlesApi, DraftsApi } from 'virtual:sleek/rpc'
 import {
   type Article,
   type ArticleDraft,
+  type DraftRef,
+  type EditorState,
   ArticleRecord,
   type NewArticle,
   pushWritten,
   useArticle,
 } from '../../../modules/articles'
+import { useTask } from '../../_messages'
 import { Field } from '../../../modules/shared/field'
 import { ErrorList, errorsOf, toPage } from '../../../modules/shared/form'
 import { editable, savedDraft } from '../../../modules/shared/loaders'
@@ -53,26 +58,57 @@ const AUTOSAVE_MS = 1000
  * edit is autosaved to that draft, which only the author reads; only Publish Article sends the article, and a publish
  * lands on the saved article.
  */
-const Editor = function* ({ article, saved }: { article: Article | null; saved: ArticleDraft | null }) {
+const Editor = function* ({ article, saved }: { article: Article | null; saved: EditorState }) {
+  const { t, failure } = yield* useTask
   const api = yield* ArticlesApi
   const drafts = yield* DraftsApi
-  const runtime = yield* Effect.context<never>()
-  const target = article?.slug ?? ''
-  const draft = yield* useDraft(EditorDraft, Option.fromNullishOr(saved ?? article))
+  const runtime = yield* Effect.context<DraftsApi>()
+  const draft = yield* useDraft(EditorDraft, Option.fromNullishOr(saved.draft ?? article))
+  const acknowledged = yield* useRef(saved)
+  const [cover, setCover] = yield* useLocal(saved.cover)
+  const [message, setMessage] = yield* useLocal('')
+  const blocked = yield* useRef<'cover' | 'text' | 'conflict'>()
+  const reference = (): DraftRef => {
+    const { target, articleId, revision } = acknowledged.current!
+    return { target, articleId, revision }
+  }
   const saving = yield* useRef<Fiber.Fiber<void>>(null)
   const publishing = yield* useRef(false)
+  const enqueue = (
+    write: (ref: DraftRef) => Effect.Effect<EditorState, { _tag: string }, DraftsApi>,
+    image = false,
+  ) => {
+    if (publishing.current) return
+    const previous = saving.current
+    saving.current = Effect.runForkWith(runtime)(
+      Effect.gen(function* () {
+        if (previous) yield* Fiber.await(previous)
+        if (image) setMessage(t('editor.savingCover'))
+        const result = yield* Effect.result(write(reference()))
+        if (result._tag === 'Failure') {
+          if (result.failure._tag === 'DraftConflict') {
+            blocked.current = 'conflict'
+            setMessage(t('editor.conflict'))
+          } else if (image) {
+            blocked.current = 'cover'
+            setMessage(result.failure._tag === 'UploadError' ? t('editor.invalidCover') : t('editor.coverFailed'))
+          } else if (!blocked.current) {
+            blocked.current = 'text'
+            setMessage(t('editor.draftFailed'))
+          }
+          return
+        }
+        acknowledged.current = result.success
+        if (image) setCover(result.success.cover)
+        if (image || blocked.current === 'text') {
+          blocked.current = null
+          setMessage('')
+        }
+      }),
+    )
+  }
   const autosave = yield* useThrottler(
-    (fields: ArticleDraft) => {
-      // The throttler can also flush on unmount, after Publish has dropped the draft.
-      if (publishing.current) return
-      const previous = saving.current
-      saving.current = Effect.runForkWith(runtime)(
-        Effect.andThen(
-          previous ? Fiber.await(previous) : Effect.void,
-          Effect.ignore(drafts.save({ target, draft: fields })),
-        ),
-      )
-    },
+    (fields: ArticleDraft) => enqueue((ref) => drafts.save({ ...ref, draft: fields })),
     { wait: AUTOSAVE_MS },
   )
   // Follows every field: an edit (not the seed) is saved, never published.
@@ -98,30 +134,118 @@ const Editor = function* ({ article, saved }: { article: Article | null; saved: 
       publishing.current = true
       if (saving.current) yield* Fiber.await(saving.current)
       const dto = yield* draft.toDto()
+      if (blocked.current) return yield* Effect.fail({ _tag: 'SaveFailed' } as const)
+      if (!reference().revision)
+        acknowledged.current = yield* drafts.save({ ...reference(), draft: { ...dto, tagList: dto.tagList ?? [] } })
+      const editor = reference()
       return yield* article
-        ? Effect.tap(api.update({ slug: article.slug, article: dto }), (a) =>
+        ? Effect.tap(api.update({ slug: article.slug, article: dto, editor }), (a) =>
             Effect.andThen(pushWritten(a), a.slug === article.slug ? Effect.void : ArticleRecord.evict(article.slug)),
           )
-        : Effect.tap(api.create(dto), pushWritten)
-    }).pipe(Effect.onError(() => Effect.sync(() => (publishing.current = false)))),
+        : Effect.tap(api.create({ ...dto, editor }), pushWritten)
+    }).pipe(
+      Effect.tapError((error) =>
+        Effect.sync(() => {
+          if (error._tag === 'DraftConflict') setMessage(t('editor.conflict'))
+        }),
+      ),
+      Effect.onError(() => Effect.sync(() => (publishing.current = false))),
+    ),
   )
   const { pending } = yield* useFormStatus(published)
   const outcome = yield* useAtomValue(published)
+  const publishError = Result.isFailure(outcome)
+    ? Option.getOrUndefined(Cause.findErrorOption(outcome.cause))
+    : undefined
+  const reportedInStatus = publishError?._tag === 'SaveFailed' || publishError?._tag === 'DraftConflict'
   return (
     <div class="editor-page">
       <div class="container page">
         <div class="row">
           <div class="col-md-10 offset-md-1 col-xs-12">
-            <ErrorList errors={errorsOf(outcome)} />
+            {saved.draft && <p>{t('editor.saved')}</p>}
+            {!reportedInStatus && <ErrorList errors={errorsOf(outcome, failure)} />}
             <form action={toPage(published, publish, (a) => articleHref(a.slug))}>
-              <fieldset disabled={pending}>
-                <Field value={draft.field('title')} placeholder="Article Title" />
-                <Field value={draft.field('description')} placeholder="What's this article about?" />
+              <fieldset disabled={pending} style="min-width:0">
+                <Field value={draft.field('title')} placeholder={t('editor.title')} />
+                <Field value={draft.field('description')} placeholder={t('editor.description')} />
+                <fieldset class="form-group" style="min-width:0">
+                  {article?.coverUrl && (
+                    <figure>
+                      <figcaption>{t('editor.publishedCover')}</figcaption>
+                      <Image
+                        src={article.coverUrl}
+                        alt={t('editor.publishedCover')}
+                        width={320}
+                        height={160}
+                        style="display:block;max-width:100%;object-fit:contain"
+                      />
+                    </figure>
+                  )}
+                  <label for="cover" style="cursor:pointer">
+                    {t('editor.cover')}
+                  </label>
+                  <input
+                    id="cover"
+                    name="cover"
+                    class="form-control"
+                    type="file"
+                    accept="image/png,image/jpeg,image/gif,image/webp"
+                    style="cursor:pointer;min-height:44px;max-width:100%"
+                    onChange={(event) => {
+                      const file = event.currentTarget.files?.[0]
+                      if (!file) return
+                      event.currentTarget.value = ''
+                      autosave.flush()
+                      enqueue((ref) => {
+                        const data = new FormData()
+                        for (const [field, value] of Object.entries(ref)) data.set(field, value)
+                        data.set('cover', file)
+                        return multipartPost(DraftsApi, 'replaceCover', data)
+                      }, true)
+                    }}
+                  />
+                  {cover.action === 'replace' && (
+                    <figure>
+                      <figcaption>{t('editor.privateCover')}</figcaption>
+                      <Image
+                        src={cover.previewUrl}
+                        alt={t('editor.draftCover')}
+                        width={320}
+                        height={160}
+                        style="display:block;max-width:100%;object-fit:contain"
+                      />
+                    </figure>
+                  )}
+                  {cover.action === 'remove' && <p>{t('editor.removing')}</p>}
+                  {article?.coverUrl && cover.action !== 'remove' && (
+                    <button
+                      class="btn btn-outline-danger"
+                      type="button"
+                      style="cursor:pointer;min-height:44px;max-width:100%;white-space:normal"
+                      onClick={() => enqueue((ref) => drafts.removeCover(ref), true)}
+                    >
+                      {t('editor.removeCover')}
+                    </button>
+                  )}{' '}
+                  {(cover.action !== 'keep' || blocked.current === 'cover') && (
+                    <button
+                      class="btn btn-outline-secondary"
+                      type="button"
+                      style="cursor:pointer;min-height:44px;max-width:100%;white-space:normal"
+                      onClick={() => enqueue((ref) => drafts.keepCover(ref), true)}
+                    >
+                      {article?.coverUrl ? t('editor.keepCover') : t('editor.noCover')}
+                    </button>
+                  )}
+                  <div role="status">{message}</div>
+                </fieldset>
                 <fieldset class="form-group">
                   <textarea
                     class="form-control"
                     rows={8}
-                    placeholder="Write your article (in markdown)"
+                    placeholder={t('editor.body')}
+                    aria-label={t('editor.body')}
                     value={draft.field('body')}
                     onInput={(e) => setBody(e.currentTarget.value)}
                   />
@@ -130,7 +254,8 @@ const Editor = function* ({ article, saved }: { article: Article | null; saved: 
                   <input
                     class="form-control tag-input"
                     type="text"
-                    placeholder="Enter tags"
+                    placeholder={t('editor.tag')}
+                    aria-label={t('editor.tag')}
                     value={draft.field('tag')}
                     onInput={(e) => setTag(e.currentTarget.value)}
                     onKeyDown={(e) => {
@@ -143,21 +268,22 @@ const Editor = function* ({ article, saved }: { article: Article | null; saved: 
                     }}
                   />
                   <div class="tag-list">
-                    {tagList.map((t) => (
-                      <span key={t} class="tag-default tag-pill">
-                        <i
+                    {tagList.map((tag) => (
+                      <span key={tag} class="tag-default tag-pill">
+                        <button
                           class="ion-close-round"
-                          role="button"
-                          aria-label={`Remove ${t}`}
-                          onClick={() => setTags(tagList.filter((x) => x !== t))}
-                        ></i>
-                        {t}
+                          type="button"
+                          style="border:0;background:none;color:inherit;padding:0;cursor:pointer"
+                          aria-label={t('editor.remove', { tag })}
+                          onClick={() => setTags(tagList.filter((x) => x !== tag))}
+                        ></button>
+                        {tag}
                       </span>
                     ))}
                   </div>
                 </fieldset>
                 <button class="btn btn-lg pull-xs-right btn-primary" type="submit">
-                  Publish Article
+                  {t('editor.publish')}
                 </button>
               </fieldset>
             </form>
@@ -168,15 +294,19 @@ const Editor = function* ({ article, saved }: { article: Article | null; saved: 
   )
 }
 
-// A draft that could not be loaded opens the editor without it.
 const useSaved = Effect.orElseSucceed(useLoader(savedDraft), () => null)
 
 export const NewArticlePage = function* () {
-  return <Editor article={null} saved={yield* useSaved} />
+  const saved = yield* useSaved
+  const { t } = yield* useTask
+  if (!saved) return <div class="container page">{t('editor.failed')}</div>
+  return <Editor article={null} saved={saved} />
 }
 
 export const EditArticlePage = function* () {
   const a = yield* Effect.result(useLoader(editable))
-  if (a._tag === 'Failure') return <div class="container page">The article could not be loaded: try again.</div>
-  return <Editor article={yield* useArticle(a.success)} saved={yield* useSaved} />
+  const { t } = yield* useTask
+  const saved = yield* useSaved
+  if (a._tag === 'Failure' || !saved) return <div class="container page">{t('editor.failed')}</div>
+  return <Editor article={yield* useArticle(a.success)} saved={saved} />
 }

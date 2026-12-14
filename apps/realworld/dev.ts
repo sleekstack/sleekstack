@@ -29,8 +29,12 @@ export const devMiddleware =
     if (!req.url) return next()
     const url = req.url
     const forward = async () => {
-      const response = await (await load()).fetch(toRequest(req))
-      send(response.headers.has(HEAD_HEADER) ? inDocument(response, await documentOf(url)) : response, res)
+      const app = await load()
+      const response = await app.fetch(toRequest(req))
+      send(
+        response.headers.has(HEAD_HEADER) ? inDocument(response, await documentOf(url), app.publicTransfer) : response,
+        res,
+      )
     }
     Promise.resolve()
       .then(() => forStart(req, new URL(url, 'http://x').pathname, isControllerPath))

@@ -23,6 +23,11 @@ import type { HydratingCell } from './pending'
 import { Store } from './reactive'
 import { checkAttr, checkTag, TEXT_SEPARATOR } from './string'
 
+/** Finish swaps before the router selects which server tree to hydrate. */
+export const applyStreamed = (container: Element): void => {
+  container.querySelectorAll<HTMLTemplateElement>('template[data-sleek-swap]').forEach(swapIn)
+}
+
 /** `hydrateMount` on a container that a `mount` or `hydrateMount` already rendered into. */
 export class HydrateConflict extends Data.TaggedError('HydrateConflict')<{ readonly container: Element }> {}
 
@@ -231,8 +236,7 @@ export const hydrateMount = async <E, A, LE = never>(
 ): Promise<Mounted> => {
   const { container, onError } = opts
   if (owned(container)) throw new HydrateConflict({ container })
-  // Streamed boundaries whose script did not run (no scripts, or a policy that blocks them) are put in place now.
-  container.querySelectorAll<HTMLTemplateElement>('template[data-sleek-swap]').forEach(swapIn)
+  applyStreamed(container)
   const p = readPayload(container, onError)
   if (p) app = Effect.andThen(seed(p, onError), app) as typeof app
   let broken = false

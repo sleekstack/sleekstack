@@ -8,7 +8,7 @@ description: A Cache in memory or the database, with TTL and tags, and rate limi
 | Store           | Where it keeps entries                                                                       |
 | --------------- | -------------------------------------------------------------------------------------------- |
 | `memoryCache`   | This process's memory: fast, lost on restart, not shared between processes                   |
-| `databaseCache` | The app's database (`sleek_cache` and `sleek_cache_tags`, created when missing): shared by every process on it |
+| `databaseCache` | The app's database: entries, tags, generations and refresh ownership are shared by all processes using it |
 
 The app exports its store from a Layer File:
 
@@ -26,17 +26,35 @@ A Service takes the `Cache` among its dependencies and calls `this.cache.cached`
 
 ## Shared pages
 
-A page that exports `revalidate` (seconds) is a shared page: signed-out visitors get one render of it from the `Cache`, rendered again once it expires. `revalidate = false` keeps it until something revalidates it. `start` turns this on with `pageCache`: the `Cache` Tag and the session cookies.
+A Page that exports `revalidate` or `staticParams` shares a signed-out render through the `Cache`. Set `pageCache.stale` in `start` to let visitors read the previous copy while the server refreshes it. The default is zero: the first visit after expiry starts a new render. `revalidate = false` keeps the existing one-year limit without extra stale time.
+
+On a direct visit to Home or a tag page with no saved copy, Conduit sends the header and Loading page while the article list loads. Another visitor can start a separate render. Neither visitor can read a partially saved page.
+
+When the stream finishes, `start` saves the initial head, the HTML with its Metadata updates and the matching Loader data together. The next visit replays that response without running the feed Loader again. Freshness starts when the render finishes. Refresh and prerender consume the whole stream even without a visitor.
+
+A disconnect, failed Loader, redirect, missing page or cookie write prevents storage. This includes failures that the Page handles and missing pages that replace the Loading page after the server has sent status 200. If an author publishes an article during a render, the earlier stream can finish for its reader but cannot restore the invalidated copy in either built-in store.
+
+Conduit uses 60 seconds of freshness and 30 seconds of stale time. At second 60, the first signed-out visit starts one refresh. Other visitors can read the previous copy until second 90. At second 90 they wait for a current result or receive an error. A failed refresh does not extend either deadline. A successful refresh starts a new minute when the render finishes.
 
 - A request carrying a session cookie never reads or writes a shared page. It gets its own render, sent with `Cache-Control: private, no-store`.
-- A shared page is rendered with no cookies at all, and only a 200 that sets no cookie is kept. Its HTML and the loader data inside it are the same for every visitor.
+- The server renders a clean GET without visitor cookies or credentials. It stores the HTML and matching Loader data together only after a complete public 200 response that sets no cookie.
 - `revalidatePath(...paths)` drops the shared pages at those paths, so the next signed-out visitor gets a fresh render. Every shared page carries the tag `page`, so `invalidate('page')` drops them all.
+
+Both built-in stores use `pageVersions` to coordinate refreshes and prevent an unfinished render from restoring an invalidated copy.
+
+If your custom store has only `get` and `set`, leave `pageCache.stale` unset or set it to `0`. After expiry the server renders again instead of serving the old copy. No migration is required. Versioned preparation needs `pageVersions.read` and `commit`. For a positive `stale` value, also implement `claim`, `renew` and `release`. The server rejects the setting if any of these five operations are missing.
 
 The app shares the home page for a minute:
 
 <include>../../../realworld/app/(home)/page.tsx</include>
 
-and each tag page. A page's `staticParams` lists the params to render ahead of any visitor: `sleekstack prerender` renders those paths into the cache, and `start`'s `prerender()` does the same in code. A page with `staticParams` and no `revalidate` is kept until revalidated.
+## Prerender Home and selected tags
+
+Run `sleekstack prerender` before the first visit. Home supplies one empty parameter set. The tag Page selects popular tags once. With `pageCache.prerenderLocales`, Conduit prepares each path in English and German. For `travel`, the four paths are `/`, `/de`, `/tag/travel` and `/de/tag/travel`. All four use the same 60-second interval as live visits. A Page with only `staticParams` uses the one-year limit of `revalidate = false`.
+
+Without `prerenderLocales`, the command prepares unprefixed paths only. In Locale domain mode, run it once per configured origin. In Locale segment mode, Conduit sets `pageCache.origin` to `PUBLIC_CONDUIT_URL`. A different command origin fails. If the app does not set an origin, pass the public origin to the command.
+
+`app.prerender()` returns only the paths stored. `app.prerenderReport()` returns a `stored` or `failed` result for each path. An empty feed can succeed. If publication invalidates a path during rendering, the result is `failed` with reason `invalidated`. The command keeps successful copies, reports failed paths on stderr and exits nonzero. If `staticParams` fails, discovery fails instead of reporting an empty selection.
 
 <include>../../../realworld/app/(home)/tag/[tag]/page.tsx</include>
 

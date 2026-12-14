@@ -217,6 +217,7 @@ export function analyzeComponents(opts: { readonly project: string }): Component
     | {
         readonly names: ReadonlySet<ts.Symbol>
         readonly props: ReadonlySet<ts.Symbol>
+        readonly prop: string
         readonly nodes: UiNode[]
         used: boolean
       }
@@ -228,7 +229,7 @@ export function analyzeComponents(opts: { readonly project: string }): Component
     const hit = ts.isIdentifier(e)
       ? slot.names.has(sym(e)!)
       : ts.isPropertyAccessExpression(e) &&
-        e.name.text === 'children' &&
+        e.name.text === slot.prop &&
         ts.isIdentifier(e.expression) &&
         slot.props.has(sym(e.expression)!)
     if (!hit) return undefined
@@ -592,14 +593,9 @@ export function analyzeComponents(opts: { readonly project: string }): Component
     const all = fs
       .readdirSync(dir, { recursive: true, encoding: 'utf8' })
       .map((f) => f.split(path.sep).join('/'))
-      // Slot folders (`@name`) hold no routes: their intercepting pages are not in `pages`.
-      .filter(
-        (f) =>
-          ROUTE_FILE.test(f) &&
-          !f.endsWith('.d.ts') &&
-          !f.split('/').some((s) => s.startsWith('_') || s.startsWith('@')),
-      )
-    const named = (name: string) => all.filter((f) => path.posix.basename(f).replace(ROUTE_FILE, '') === name)
+      .filter((f) => ROUTE_FILE.test(f) && !f.endsWith('.d.ts') && !f.split('/').some((s) => s.startsWith('_')))
+    const main = all.filter((f) => !f.split('/').some((s) => s.startsWith('@')))
+    const named = (name: string) => main.filter((f) => path.posix.basename(f).replace(ROUTE_FILE, '') === name)
     const layouts = new Map(named('layout').map((f) => [path.posix.dirname(f), `${base}/${f}`]))
     const errors = new Set(named('error').map((f) => path.posix.dirname(f)))
     const globalError = named('global-error').some((f) => !f.includes('/'))
@@ -608,12 +604,37 @@ export function analyzeComponents(opts: { readonly project: string }): Component
       return ['.', ...dirs.map((_, i) => dirs.slice(0, i + 1).join('/'))]
     }
     const caught = (f: string): Caught => (globalError ? 'all' : dirsOf(f).some((d) => errors.has(d)) ? 'page' : 'none')
-    return new Map(
+    const slots = new Map<string, { owner: string; name: string; pattern: string; layouts: string[]; caught: Caught }>()
+    for (const f of all) {
+      const parts = f.split('/')
+      const at = parts.findIndex((s) => s.startsWith('@'))
+      if (at < 0 || !/^page\.[jt]sx?$/.test(parts.at(-1)!) || /^\(\.{1,3}\).+/.test(parts[at + 1]!)) continue
+      const ancestors = dirsOf(f).slice(0, at + 1)
+      const owner = layouts.get(ancestors.at(-1)!)
+      const segments = parts
+        .slice(0, -1)
+        .filter((s, i) => i !== at && !s.startsWith('('))
+        .map((s) =>
+          s
+            .replace(/^\[\[\.\.\.(\w+)\]\]$/, '*$1?')
+            .replace(/^\[\.\.\.(\w+)\]$/, '*$1')
+            .replace(/^\[(\w+)\]$/, ':$1'),
+        )
+      slots.set(`${base}/${f}`, {
+        owner: owner ? path.posix.relative(base, owner) : '',
+        name: parts[at]!.slice(1),
+        pattern: `/${segments.join('/')}`,
+        layouts: ancestors.flatMap((d) => layouts.get(d) ?? []),
+        caught: globalError || ancestors.slice(0, -1).some((d) => errors.has(d)) ? 'all' : 'none',
+      })
+    }
+    const pages = new Map(
       named('page').map((f) => [
         `${base}/${f}`,
         { layouts: dirsOf(f).flatMap((d) => layouts.get(d) ?? []), caught: caught(f) },
       ]),
     )
+    return { pages, slots }
   }
   /** The `typeof import('./x')` of a `Page<typeof import('./x')>` type in `routes.gen.d.ts`. */
   const pageImport = (t: ts.TypeNode | undefined) => {
@@ -670,7 +691,7 @@ export function analyzeComponents(opts: { readonly project: string }): Component
         },
       ]
     })
-    const files = routeFiles(path.dirname(d.getSourceFile().fileName))
+    const { pages: files, slots } = routeFiles(path.dirname(d.getSourceFile().fileName))
     const rel = (f: string) => path.relative(root, f)
     const listed = new Set(pages.map((x) => x.file))
     const unlisted = [...files.keys()].filter((f) => !listed.has(f))
@@ -682,8 +703,45 @@ export function analyzeComponents(opts: { readonly project: string }): Component
         ? []
         : [`${rel(f)} has layouts [${have.map(rel).join(', ')}] where the files give [${want.map(rel).join(', ')}]`]
     })
+    const block = d.parent.parent.parent
+    const inventory =
+      ts.isModuleBlock(block) &&
+      block.statements.find(
+        (s): s is ts.TypeAliasDeclaration => ts.isTypeAliasDeclaration(s) && s.name.text === 'SlotPages',
+      )
+    const entries = inventory && ts.isTupleTypeNode(inventory.type) ? inventory.type.elements : []
+    const layoutsByFile = new Map(pages.flatMap((p) => p.layouts.map((l) => [l.file, l] as const)))
+    const candidates = entries.flatMap((entry) => {
+      const fields = ts.isTupleTypeNode(entry) ? entry.elements : []
+      const arg = fields[3]
+      const module = arg && ts.isImportTypeNode(arg) && routeModule(arg)
+      if (!module) {
+        missing.push(entry.getText())
+        return []
+      }
+      const source = module.valueDeclaration!.getSourceFile().fileName
+      const slot = slots.get(source)
+      const values = fields
+        .slice(0, 3)
+        .map((t) => (ts.isLiteralTypeNode(t) && ts.isStringLiteral(t.literal) ? t.literal.text : undefined))
+      if (!slot || !slot.owner || slot.owner !== values[0] || slot.name !== values[1] || slot.pattern !== values[2]) {
+        chains.push(`invalid Slot ${entry.getText()}`)
+        return []
+      }
+      slots.delete(source)
+      const layouts = slot.layouts.flatMap((f, i) => {
+        const layout = layoutsByFile.get(f)
+        if (!layout) {
+          missing.push(rel(f))
+          return []
+        }
+        return [{ ...layout, prop: i === slot.layouts.length - 1 ? slot.name : 'children' }]
+      })
+      return [{ name: `Slot ${slot.name}`, module, layouts, at: entry, caught: slot.caught }]
+    })
+    unlisted.push(...slots.keys())
     if (!(missing.length || unlisted.length || chains.length))
-      return pages.map((x) => ({ ...x, caught: files.get(x.file)!.caught }))
+      return [...pages.map((x) => ({ ...x, caught: files.get(x.file)!.caught })), ...candidates]
     return fail(
       d,
       `${file} disagrees with the app directory${missing.length ? `; it names missing ${missing.join(', ')}` : ''}${
@@ -702,14 +760,14 @@ export function analyzeComponents(opts: { readonly project: string }): Component
    */
   const filePage = (
     page: { readonly name: string; readonly module: ts.Symbol },
-    layouts: ReadonlyArray<{ readonly name: string; readonly module: ts.Symbol }>,
+    layouts: ReadonlyArray<{ readonly name: string; readonly module: ts.Symbol; readonly prop?: string }>,
     at: ts.Node,
     caught: Caught,
   ): UiNode[] => {
     const all = (children: UiNode[]): UiNode[] => [{ kind: 'catch', tag: CATCH_ALL, children, ...loc(at) }]
     const render = guarded(() => defaultElement(page.module, at, page.name))
     const wrapped = layouts.reduceRight(
-      (inner, l) => guarded(() => layoutElement(l.module, at, l.name, inner)),
+      (inner, l) => guarded(() => layoutElement(l.module, at, l.name, inner, l.prop)),
       caught === 'page' ? all(render) : render,
     )
     return [
@@ -717,8 +775,8 @@ export function analyzeComponents(opts: { readonly project: string }): Component
       ...(caught === 'all' ? all(wrapped) : wrapped),
     ]
   }
-  /** Layout module `mod`'s default export rendered with `inner` at its `children`; beside it when it never renders them. */
-  const layoutElement = (mod: ts.Symbol, at: ts.Node, name: string, inner: UiNode[]): UiNode[] => {
+  /** Insert the Page at `children`, or a Slot candidate at its named prop, inside any local providers. */
+  const layoutElement = (mod: ts.Symbol, at: ts.Node, name: string, inner: UiNode[], prop = 'children'): UiNode[] => {
     const d = checker.getExportsOfModule(mod).find((x) => x.escapedName === 'default')?.declarations?.[0]
     const tag =
       d && ts.isExportAssignment(d)
@@ -733,12 +791,12 @@ export function analyzeComponents(opts: { readonly project: string }): Component
     if (param && ts.isObjectBindingPattern(param))
       for (const el of param.elements) {
         const sym = ts.isIdentifier(el.name) ? checker.getSymbolAtLocation(el.name) : undefined
-        if (sym && (el.propertyName ?? el.name).getText() === 'children') names.add(sym)
+        if (sym && (el.propertyName ?? el.name).getText() === prop) names.add(sym)
       }
     const propsSym = param && ts.isIdentifier(param) ? checker.getSymbolAtLocation(param) : undefined
     if (propsSym) props.add(propsSym)
     const outer = slot
-    const mine = { names, props, nodes: inner, used: false }
+    const mine = { names, props, prop, nodes: inner, used: false }
     slot = mine
     try {
       const nodes = defaultElement(mod, at, name)

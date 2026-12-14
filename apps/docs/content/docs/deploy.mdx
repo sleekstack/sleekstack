@@ -3,7 +3,7 @@ title: Deploy
 description: sleekstack build makes a standalone Node server of the app, and the realworld app ships it as a Docker image.
 ---
 
-`sleekstack build` makes two folders. `dist/client` is the browser build. `dist/server/index.js` is `server.ts` and everything it imports in one file: `node dist/server/index.js` serves the app on `PORT` (default 3000). The app's own `dependencies` stay imports, read from its `node_modules` when it runs; everything else, the workspace packages and their dependencies included, is bundled. A native package (`sharp`, `@resvg/resvg-js`) cannot be bundled, so the app lists it.
+`sleekstack build` makes two folders. `dist/client` is the browser build. `dist/server` contains the web and Worker entries and their shared chunks. Deploy both folders in full. `node dist/server/index.js` serves the app on `PORT` (default 3000) and runs Jobs and Schedules by default. The app's own `dependencies` stay imports, read from its `node_modules` when it runs; everything else, the workspace packages and their dependencies included, is bundled. A native package (`sharp`, `@resvg/resvg-js`) cannot be bundled, so the app lists it.
 
 The server is `serve` from `@sleekstack/start/node`. A GET for a file of `dist/client` answers with it, and the files under `/assets/`, whose names carry their hash, are cached for a year. Every other request goes to `app.fetch`, and each page goes out inside the built `index.html`: its head tags in the document head, its `Content-Language` on `<html lang>`, its body streamed into `<div id="app">`. The dev server wraps pages the same way:
 
@@ -13,15 +13,37 @@ The app's scripts build it and start it:
 
 <include>../../../realworld/package.json</include>
 
+## Separate Worker
+
+Use the same release, production dependencies, `CONDUIT_DB`, `CONDUIT_SECRET`, `SLEEK_RUNTIME_PUBLIC`, `PUBLIC_CONDUIT_URL` and Mail settings for both processes. Share a persistent SQLite file on one host or use the same Postgres database. Do not use `:memory:`.
+
+For live [Channel updates](/docs/realtime#share-channels-across-processes) from the Worker, set `CONDUIT_REALTIME_POSTGRES_URL` on web and Worker to the same session-capable Postgres database. Without it, the bell picks up changes from other processes on reconnect or at the next snapshot check (every 30 seconds by default).
+
+1. Start web with `SLEEK_JOBS_WORKER=false node dist/server/index.js`. Web can queue Jobs while the Worker is down. On a new database, wait for `/healthz` to succeed before you start Workers.
+2. Start `node dist/server/worker.js` and wait for `Worker ready`. It opens no HTTP port. With Docker, use the same `/data` volume for SQLite and pass `--no-healthcheck` to `docker run` for the Worker only. Keep the web health check.
+3. Send `SIGTERM` or `SIGINT` between Jobs to stop the Worker. Pending Jobs and retry times stay in the database. [Jobs](/docs/jobs) explains when Mail can be sent twice.
+
 ## HTTPS reverse proxy
 
-If a reverse proxy terminates HTTPS, set `SLEEK_PUBLIC_ORIGIN` when you start the standalone server, for example `https://conduit.example`. With a custom Node entry, pass the same value as `serve`'s `publicOrigin` option. Include the port if it is not the default. Do not include a path, query, credentials, or fragment.
+For a single origin, if a reverse proxy terminates HTTPS, set `SLEEK_PUBLIC_ORIGIN` when you start the standalone server, for example `https://conduit.example`. With a custom Node entry, pass the same value as `serve`'s `publicOrigin` option. Include the port if it is not the default. Do not include a path, query, credentials, or fragment.
 
 Node still listens over HTTP. The adapter uses the configured origin for request URLs and does not trust forwarded host or protocol headers. Same-origin checks still apply. Keep the Node port private so requests must pass through the proxy. Without a configured origin, the adapter uses the direct HTTP origin.
 
+### Locale domains
+
+To serve [English and German on separate hosts](/docs/i18n#locale-domains), route both hosts to the same web process. Preserve the public `Host` header, including any nondefault port. Node checks it before serving files or applying redirects. It ignores forwarded host headers and returns 400 for an unknown authority.
+
+Set `SLEEK_RUNTIME_PUBLIC=PUBLIC_CONDUIT_URL,PUBLIC_CONDUIT_DE_URL` on web and Worker. Set `PUBLIC_CONDUIT_URL` to the English HTTPS origin and `PUBLIC_CONDUIT_DE_URL` to the German HTTPS origin. Clear `SLEEK_PUBLIC_ORIGIN`, including any pin inherited from the Docker image. Restart both processes. Conduit rejects a single pin with two origins.
+
+<include>../../../realworld/modules/shared/services/config.ts</include>
+
+Shared pages keep separate HTML and Loader data for each host, language, path and ordered query. Publishing an article invalidates Home and the affected tag pages on both hosts. To prepare pages before traffic arrives, run `sleekstack prerender` once per host with its HTTPS origin as the argument.
+
 ## Docker
 
-The realworld image builds the workspace and runs the server, which also runs the job worker: one process, one container. The database and uploads live in the `/data` volume. `PUBLIC_CONDUIT_URL` is a build argument, because [public variables](/docs/config#public-variables) are written into the browser build. When you supply the argument, the image also sets `SLEEK_PUBLIC_ORIGIN` to that value:
+The realworld image builds the workspace and runs the server, which also runs the job worker: one process, one container. The database and uploads live in the `/data` volume. Without SMTP, the app logs Mail and writes previews to `/data/mail` instead of sending it. The `PUBLIC_CONDUIT_URL` build argument sets the default origin. If you supply it, the image also uses it as the transport pin.
+
+To reuse one image, set `SLEEK_RUNTIME_PUBLIC=PUBLIC_CONDUIT_URL` and `PUBLIC_CONDUIT_URL=https://east.example` on web and Worker. Set `SLEEK_PUBLIC_ORIGIN` to the same origin behind a proxy, or clear it for direct HTTP. Repeat with the other deployment's origin. The pin does not select [Public variables](/docs/config#public-variables). Conduit rejects a pin that differs from the effective origin.
 
 <include>../../../realworld/Dockerfile</include>
 

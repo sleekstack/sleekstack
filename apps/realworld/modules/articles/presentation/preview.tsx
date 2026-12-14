@@ -65,20 +65,22 @@ const Favorite = function* ({
   const view = yield* useAtomValue(shown)
   const { pending } = yield* useFormStatus(result)
   const style = `btn btn-sm pull-xs-right ${view.favorited ? 'btn-primary' : 'btn-outline-primary'}`
+  const { t, number } = yield* previewMessages.use
+  const action = t(view.favorited ? 'unfavorite' : 'favorite', { count: view.favoritesCount })
   const label = (
     <>
-      <i class="ion-heart"></i> {view.favoritesCount}
+      <i class="ion-heart"></i> {number(view.favoritesCount)}
     </>
   )
   if (!toggle)
     return (
-      <Link table={links.table} {...links.login} class={style} href="/login">
+      <Link table={links.table} {...links.login} aria-label={action} class={style} href="/login">
         {label}
       </Link>
     )
   return (
     <form class="favorite" action={run}>
-      <button class={style} type="submit" disabled={pending}>
+      <button aria-label={action} class={style} type="submit" disabled={pending}>
         {label}
       </button>
     </form>
@@ -106,7 +108,7 @@ export const ArticlePreview = function* ({
     <div class="article-preview">
       <div class="article-meta">
         <Link table={links.table} {...links.profile} href={profileHref(article.author.username)}>
-          {article.author.image && <Avatar src={article.author.image} size={32} />}
+          {article.author.image && <Avatar username={article.author.username} src={article.author.image} size={32} />}
         </Link>
         <div class="info">
           <Link table={links.table} {...links.profile} href={profileHref(article.author.username)} class="author">

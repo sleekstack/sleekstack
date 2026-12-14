@@ -1,8 +1,8 @@
 /** @jsxImportSource @sleekstack/ui */
 import { Atom } from '@sleekstack/core'
-import { Link, loader, Route, useLoader } from '@sleekstack/router'
+import { Base, Link, loader, Locale, type MetadataExport, Route, useLoader } from '@sleekstack/router'
 import { useDebouncer } from '@sleekstack/pacer'
-import { useAtomValue, useLocal, useSetAtom } from '@sleekstack/ui'
+import { type Child, useAtomValue, useLocal, useSetAtom } from '@sleekstack/ui'
 import { Effect, Schema } from 'effect'
 import { ArticlePreviews, Pagination, type Toggle, useArticleList, useStaleArticleLists } from '../modules/articles'
 import { ArticlesApi } from 'virtual:sleek/rpc'
@@ -11,15 +11,33 @@ import {
   type ArticleSource,
   articleSource,
   PAGE_SIZE,
+  rootLoaders,
   type RouteLoaders,
   signedIn,
-  unread,
   viewer,
 } from '../modules/shared/loaders'
 import { InfiniteFeed } from './_feed'
 import { type Published, PublishedRange, publishedOf, searchOf } from './_published'
 import { code, previewTargets } from './_links'
 import { shell } from './_messages'
+import { siteUrl } from '../modules/shared/site'
+
+export const feedMetadata: MetadataExport<unknown, unknown> = Effect.gen(function* () {
+  const { t } = yield* shell.use
+  const { pathname, params } = yield* Route
+  const base = yield* Base
+  const origin = yield* siteUrl(yield* Locale)
+  const href = origin + (pathname === '/' && base ? base : base + pathname)
+  const tag = params['tag']
+  const title = tag ? `#${tag} | ${t('globalFeed')}` : t('globalFeed')
+  const description = tag ? t('tagDescription', { tag }) : t('tagline')
+  return {
+    title: `${title} | Conduit`,
+    description,
+    canonical: href,
+    openGraph: { title, description, type: 'website', url: href },
+  }
+})
 
 /**
  * The page a list shows, for the path it was picked on: another path reads page 0, so the page resets when the route
@@ -108,26 +126,27 @@ interface FeedRoute {
   readonly code: () => Promise<unknown>
 }
 
-const globalRoute: FeedRoute = { loaders: [viewer, unread, popularTags, globalArticles.first], code: code('/(home)') }
+const globalRoute: FeedRoute = { loaders: [...rootLoaders, popularTags, globalArticles.first], code: code('/(home)') }
 const feedRoute: FeedRoute = {
-  loaders: [viewer, unread, signedIn, popularTags, feedArticles.first],
+  loaders: [...rootLoaders, signedIn, popularTags, feedArticles.first],
   code: code('/(guarded)/feed'),
 }
 const tagRoute: FeedRoute = {
-  loaders: [viewer, unread, popularTags, tagArticles.first],
+  loaders: [...rootLoaders, popularTags, tagArticles.first],
   code: code('/(home)/tag/[tag]'),
 }
 
 // The tag list follows the search box once typing pauses, not on every key.
 const SEARCH_MS = 250
 
-const Sidebar = function* () {
+export const Sidebar = function* ({ tag }: { tag?: string }) {
   const tags = yield* Effect.result(useLoader(popularTags))
   const { t } = yield* shell.use
   const [query, setQuery] = yield* useLocal('')
   const search = yield* useDebouncer((text: string) => setQuery(text.trim().toLowerCase()), { wait: SEARCH_MS })
   return (
     <div class="sidebar">
+      {tag && <p class="selected-tag">{`#${tag}`}</p>}
       <p>{t('popularTags')}</p>
       <input
         class="form-control form-control-sm tag-search"
@@ -173,16 +192,8 @@ const TabLink = ({
   </li>
 )
 
-/** The banner (signed-out only), the feed tabs, the list and the tag sidebar. Your Feed is offered to a signed-in viewer. */
-const Home = function* ({ tab, source }: { tab: Tab; source: ArticleSource }) {
+export const HomeShell = function* ({ children, sidebar }: { children?: Child; sidebar?: Child }) {
   const user = yield* Effect.orElseSucceed(useLoader(viewer), () => null)
-  const { search } = yield* Route
-  const [published, setPublished] = yield* useLocal<Published>(publishedOf(search))
-  // In the URL, so a reload and Back show the same range; a replace, so picking a range adds no history step.
-  const pick = (range: Published) => {
-    history.replaceState(history.state, '', location.pathname + searchOf(range))
-    setPublished(range)
-  }
   const { t } = yield* shell.use
   return (
     <div class="home-page">
@@ -196,45 +207,62 @@ const Home = function* ({ tab, source }: { tab: Tab; source: ArticleSource }) {
       )}
       <div class="container page">
         <div class="row">
-          <div class="col-md-9">
-            <div class="feed-toggle">
-              <ul class="nav nav-pills outline-active">
-                {user && (
-                  <TabLink href="/feed" to={feedRoute} active={tab.kind === 'feed'}>
-                    {t('yourFeed')}
-                  </TabLink>
-                )}
-                <TabLink href="/" to={globalRoute} active={tab.kind === 'global'}>
-                  {t('globalFeed')}
-                </TabLink>
-                {tab.kind === 'tag' && (
-                  <TabLink href={tagHref(tab.tag)} to={tagRoute} active>
-                    {`#${tab.tag}`}
-                  </TabLink>
-                )}
-              </ul>
-            </div>
-            {tab.kind === 'global' ? (
-              <>
-                <PublishedRange value={published} onChange={pick} />
-                <InfiniteFeed source={source} published={published} />
-              </>
-            ) : (
-              <ArticleFeed source={source} />
-            )}
-          </div>
-          <div class="col-md-3">
-            <Sidebar />
-          </div>
+          <div class="col-md-9">{children}</div>
+          <div class="col-md-3">{sidebar}</div>
         </div>
       </div>
     </div>
   )
 }
 
+const Home = function* ({ tab, source }: { tab: Tab; source: ArticleSource }) {
+  const user = yield* Effect.orElseSucceed(useLoader(viewer), () => null)
+  const { search } = yield* Route
+  const [published, setPublished] = yield* useLocal<Published>(publishedOf(search))
+  // In the URL, so a reload and Back show the same range; a replace, so picking a range adds no history step.
+  const pick = (range: Published) => {
+    history.replaceState(history.state, '', location.pathname + searchOf(range))
+    setPublished(range)
+  }
+  const { t } = yield* shell.use
+  return (
+    <>
+      <div class="feed-toggle">
+        <ul class="nav nav-pills outline-active">
+          {user && (
+            <TabLink href="/feed" to={feedRoute} active={tab.kind === 'feed'}>
+              {t('yourFeed')}
+            </TabLink>
+          )}
+          <TabLink href="/" to={globalRoute} active={tab.kind === 'global'}>
+            {t('globalFeed')}
+          </TabLink>
+          {tab.kind === 'tag' && (
+            <TabLink href={tagHref(tab.tag)} to={tagRoute} active>
+              {`#${tab.tag}`}
+            </TabLink>
+          )}
+        </ul>
+      </div>
+      {tab.kind === 'global' ? (
+        <>
+          <PublishedRange value={published} onChange={pick} />
+          <InfiniteFeed source={source} published={published} />
+        </>
+      ) : (
+        <ArticleFeed source={source} />
+      )}
+    </>
+  )
+}
+
 export const HomePage = () => <Home tab={{ kind: 'global' }} source={globalArticles} />
 
-export const FeedPage = () => <Home tab={{ kind: 'feed' }} source={feedArticles} />
+export const FeedPage = () => (
+  <HomeShell sidebar={<Sidebar />}>
+    <Home tab={{ kind: 'feed' }} source={feedArticles} />
+  </HomeShell>
+)
 
 export const TagPage = function* () {
   const tag = yield* routeTag

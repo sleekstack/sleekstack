@@ -23,15 +23,15 @@ A `page.tsx` in the App Directory: its default export renders the route at its f
 _Avoid_: Route file, view
 
 **Error page**:
-An `error.tsx` in the App Directory: shown inside its folder's layout, with `{ error, retry }`, when a Page in its folder or below fails. `global-error.tsx` at the root catches the root layout too. A redirect or not-found is not an error.
+An `error.tsx` in the App Directory: shown inside its folder's layout, with `{ error, retry }`, when a Page in its folder or below fails. A browser retry replaces the failed visit. `global-error.tsx` at the root catches the root layout too. A redirect or not-found is not an error.
 _Avoid_: Error boundary (the component behind it, `ErrorBoundary`), crash page
 
 **Loading page**:
-A `loading.tsx` in the App Directory: shown inside its folder's layout while a Page below waits on data its route did not load first.
+A `loading.tsx` in the App Directory: shown inside its folder's layout while a Page below waits for data. Browser navigation uses the nearest Loading page and keeps shared layouts mounted.
 _Avoid_: Spinner, skeleton route
 
 **Streamed page**:
-A page the server sends in parts: the layout shell first, with its Loading page in place, then each boundary as its Deferred loaders resolve. A page under a `loading.tsx` is streamed; its status is 200 once the shell is sent.
+A page the server sends in parts: the layout shell first, with its Loading page in place, then each boundary as its Deferred loaders resolve. With `loading.tsx` above a Page, its own Loaders become Deferred loaders. Once the server sends a successful shell, the status stays 200 even if a boundary later fails.
 _Avoid_: Progressive render, chunked page
 
 **Deferred loader**:
@@ -39,35 +39,53 @@ A Page's own Loader when a `loading.tsx` is above it: the server does not wait f
 _Avoid_: Lazy loader, async loader
 
 **Metadata**:
-A layout's or Page's `metadata` export: its title, description, canonical URL and Open Graph tags, or an Effect that reads them from Loaders. The server puts it in the document head; a Page's tags replace its layouts'.
+A layout's or Page's `metadata` export: its title, description, canonical URL and Open Graph tags, or an Effect that reads them from Loaders. The initial head contains the tags ready in the shell. On a Streamed page, the swap script applies later changes with each boundary. A Page's tags override matching layout tags regardless of completion order. Late changes cannot alter the HTTP status.
 _Avoid_: SEO tags, head config
 
 **Middleware**:
-The root `middleware.ts`: an Effect run on the server before every request is routed. It answers the request, rewrites its path, or adds headers to the answer. Browser navigations never reach it, so Loaders still guard them.
+The root `middleware.ts`: an Effect run on the server before HTTP routing. Optional `paths` match the routed pathname without its Locale segment or query. It answers the request, rewrites its path, or adds headers to the answer. Browser navigations never reach it, so Loaders still guard them.
 _Avoid_: Interceptor, filter, hook
 
 **Form fallback**:
-`formPost(Service, method)` on a form's submit button: with no script running, the browser posts the form's named fields to that Server Service method, and `start` answers with a redirect to `_next` or back with `?error=<tag>`. Once the script runs, the form's `action` handles the submit.
+`formPost(Service, method)` on a submit button posts named fields to a Server Service before scripts run. The method's input Schema checks the fields. By default, success redirects to a local `_next` and failure returns with `?error=<tag>`. A method configured for Form feedback uses fixed destinations instead. After hydration the form's `action` handles submission.
 _Avoid_: Progressive enhancement layer, no-JS mode
+
+**Form feedback**:
+Field paths and reasons, or a form-level reason, available on one return to the configured Page. An opaque attempt id and a matching browser cookie identify the return. The URL contains no submitted values.
 
 **Site file**:
 A Controller at a name crawlers or browsers ask for: `sitemap.xml`, `robots.txt`, `manifest.webmanifest`, or a page's `opengraph-image.png`.
 _Avoid_: Metadata route, special file
+
+**Font subset**:
+A supplied font file for part of a family's character set. `fonts()` writes its `unicodeRange` as CSS `unicode-range`. The browser selects files by character, not by Locale segment.
+
+**Touch icon**:
+A square PNG for a home screen shortcut. `touchIcons()` uses the app's renderer to make each requested size from a public SVG and adds `apple-touch-icon` links.
 
 **Fallback face**:
 The `@font-face` `fonts()` writes for each self-hosted family: an installed font scaled to the family's metrics, shown while the family loads so the text does not move.
 _Avoid_: Font stack, system font
 
 **Image size**:
-A stored image served at a width (`?w=`), rounded up to one of `imageWidths`, made once and kept beside the file.
+A copy of a stored image at a supported width and format. Storage rounds `w` up to an `imageWidths` entry, capped at 1920 pixels, without enlarging the source. It keeps AVIF and WebP copies separately. Width alone requests WebP. Linked avatars use a separate reader that keeps no copies.
 _Avoid_: Thumbnail, variant, rendition
+
+**Linked avatar**:
+A profile picture from an external URL. By default the browser loads it directly. With resizing enabled, Conduit looks up the URL by username and serves an Image size only from approved HTTPS origins. A failed request does not fall back to the external URL.
 
 **After-work**:
 An Effect handed to `after()` in a request: it runs once the response is ready, with the services it was called with, and its failure is only logged. Lost in a crash, unlike a job.
 _Avoid_: Background task, waitUntil, deferred work
 
+**Article view**:
+One committed increment of an article's counter by database id. Conduit requests it when it shows the full article or an Intercepting route for it. The displayed count comes from the reading snapshot before that request. It does not measure unique readers.
+
+**Article cover**:
+An optional image above the article body. A replacement belongs to the author's Saved draft until publication. Only the current published image has a public `coverUrl`. Its `coverDimensions` describe the source after orientation.
+
 **Saved draft**:
-An author's editor Draft kept on the server, one per editor target (an article's slug, `''` for a new article), read only by its author; autosave writes it and publishing drops it.
+An author's private editor text and Article cover choice (`keep`, `replace` or `remove`). The target is the article's slug or `''` for a new article. Text saves preserve the choice. Publishing consumes the matching revision. A stale revision causes `DraftConflict`.
 _Avoid_: Unpublished article, private article, autosave copy
 
 **Infinite feed**:
@@ -83,7 +101,7 @@ The days the Global Feed is narrowed to, picked with a two-handle slider over th
 _Avoid_: Date filter, time window
 
 **Error overlay**:
-Vite's dev overlay, opened by a failed server render, an error the page reports, or the first `sleekstack check` diagnostic after an edit; it links to the file and line.
+Vite's development display for server render failures, browser errors and all distinct findings from the latest valid `sleekstack check --json` report. A clean report clears the check findings without clearing runtime errors.
 _Avoid_: Red screen, error modal, crash page
 
 **Standalone server**:
@@ -91,8 +109,12 @@ _Avoid_: Red screen, error modal, crash page
 _Avoid_: Production build, SSR bundle, output server
 
 **Public variable**:
-An environment variable named `PUBLIC_…`: the browser build gets it through `import.meta.env`, written in when the build runs. Every other variable is server-only, and a browser file reading one fails the build.
+An environment variable named `PUBLIC_…` whose value is safe for readers. Vite writes its `import.meta.env` value into the build. At startup, the server can override a declared name listed in `SLEEK_RUNTIME_PUBLIC`. It validates the value and sends only selected overrides in the document. Unselected names keep their build values. Server-only variables cannot be selected or read by browser code.
 _Avoid_: Client env, VITE_ variable, exposed secret
+
+**Locale domain**:
+A configured HTTPS origin that selects a language without a path prefix. The router supplies `Locale` and leaves `Base` empty. The host takes precedence over a saved Language choice and browser preferences. Each host has its own Session.
+
 
 **Locale segment**:
 The path prefix a language's pages sit under (`/de`): `start`'s `bases` and `startRouter`'s `base` route without it, and pages read it as the router's `Base`, which picks the `Translator` their catalogs give.
@@ -102,12 +124,22 @@ _Avoid_: Locale prefix, i18n route, language folder
 A locale's messages by key, text with `{name}` variables or a plural; a translation is decoded against the source catalog's Schema when its module loads.
 _Avoid_: Dictionary, translation file, resource bundle
 
+**Language choice**:
+In Locale segment mode, English (`en`) or German (`de`) selected in Conduit's footer. The browser keeps it in `conduit_lang`, separate from the Session. On direct entry to `/`, a valid choice takes precedence over `Accept-Language`, then English is the fallback. Other Page addresses determine their own language.
+_Avoid_: Account language, Session locale
+
 **Shared page**:
-A Page that exports `revalidate` (or `staticParams`): `start` keeps its signed-out render in the `Cache` and serves it to every signed-out visitor until it expires or `revalidatePath` drops it. A request with a session never reads or writes it.
+A Page that exports `revalidate` or `staticParams`. On a miss, `start` can stream the shell to a signed-out visitor while collecting the response. Only a complete public 200 with matching HTML, Metadata and Loader data is reusable. A hit replays the saved body, not the original timing. `start` separates copies by trusted origin, language, localized pathname and ordered query. They share a Cache tag for the path without its Locale segment or query. After a numeric `revalidate` interval, visitors wait for a new render by default. With `pageCache.stale`, they can read the previous copy for that many extra seconds while one refresh runs. `revalidatePath` drops the copy immediately. Requests with a Session never read or write it.
 _Avoid_: ISR, static page, page cache entry
 
+**Prerender**:
+Prepare a Shared page before a visit. `staticParams` selects paths without a Locale segment. `pageCache.prerenderLocales` expands each path to the configured segments. With Locale domains, one run prepares only the requested origin. A successful result is a stored copy, not a static file.
+
+**Snapshot**:
+A fixed set of public Pages and their required local assets, released together by `sleekstack export` for one configured origin. Each document shows the signed-out view with final Metadata and inert Loader data. Unlike a Shared page, a Snapshot does not change when the app invalidates a path. To update it, publish a new directory.
+
 **Slot**:
-A `@name` folder beside a `layout.tsx`: the layout's `name` prop, showing the slot's `default.tsx` until an Intercepting route fills it.
+A `@name` folder beside `layout.tsx` supplies the layout's `name` prop. An active Intercepting route takes priority. Otherwise the Slot shows the first matching `page.tsx` for the routed pathname, then `default.tsx` if present, or nothing. A Slot does not add a public route.
 _Avoid_: Parallel route (Next.js's name for the same folder), outlet
 
 **Intercepting route**:
@@ -231,7 +263,7 @@ A `Schema.TaggedClass` queued with `dispatch` in the app's database and run late
 _Avoid_: Task, background task
 
 **Worker**:
-The loop `jobsLayer` runs in a server process: it takes one due job at a time and runs its handler.
+The `jobsLayer` loop that takes one due Job at a time and runs its handler. It runs with the Standalone server by default or in a separate process (`dist/server/worker.js`) without HTTP. Web-only mode disables polling and Schedules but still allows dispatch.
 _Avoid_: Consumer, runner
 
 **Schedule**:
@@ -255,7 +287,7 @@ The app's files by key, on disk under a root, served at a public path or by sign
 _Avoid_: Bucket, filesystem
 
 **Upload**:
-A file read from a `multipart/form-data` body, its size capped while reading and its type read from its bytes.
+One file read from a `multipart/form-data` body. `maxSize` limits file bytes. `bodyLimit` also counts text and multipart framing. The reader checks the file signature, not the client-supplied type. A multipart Server Service receives text through its input Schema and the optional file through `CheckedUpload` for that request.
 _Avoid_: Attachment, file field
 
 **Channel**:
@@ -271,7 +303,7 @@ A `sleekstack make:*` command: writes one new file from a template where the app
 _Avoid_: Scaffold, generator
 
 **OpenAPI document**:
-The OpenAPI 3.1 description of the Controllers, made from the same Schemas that decode their input and encode their answers.
+The OpenAPI 3.1 description of the Controllers. Each operation describes one method at one path. Its summary comes from the method's JSDoc description. Its input and success Schemas are the ones the Controller uses. For selected operations, the app maps declared failures to public responses instead of a generic `default`.
 _Avoid_: Swagger file, API spec
 
 **Controller**:

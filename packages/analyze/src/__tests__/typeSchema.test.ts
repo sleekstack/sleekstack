@@ -1,7 +1,7 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { analyzeRpc, ERROR_CODES } from '../index'
+import { analyzeControllers, analyzeRpc, ERROR_CODES } from '../index'
 
 const dir = (name: string) => path.join(__dirname, 'fixtures', name)
 const run = (name: string) => analyzeRpc({ project: path.join(dir(name), 'tsconfig.json') })
@@ -13,6 +13,16 @@ const voidT = { kind: 'void' } as const
 const prop = (name: string, type: unknown, optional = false) => ({ name, optional, type })
 const nameField = prop('name', str)
 const io = (input: unknown, success: unknown = voidT) => ({ input, success, error: [] })
+
+it('reads tagged Schema identities through mixed aliases in written Effect and Gen errors only', () => {
+  const { controllers, errors } = analyzeControllers({ project: path.join(dir('controllers'), 'tsconfig.json') })
+  expect(errors.filter((e) => e.file.includes('twin/'))).toEqual([])
+  for (const kind of ['named', 'class']) {
+    const methods = controllers.find((c) => c.route === `/twin/${kind}/[id]`)!.methods
+    expect(methods[0]!.declaredErrors).toEqual([{ identity: 'schemas.ts#Missing', tag: 'UserMissing' }])
+    expect(methods[1]!.declaredErrors ?? []).toEqual([])
+  }
+})
 
 describe('Type to Schema', () => {
   const kinds = run('rpc-types')

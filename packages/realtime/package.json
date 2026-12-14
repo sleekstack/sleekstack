@@ -10,6 +10,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./postgres": {
+      "types": "./dist/postgres.d.ts",
+      "default": "./dist/postgres.js"
     }
   },
   "files": [
@@ -27,5 +31,8 @@
     "effect": "^4.2.1",
     "@types/node": "^22.20.1",
     "vitest": "^4.1.12"
+  },
+  "dependencies": {
+    "@effect/sql-pg": "^4.2.1"
   }
 }

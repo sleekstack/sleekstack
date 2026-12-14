@@ -14,6 +14,7 @@ import {
   mount,
   type Mounted,
   renderToString,
+  renderToStream,
   Transfer,
   useAtomValue,
   useEffect,
@@ -24,6 +25,30 @@ import { jsx as rawJsx } from '../jsx-runtime'
 
 const jsx = (type: any, props: any) => rawJsx(type, props)
 const tick = () => new Promise((r) => setTimeout(r, 0))
+
+it.each([true, false])('adopts a completed streamed title once (inline: %s)', async (inline) => {
+  const app = jsx(Pending, {
+    stream: true,
+    fallback: 'wait',
+    children: jsx(Head, { children: jsx('title', { children: 'Ready' }) }),
+  })
+  const stream = await renderToStream(app, { layer: Layer.empty })
+  const body = await new Response(stream.pipeThrough(new TextEncoderStream())).text()
+  // @ts-expect-error jsdom has no bundled declarations
+  const { JSDOM } = await import('jsdom')
+  const doc: Document = new JSDOM(`<body><main>${body}</main></body>`, inline ? { runScripts: 'dangerously' } : {})
+    .window.document
+  const container = doc.querySelector('main')!
+  const before = doc.head.querySelector('title')
+  if (inline) expect(before?.textContent).toBe('Ready')
+  else container.insertAdjacentHTML('beforeend', body.slice(body.indexOf('<template')))
+  const h = await hydrateMount(app, { layer: Layer.empty, container })
+  expect(doc.title).toBe('Ready')
+  expect(doc.head.children).toHaveLength(1)
+  if (inline) expect(doc.head.firstChild).toBe(before)
+  await h.dispose()
+  expect(doc.title).toBe('')
+})
 
 let handles: Array<Mounted> = []
 afterEach(async () => {

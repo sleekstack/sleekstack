@@ -48,8 +48,10 @@ App (load the app through its Vite config):
   routes:list                       The pages and Controllers, in match order
   prerender [origin]                Renders the pages' staticParams paths into server.ts's page cache
 Build:
+  export --origin <origin> --out <new-directory> <path>...  Export selected public Pages as JSON-reported directory indexes
   build                             dist/client (the browser build) and dist/server/index.js, a standalone Node server
                                     of server.ts: \`node dist/server/index.js\` listens on PORT (default 3000)
+                                    For separate Jobs, set SLEEK_JOBS_WORKER=false on web and run node dist/server/worker.js
                                     Set SLEEK_PUBLIC_ORIGIN when a reverse proxy terminates HTTPS.`
 
 const kebab = (s: string) =>
@@ -350,9 +352,21 @@ const runApp = async (command: string, args: readonly string[], io: Io): Promise
       }
       case 'prerender': {
         const { app: server } = await app.load('/server.ts')
-        const paths: ReadonlyArray<string> = await server.prerender(args[0])
-        io.out(paths.length ? `prerendered ${paths.join(', ')}` : 'nothing to prerender')
-        return 0
+        try {
+          const report: readonly { path: string; status: 'stored' | 'failed'; reason?: string }[] | undefined =
+            await server.prerenderReport?.(args[0])
+          const paths: readonly string[] = report
+            ? report.filter((item) => item.status === 'stored').map((item) => item.path)
+            : await server.prerender(args[0])
+          const failed = report?.filter((item) => item.status === 'failed') ?? []
+          if (paths.length) io.out(`prerendered ${paths.join(', ')}`)
+          else if (!failed.length) io.out('nothing to prerender')
+          for (const item of failed) io.err(`${item.path}: ${item.reason}`)
+          return failed.length ? 1 : 0
+        } catch {
+          io.err('Prerender failed. Check the origin, page cache and staticParams.')
+          return 1
+        }
       }
       case 'routes:list': {
         const { table } = await app.load('virtual:sleekstack/routes')
@@ -364,12 +378,54 @@ const runApp = async (command: string, args: readonly string[], io: Io): Promise
       }
     }
     return 2
+  } catch (error) {
+    if (!(
+      error instanceof Error &&
+      '_tag' in error &&
+      error._tag === 'PublicValueError' &&
+      'key' in error &&
+      'reason' in error
+    ))
+      throw error
+    io.err(`${error.key}: ${error.reason}`)
+    return 1
   } finally {
     await app.close()
   }
 }
 
 const NODE_ENTRY = 'virtual:sleek/node-entry'
+const EXPORT_ENTRY = 'virtual:sleek/export-entry'
+const WORKER_ENTRY = 'virtual:sleek/worker-entry'
+
+const workerSource = `import { Layer, ManagedRuntime } from 'effect'
+process.env.SLEEK_JOBS_WORKER = 'true'
+
+async function work() {
+  const { default: app } = await import('virtual:sleek/server-app')
+  const runtime = ManagedRuntime.make(app.layer ?? Layer.empty)
+  // Neither a pending Promise nor a signal listener keeps Node running while idle.
+  const idle = setInterval(() => {}, 2 ** 30)
+  let stop
+  const stopped = new Promise(resolve => { stop = resolve })
+  process.on('SIGINT', stop)
+  process.on('SIGTERM', stop)
+  try {
+    await runtime.context()
+    console.log('Worker ready')
+    await stopped
+  } finally {
+    clearInterval(idle)
+    process.off('SIGINT', stop)
+    process.off('SIGTERM', stop)
+    await runtime.dispose()
+  }
+}
+work().catch((error) => {
+  console.error(error?._tag === 'PublicValueError' ? error.key + ': ' + error.reason : 'Worker failed')
+  process.exitCode = 1
+})
+`
 
 /**
  * The browser build into `dist/client`, then `server.ts` and everything it imports bundled into `dist/server/index.js`,
@@ -394,18 +450,36 @@ const build = async (io: Io): Promise<number> => {
     plugins: [
       {
         name: 'sleekstack:node-entry',
-        resolveId: (id: string) => (id === NODE_ENTRY ? `\0${NODE_ENTRY}` : undefined),
-        load: (id: string) =>
-          id === `\0${NODE_ENTRY}`
-            ? `import { serve } from '@sleekstack/start/node'
-import { app } from ${serverTs}
-const server = serve(app, {
-  client: new URL('../client/', import.meta.url),
-  publicOrigin: process.env.SLEEK_PUBLIC_ORIGIN || undefined,
+        resolveId: (id: string) =>
+          id === NODE_ENTRY || id === WORKER_ENTRY || id === EXPORT_ENTRY ? `\0${id}` : undefined,
+        load: (id: string) => {
+          if (id === `\0${WORKER_ENTRY}`) return workerSource
+          if (id === `\0${EXPORT_ENTRY}`) {
+            const template = fs.readFileSync(path.join(dist, 'client/index.html'), 'utf8')
+            return `export { app } from ${serverTs}
+export { inDocument } from '@sleekstack/start/node'
+export const document = ${JSON.stringify(template)}`
+          }
+          if (id !== `\0${NODE_ENTRY}`) return
+          return `import { serve } from '@sleekstack/start/node'
+import(${serverTs}).then(({ app }) => {
+  if (app.localeDomains && process.env.SLEEK_PUBLIC_ORIGIN) {
+    console.error('SLEEK_PUBLIC_ORIGIN: conflicting-origin')
+    process.exitCode = 1
+    return
+  }
+  const server = serve(app, {
+    client: new URL('../client/', import.meta.url),
+    publicOrigin: process.env.SLEEK_PUBLIC_ORIGIN || undefined,
+  })
+  server.on('listening', () => console.log('listening on', server.address()))
+}).catch((error) => {
+  if (error?._tag !== 'PublicValueError') throw error
+  console.error(error.key + ': ' + error.reason)
+  process.exitCode = 1
 })
-server.on('listening', () => console.log('listening on', server.address()))
 `
-            : undefined,
+        },
       },
     ],
     ssr: { noExternal: true, external: listed },
@@ -414,10 +488,15 @@ server.on('listening', () => console.log('listening on', server.address()))
       copyPublicDir: false,
       outDir: path.join(dist, 'server'),
       emptyOutDir: true,
-      rollupOptions: { input: { index: NODE_ENTRY }, output: { entryFileNames: 'index.js' } },
+      rollupOptions: {
+        input: { index: NODE_ENTRY, worker: WORKER_ENTRY, export: EXPORT_ENTRY },
+        output: { entryFileNames: '[name].js' },
+      },
     },
   })
-  io.out('built dist/client and dist/server: node dist/server/index.js')
+  io.out(
+    'built dist/client and dist/server: node dist/server/index.js (optional separate Worker: node dist/server/worker.js)',
+  )
   return 0
 }
 
@@ -435,6 +514,20 @@ export async function main(argv: readonly string[], io: Io = stdio()): Promise<n
   }
   if (command && APP_COMMANDS.includes(command)) return runApp(command, args, io)
   if (command === 'build') return build(io)
+  if (command === 'export') {
+    try {
+      process.env.NODE_ENV = 'production'
+      process.env.SLEEK_JOBS_WORKER = 'false'
+      process.env.LOG_LEVEL = 'none'
+      const { selection, exportBuild } = await import('./export')
+      const results = await exportBuild(selection(io.cwd, args))
+      io.out(JSON.stringify({ results }))
+      return results.every((r) => r.status === 'complete') ? 0 : 1
+    } catch {
+      io.err('Export failed. Check the production build, configured origin, paths and new output directory.')
+      return 2
+    }
+  }
   io.err(USAGE)
   return 2
 }

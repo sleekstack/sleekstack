@@ -14,7 +14,7 @@ import { libId, programOf, unwrap } from './extract'
 import { readLayerFiles } from './layerFiles'
 import type { AnalyzeCode, AnalyzeError, Location } from './model'
 import { appDirsOf, locationOf, membersOf, programSourcesOf, readSignature, sourcesOf } from './serverServices'
-import { NotSerializable, type TypeSchema, Unreadable } from './typeSchema'
+import { declaredErrorsOf, NotSerializable, type TypeSchema, Unreadable } from './typeSchema'
 
 export const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const
 export type ControllerMethodName = (typeof METHODS)[number]
@@ -103,6 +103,9 @@ export const controllerRoute = (appDir: string, file: string): ControllerRoute |
 }
 
 export interface ControllerMethod {
+  readonly summary?: string
+  /** Server-only identities of declared Schema failures, without their fields. */
+  readonly declaredErrors?: readonly { readonly identity: string; readonly tag: string }[]
   readonly name: ControllerMethodName
   readonly location: Location
   /** The services the method requires: its `R`. */
@@ -363,8 +366,13 @@ export function analyzeControllers(opts: {
         param,
         `${label} declares params ${list(keys)}, but its path ${route.pattern} has ${list(wanted)}`,
       )
+    const declaredErrors = sig.type ? declaredErrorsOf(read.error, checker, root) : []
+    const doc = ts.getJSDocCommentsAndTags(at).find(ts.isJSDoc)
+    const summary = ts.getTextOfJSDocComment(doc?.comment)?.trim().replace(/\s+/g, ' ')
     return {
       name,
+      ...(summary && { summary }),
+      ...(declaredErrors.length && { declaredErrors }),
       location: locationOf(root, at),
       requires: read.requires,
       schema: { input: marked, success: read.schema.success },

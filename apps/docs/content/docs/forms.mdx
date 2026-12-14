@@ -17,6 +17,18 @@ A field is an input bound to a field atom:
 
 <include>../../../realworld/modules/shared/field.tsx</include>
 
+## Article editor
+
+The editor loads the published Article and the author's Saved draft separately. Each save returns a revision. The editor sends that revision with the next change and waits for pending saves before publication. If another editor changed the draft, reload it before you publish.
+
+<include>../../../realworld/app/(guarded)/editor/_editor.tsx</include>
+
+Text edits preserve a pending [cover](/docs/storage#article-covers). `replaceCover` takes one multipart Upload named `cover`, with the same file types and byte limits as an avatar but a separate upload path. It does not count against the avatar limit. `removeCover` schedules removal at publication. `keepCover` cancels a pending change. `discard` drops the Saved draft without changing the article.
+
+<include>../../../realworld/server/drafts-api.rpc.ts</include>
+
+Only an editor write with the acknowledged revision consumes the Saved draft. A plain REST edit keeps the published cover and moves the draft if the slug changes.
+
 ## Submitting
 
 `useAction` returns the result atom and an action for the form's `action` attribute. `useFormStatus` reads whether it is pending, to disable the form meanwhile. After a success, `toPage` navigates with `redirect`; after a failure the form stays as it was, and `errorsOf` turns the failure into messages:
@@ -29,10 +41,34 @@ A field is an input bound to a field atom:
 
 ## Without JavaScript
 
-A form works before its script runs, or with JavaScript off, when its submit button carries `formPost(Service, method)` from `@sleekstack/start/client`. That sets the button's `formaction` and `formmethod`, so the browser posts the form's named fields to the Server Service method. The fields are the method's input: `a[b]` names nest, and every value is a string. A hidden `_next` field names where a success goes; without one, and after a failure, the browser goes back to the page it posted from. A failure comes back as `?error=<tag>`, and the page shows its own message for that tag (`postedErrors` above). Once the script runs, the form's `action` takes over and the button's fallback is never used.
+Put `formPost(Service, method)` from `@sleekstack/start/client` on the submit button. It sets `formaction` and `formmethod` so the browser posts the named fields to the Server Service method. Once the script runs, only the form's `action` submits.
+
+The Form fallback reads `comment[body]` as a nested field. It rejects malformed names, prototype keys, repeated fields and conflicts such as `comment` plus `comment[body]` before the method runs. Give each field one name. The hidden `_next` control is not part of the method input.
+
+Values start as strings. A username of `007` stays `007`. For a count, use an input Schema that checks the whole decimal string before `Schema.NumberFromString` and checks the result with `Schema.isInt()`. For a checkbox, decode only `on` as true and declare false as the default for an omitted key with `Schema.withDecodingDefaultTypeKey`. The browser omits unchecked boxes. The Form fallback does not guess defaults or convert a blank value to zero.
+
+By default, success redirects to a local `_next` or back to the form. Failure redirects back with `?error=<tag>`. Sign-in uses `postedErrors` to choose a local message for the tag.
+
+## Private registration errors
+
+Conduit configures `formFeedback` for `IdentityApi.register` in `start`. It fixes the failure path at `/register` and the success path at `/`. The projector maps declared failures to field paths and reasons. A Rate limit refusal applies to the whole form.
+
+<include>../../../realworld/server.ts</include>
+
+The redirect carries only an opaque `attempt` id. The first matching GET also needs the browser's HttpOnly cookie. The response is private and bypasses the Shared page cache. `formFeedback` from `@sleekstack/start/client` reads the result for that method during rendering. Conduit links local messages to the inputs with `aria-describedby`, leaves the fields empty and removes the messages when the script takes over.
+
+A copied link or reload shows a clean form. Attempts expire after two minutes. The server keeps at most 1,024 in memory. A restart, eviction or return to a different process can also give a clean form.
 
 The sign-in and sign-up forms above, the comment form and the follow button each carry one. The test submits them as a browser with no script would:
 
 <include>../../../realworld/test/no-script.test.ts</include>
 
-`start` serves these posts at `/_sleek/form/<Tag id>.<method>`, with the same checks as a call from a script: the same origin only, a known method, and the body limit. Only form fields are read, so a file input still needs JavaScript.
+`start` serves these posts at `/_sleek/form/<Tag id>.<method>`, with the same checks as a call from a script: the same origin only, a known method, and the body limit.
+
+## Submit a picture with Settings
+
+The Settings example above uses `multipartPost(IdentityApi, 'settings', event.formData)` with JavaScript. Let `fetch` set the multipart boundary. Without JavaScript the submit button's `formenctype="multipart/form-data"` sends the same named fields to the Form fallback.
+
+Register the method in `start({ multipart, formFeedback })`. Both paths authenticate the viewer before reading the body. The registered input Schema checks the text fields. The method reads the file from `CheckedUpload`, never from JSON. A blank file picker costs no attempt. A selected file counts even if its signature fails.
+
+The Form fallback returns to `/` on success or `/settings` with only a private attempt id on failure. An image error belongs to the file input. A Rate limit refusal tells the member how long to wait. The [Storage guide](/docs/storage) explains both byte limits and the separate file-only Controller.

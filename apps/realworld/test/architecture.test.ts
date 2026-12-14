@@ -49,6 +49,7 @@ const ROUTES = 'virtual:sleekstack/routes'
 const RPC = 'virtual:sleek/rpc'
 const LAYERS = ['domain', 'application', 'infrastructure', 'presentation', 'services'] as const
 const SERVER_PACKAGES = [
+  'sharp',
   'effect',
   '@sleekstack/start',
   '@sleekstack/query',
@@ -61,6 +62,7 @@ const SERVER_PACKAGES = [
   '@sleekstack/mail',
   '@sleekstack/notifications',
   '@sleekstack/realtime',
+  '@sleekstack/realtime/postgres',
   '@sleekstack/storage',
   // Mail bodies are JSX, rendered on the server.
   '@sleekstack/ui',
@@ -79,7 +81,7 @@ const isServer = (mod: string) =>
 
 const ruleOf = (mod: string): Rule | undefined => {
   if (mod.startsWith('modules/shared/services/'))
-    return { local: ['modules/shared/services/', 'errors'], packages: SERVER_PACKAGES }
+    return { local: ['modules/shared/services/', 'modules/shared/site', 'errors'], packages: SERVER_PACKAGES }
   const m = /^modules\/(?!shared\/)([^/]+)\/(.+)$/.exec(mod)
   if (m) {
     const [, , rest] = m as unknown as [string, string, string]
@@ -88,6 +90,8 @@ const ruleOf = (mod: string): Rule | undefined => {
     // Record Types are domain: `@sleekstack/model`, and the generated client's error types for an adapter's failures.
     if (layer === 'domain')
       return { local: ['domain/', 'errors'], packages: ['effect', '@sleekstack/model', '@sleekstack/start/client'] }
+    if (mod === 'modules/identity/application/avatar-mode')
+      return { local: [], packages: ['effect', '@sleekstack/router', RPC] }
     if (layer === 'application')
       return {
         local: ['domain/', 'application/', 'errors'],
@@ -116,6 +120,7 @@ const ruleOf = (mod: string): Rule | undefined => {
       local: ['modules/shared/', 'errors'],
       packages: [
         'effect',
+        '@sleekstack/start/client',
         '@sleekstack/core',
         '@sleekstack/model',
         '@sleekstack/realtime',
@@ -136,6 +141,8 @@ const ruleOf = (mod: string): Rule | undefined => {
         '@sleekstack/storage',
       ],
     }
+  if (mod === 'app/language/route')
+    return { local: [], packages: ['effect', '@sleekstack/start', '@sleekstack/i18n', '@sleekstack/router', ROUTES] }
   // A Controller outside /api/ (the health check) is server code too.
   if (/^app\/(.+\/)?route$/.test(mod)) return { local: ['modules/shared/services/'], packages: SERVER_PACKAGES }
   if (mod.startsWith('app/'))
@@ -166,11 +173,17 @@ const ruleOf = (mod: string): Rule | undefined => {
     layers: { local: [], packages: ['effect', '@sleekstack/query/ui'] },
     app: { local: [], packages: [UI, '@sleekstack/router', ROUTES] },
     main: {
-      local: ['app', 'layers'],
-      packages: ['effect', '@sleekstack/core', '@sleekstack/router', 'virtual:sleek/server'],
+      local: ['app', 'layers', 'modules/shared/site'],
+      packages: [
+        'effect',
+        '@sleekstack/core',
+        '@sleekstack/router',
+        '@sleekstack/start/client',
+        'virtual:sleek/server',
+      ],
     },
     server: {
-      local: ['app'],
+      local: ['app', 'modules/shared/services/config'],
       packages: ['@sleekstack/cache', '@sleekstack/start', '@sleekstack/ui', 'virtual:sleek/server-registry'],
     },
     dev: { local: [], packages: ['node:http', '@sleekstack/start', '@sleekstack/start/node'] },
@@ -230,6 +243,10 @@ const violationsOf = (file: string, specs: ReadonlyArray<string>): string[] => {
       continue
     }
     const target = resolve(file, spec)
+    if (/^app\/(.+\/)?route$/.test(target) && !isServer(mod)) {
+      violations.push(`${mod} must not import ./${target}: Controllers are server code`)
+      continue
+    }
     if (SERVICES.test(target) && !isServer(mod)) {
       violations.push(`${mod} must not import ./${target}: services/ is server code`)
       continue
@@ -334,6 +351,18 @@ it('Record Types and their adapter Tags are domain, adapter Layers infrastructur
   })
 })
 
+it('only the site reader and client decoder reach main', () => {
+  const entry = path.join(root, 'main.tsx')
+  expect(violationsOf(entry, ['./modules/shared/site', '@sleekstack/start/client'])).toEqual([])
+  expect(violationsOf(entry, ['./modules/shared/services/config', '@sleekstack/start'])).toHaveLength(2)
+  expect(violationsOf(path.join(modulesDir, 'shared/site.ts'), ['./services/config'])).toHaveLength(1)
+})
+
+it('keeps Controllers out of Pages and Page catalogs out of shared modules', () => {
+  expect(violationsOf(path.join(appDir, 'layout.tsx'), ['./language/route'])).toHaveLength(1)
+  expect(violationsOf(path.join(modulesDir, 'shared/form.tsx'), ['../../app/_messages'])).toHaveLength(1)
+})
+
 it('client code that imports services/ or a Node built-in is a violation', () => {
   const page = path.join(modulesDir, 'identity', 'presentation', 'login.tsx')
   expect(violationsOf(page, ['../../shared/services/db', '../services/session', 'node:sqlite', 'node:crypto'])).toEqual(
@@ -344,6 +373,47 @@ it('client code that imports services/ or a Node built-in is a violation', () =>
       'modules/identity/presentation/login must not import "node:crypto"',
     ],
   )
+})
+
+it('keeps cover decoding and publication out of the article Page', () => {
+  const page = path.join(appDir, 'article/[slug]/page.tsx')
+  for (const spec of ['sharp', '@sleekstack/storage', '../../../modules/articles/services/articles'])
+    expect(violationsOf(page, [spec])).toHaveLength(1)
+})
+
+it('keeps the editor out of draft storage and server policy', () => {
+  const editor = path.join(appDir, '(guarded)/editor/_editor.tsx')
+  expect(
+    violationsOf(editor, [
+      '@sleekstack/storage',
+      '../../../modules/articles/services/drafts',
+      '../../../modules/articles/services/policy',
+    ]),
+  ).toHaveLength(3)
+})
+
+it('keeps avatar transport, decoder, settings and identity services out of the browser', () => {
+  for (const file of ['presentation/avatar.tsx', 'application/avatar-mode.ts']) {
+    const entry = path.join(modulesDir, 'identity', file)
+    for (const spec of [
+      'node:dns/promises',
+      'node:https',
+      '@sleekstack/storage',
+      '@sleekstack/storage/remote-decode',
+      '../../shared/services/config',
+      '../services/avatars.layer',
+    ])
+      expect(violationsOf(entry, [spec])).toHaveLength(1)
+    expect(violationsOf(entry, ['@sleekstack/router', RPC])).toEqual([])
+  }
+})
+
+it('allows the Postgres broker in the Layer but not the browser', () => {
+  const broker = ['@sleekstack/realtime/postgres']
+  expect(violationsOf(path.join(modulesDir, 'shared/services/realtime.layer.ts'), broker)).toEqual([])
+  for (const file of ['modules/shared/live.ts', 'app/layout.tsx']) {
+    expect(violationsOf(path.join(root, file), broker)).toHaveLength(1)
+  }
 })
 
 const pkg = (p: string) => path.join(__dirname, '../../../packages', p)
@@ -368,7 +438,18 @@ it('the client chunk holds no server module', { timeout: 60_000 }, async () => {
   const out = await build({
     configFile: false,
     logLevel: 'silent',
-    plugins: [routes(), serverServices()],
+    plugins: [
+      routes(),
+      serverServices(),
+      {
+        name: 'check-client-imports',
+        enforce: 'pre',
+        resolveId(id, importer) {
+          if (/^(?:node:|(?:busboy|sharp|fontkit|playwright(?:-core)?)(?:\/|$))/.test(id))
+            this.error(`${importer} imports ${id} in the browser`)
+        },
+      },
+    ],
     resolve: { alias: sourceAlias },
     define: { 'process.env.NODE_ENV': '"production"' },
     build: { write: false, minify: true, lib: { entry: path.join(root, 'main.tsx'), formats: ['es'] } },

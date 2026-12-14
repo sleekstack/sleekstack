@@ -10,13 +10,16 @@ export interface FontFile {
   readonly style?: 'normal' | 'italic'
   /** Fetched with the document, before any stylesheet asks for it: the faces seen first. */
   readonly preload?: boolean
+  /** CSS Unicode points, intervals or trailing wildcards covered by this file. */
+  readonly unicodeRange?: string
 }
 
 /** A self-hosted font family. */
 export interface FontFamily {
   readonly family: string
-  /** Its files, the first one the face the fallback is measured against. */
   readonly files: ReadonlyArray<FontFile>
+  /** Complete face under the public directory for fallback measurements. Defaults to the first file. */
+  readonly metricsSrc?: string
   /** The installed font shown while it loads, scaled to its size: `Arial` (default) or `Times New Roman`. */
   readonly fallback?: 'Arial' | 'Times New Roman'
   /** The elements that use the family, set to it then its fallback, so the text does not move when it loads. */
@@ -129,16 +132,37 @@ export const fallbackFace = (family: string, metrics: FontMetrics, fallback: Non
   return `@font-face{font-family:${JSON.stringify(`${family} Fallback`)};src:local(${JSON.stringify(fallback)});size-adjust:${percent(sizeAdjust)};ascent-override:${scaled(metrics.ascent)};descent-override:${scaled(metrics.descent)};line-gap-override:${scaled(metrics.lineGap)}}`
 }
 
+const validRange = (value: string) => {
+  const match = /^u\+([a-f0-9]{1,6})(?:-([a-f0-9]{1,6}))?$/i.exec(value)
+  if (match) {
+    const start = parseInt(match[1]!, 16)
+    const end = match[2] ? parseInt(match[2], 16) : start
+    return start <= end && end <= 0x10ffff
+  }
+  return (
+    /^u\+[a-f0-9]*\?+$/i.test(value) &&
+    value.length <= 8 &&
+    parseInt(value.slice(2).replaceAll('?', 'F'), 16) <= 0x10ffff
+  )
+}
+
+const rangeDescriptor = ({ src, unicodeRange }: FontFile) => {
+  if (unicodeRange === undefined) return ''
+  if (!unicodeRange.split(',').every((part) => validRange(part.trim())))
+    throw new Error(`fonts: invalid unicode-range for ${src}: ${unicodeRange}`)
+  return `;unicode-range:${unicodeRange}`
+}
+
 /** The stylesheet `fonts` serves: every file's `@font-face`, each family's fallback face and its selector's rule. */
 export const fontsCss = async (families: ReadonlyArray<FontFamily>, publicDir: string): Promise<string> => {
   const rules: string[] = []
-  for (const { family, files, fallback = 'Arial', selector } of families) {
+  for (const { family, files, metricsSrc, fallback = 'Arial', selector } of families) {
     for (const f of files)
       rules.push(
-        `@font-face{font-family:${JSON.stringify(family)};src:url(${JSON.stringify(f.src)}) format("woff2");font-weight:${f.weight ?? 400};font-style:${f.style ?? 'normal'};font-display:swap}`,
+        `@font-face{font-family:${JSON.stringify(family)};src:url(${JSON.stringify(f.src)}) format("woff2");font-weight:${f.weight ?? 400};font-style:${f.style ?? 'normal'};font-display:swap${rangeDescriptor(f)}}`,
       )
-    const first = await readFile(path.join(publicDir, files[0]!.src))
-    rules.push(fallbackFace(family, fontMetrics(first), fallback))
+    const reference = await readFile(path.join(publicDir, metricsSrc ?? files[0]!.src))
+    rules.push(fallbackFace(family, fontMetrics(reference), fallback))
     if (selector)
       rules.push(
         `${selector}{font-family:${JSON.stringify(family)},${JSON.stringify(`${family} Fallback`)},${FALLBACKS[fallback].generic}}`,

@@ -1,31 +1,39 @@
 ---
 title: Realtime
-description: Channels the server publishes on, Server-Sent Events streams that follow them, and atoms that follow a stream in the browser, with @sleekstack/realtime.
+description: Send live updates over Server-Sent Events and share Channels across processes with Postgres.
 ---
 
-`@sleekstack/realtime` pushes changes to open pages. The server publishes a message on a channel, a named topic such as `notifications:42`. Every open Server-Sent Events stream that follows that channel sends it to its browser at once, over plain HTTP, while the stream stays open.
+Conduit updates the notification bell over Server-Sent Events (SSE). When a Job adds a Notification to the inbox, the Worker publishes the unread count on the recipient's Channel, such as `notifications:42`. The web server then reads the current count and sends it to the browser.
 
-`memoryRealtime` keeps the channels in this process's memory, so it serves one server process. Several processes need a shared broker behind the same `Realtime` service. The app provides it from a Layer File:
+## Share Channels across processes
+
+Conduit uses `memoryRealtime` by default. Only subscribers in the same process receive publications. For a [separate Worker](/docs/deploy#separate-worker) or multiple web servers, set `CONDUIT_REALTIME_POSTGRES_URL` on all processes to the same Postgres database. Setting `CONDUIT_DB` alone does not enable shared Channels.
+
+The Layer File loads `postgresRealtime` from `@sleekstack/realtime/postgres` when the setting is present. Use a direct connection or a pool that preserves sessions because `LISTEN` needs a persistent session. If the URL is invalid or the startup connection fails, the app does not fall back to memory.
 
 <include>../../../realworld/modules/shared/services/realtime.layer.ts</include>
 
 ## Publishing
 
-`publish(channel, data)` sends `data` as JSON to every stream following `channel`; with none open it is dropped. A message is a nudge, not a record: what must survive a closed tab belongs in the database. [Notifications](/docs/notifications) publish a recipient's unread count on `notificationsChannel(recipient)` whenever it changes.
+`publish(channel, data)` sends JSON to current subscribers. Neither driver replays missed messages. Store durable data in the database. For Postgres, keep the entire encoded message, including the Channel name and JSON wrapper, below 8,000 UTF-8 bytes. The driver logs a warning and drops oversized messages.
 
 ## Following a channel
 
-`sse(channel)` is a Controller's answer: a `text/event-stream` with one `data:` event per message, and a comment line every 15 seconds so proxies keep it open. It subscribes before it answers, and it lets go of the channel when the client leaves. The Controller decides who may follow which channel. The app streams the session viewer's own channel and answers 401 to anyone signed out, which also stops the browser from reconnecting:
+By default, `sse(channel)` forwards each message as a `data:` event. The `heartbeat` option controls how often the server sends a comment to keep the stream open. The default is 15 seconds.
+
+For the [notification bell](/docs/notifications#the-bell), the Controller selects the Channel from the Session and returns 401 if the viewer is signed out. Its `snapshot` Effect reads the viewer's unread count instead of forwarding the published value:
 
 <include>../../../realworld/app/live/notifications/route.ts</include>
 
-The [dev server](/docs/vite) and any Node adapter must forward the answer chunk by chunk, not buffer it.
+The server reads the count on each new connection, when Postgres confirms the subscription, and when a message arrives. It also checks every 30 seconds by default (`refreshInterval`) to recover missed updates. It sends the first count and then only changes. A delayed message cannot overwrite the bell with an old count.
+
+Configure proxies to forward each chunk without buffering.
 
 ## In the browser
 
-`follow(url, schema)` is a Stream of the messages at `url`, decoded with `schema`, over the browser's `EventSource`. The browser reconnects by itself after a dropped connection. `Atom.make(follow(...))` turns it into an atom holding the latest message as a `Result`. On the server there is no `EventSource`, so the Stream is empty and a server render shows what the page loaded.
+`follow(url, schema)` opens an `EventSource` and returns a Stream. It drops messages that fail Schema decoding. The browser reconnects after a dropped connection. On the server, the Stream is empty.
 
-The app keeps one stream per viewer:
+`LiveUnread` decodes counts with `Schema.Natural`. When the viewer changes, it closes the old stream and discards its last count. Even if the same user signs back in, the bell ignores late messages from the previous sign-in:
 
 <include>../../../realworld/modules/shared/live.ts</include>
 

@@ -3,7 +3,7 @@ import type { Jobs } from '@sleekstack/jobs'
 import type { AuthSecret } from '@sleekstack/auth'
 import type { Cache, TooManyRequests } from '@sleekstack/cache'
 import type { Storage } from '@sleekstack/storage'
-import { Cookies, type Request, type RpcWrap } from '@sleekstack/start'
+import { CheckedUpload, Cookies, type Request, type RpcWrap } from '@sleekstack/start'
 import { Effect, type Schema } from 'effect'
 import type { Forbidden, NotFound, Unauthorized, ValidationError } from '../errors'
 import type { Account, LoginUser, NewUser, Profile, UpdateUser, Viewer } from '../modules/identity'
@@ -23,6 +23,7 @@ import {
   resetPassword as resetUserPassword,
   verifyEmail as verifyUserEmail,
 } from '../modules/identity/services/recovery'
+import { Avatars } from '../modules/identity/services/avatars.layer'
 import { asViewer, conduitSession, signIn } from '../modules/identity/services/session'
 
 /**
@@ -30,6 +31,9 @@ import { asViewer, conduitSession, signIn } from '../modules/identity/services/s
  * stale session cookie reads as anonymous.
  */
 export const wrap: RpcWrap = asViewer
+
+export const avatarResizeEnabled = (): Effect.Effect<boolean, never, Avatars> =>
+  Effect.map(Avatars, ({ policy }) => policy.enabled)
 
 /** Registers a user and signs them in on this browser. */
 export const register = (
@@ -64,7 +68,35 @@ export const update = (
   Schema.Schema.Type<typeof Account>,
   ValidationError | Unauthorized,
   Db | AuthSecret | Viewer | Cookies | Request | Storage
-> => Effect.tap(updateUser(input), (account) => conduitSession.start(account.token))
+> => updateUser(input, undefined, (account) => conduitSession.start(account.token))
+
+export const settings = (input: {
+  readonly username: string
+  readonly email: string
+  readonly password: string
+  readonly bio: string
+  readonly imageUrl?: string
+}): Effect.Effect<
+  Schema.Schema.Type<typeof Account>,
+  ValidationError | Unauthorized,
+  Db | AuthSecret | Viewer | Cookies | Request | Storage
+> =>
+  Effect.gen(function* () {
+    const file = yield* CheckedUpload
+    const current = yield* currentUser
+    const image = input.imageUrl?.trim() || null
+    return yield* updateUser(
+      {
+        username: input.username,
+        email: input.email,
+        password: input.password,
+        bio: input.bio.trim() ? input.bio : null,
+        ...(input.imageUrl !== undefined && image !== current.image && { image }),
+      },
+      file,
+      (account) => conduitSession.start(account.token),
+    )
+  })
 
 /** `username`'s profile as the viewer sees it. */
 export const profile = (input: {

@@ -50,6 +50,7 @@ const discovered: { app: DiscoveredApp } = {
       entry('/items/:id', { GET: echo, PATCH: answer('patched') }),
       entry('/files/*path', { GET: echo }),
       entry('/posts', { POST: answer('posted') }),
+      entry('/documented', { GET: { ...answer('ok'), summary: 'Read', declaredErrors: [] }, POST: answer('ok') }),
       entry('/empty', {}),
       entry('/stream', {
         GET: {
@@ -98,6 +99,10 @@ const call = (path: string, method = 'GET') => server.fetch(new Request(`http://
 
 describe('Controller dispatch', () => {
   const page = expect.stringContaining('<p>missing</p>')
+
+  it('dispatches the same answer with or without documentation', async () => {
+    for (const verb of ['GET', 'POST']) expect(await (await call('/documented', verb)).json()).toBe('ok')
+  })
 
   it.each([
     ['GET', '/items/a%2Fb', 200, null, '{"id":"a/b"}'],

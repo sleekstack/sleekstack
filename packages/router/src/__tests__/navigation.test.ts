@@ -3,21 +3,24 @@ import { Atom } from '@sleekstack/core'
 import { Cause, Data, Effect, Schema } from 'effect'
 const act = async <T>(f: () => T | Promise<T>): Promise<T> => await f()
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { el, Head, useAtomValue, useSetAtom } from '@sleekstack/ui'
+import { el, Head, Pending, useAtomValue, useLocal, useSetAtom } from '@sleekstack/ui'
 import { jsx as rawJsx } from '@sleekstack/ui/jsx-runtime'
 import {
   Base,
+  Locale,
   handle,
   Link,
   loader,
   type Loader,
   type Navigation,
   notFound,
+  onPageShown,
   redirect,
   router,
   type Router,
   routes,
   startRouter,
+  Slot,
   useLoader,
   withPageRewrite,
 } from '../index'
@@ -153,6 +156,26 @@ describe('handle', () => {
   })
 })
 
+const deferred = <A>() => {
+  let release!: (value: A) => void
+  const promise = new Promise<A>((resolve) => (release = resolve))
+  return { promise, release }
+}
+const snapshot = () => [location.href, history.state, history.length, vi.mocked(window.scrollTo).mock.calls.length]
+const paints = () => {
+  const frames = new Map<number, FrameRequestCallback>()
+  let id = 0
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => (frames.set(++id, cb), id))
+  vi.stubGlobal('cancelAnimationFrame', (key: number) => frames.delete(key))
+  return async () => {
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    const pending = [...frames.values()]
+    frames.clear()
+    for (const cb of pending) cb(2000)
+    await new Promise<void>((resolve) => setImmediate(resolve))
+  }
+}
+
 describe('startRouter', () => {
   let nav: Navigation | undefined
   const container = () => document.body.firstElementChild!
@@ -169,12 +192,353 @@ describe('startRouter', () => {
     await act(async () => void (await nav?.dispose()))
     nav = undefined
     stopped = 0
+    vi.unstubAllGlobals()
   })
   const start = async (path: string, html = '', r: Router<any, any> = app) => {
     history.replaceState(null, '', path)
     document.body.innerHTML = `<div>${html}</div>`
     await act(async () => void (nav = await startRouter(r, { container: container() })))
   }
+
+  it('waits for content, not the mounted fallback, and discards work after Back', async () => {
+    const log: string[] = []
+    const wait = deferred<void>()
+    const abandoned = deferred<void>()
+    const delayed = (name: string, hold: Promise<void>) => ({
+      fallback: 'loading',
+      render: () =>
+        Effect.gen(function* () {
+          yield* onPageShown(
+            name,
+            Effect.sync(() => void log.push(name)),
+          )
+          yield* Effect.promise(() => hold)
+          return el('p', {}, name)
+        }),
+    })
+    const home = () => Effect.succeed(el('p', {}, 'home'))
+    const r = router({
+      table: routes({ home: '/', a: '/a', b: '/b' }),
+      pages: {
+        home: { render: home },
+        a: delayed('a', wait.promise),
+        b: delayed('b', abandoned.promise),
+      },
+      notFound: home,
+    })
+    await start('/', '', r)
+    await nav!.navigate('/a')
+    expect([container().textContent, log]).toEqual(['loading', []])
+    wait.release()
+    await vi.waitFor(() => expect([container().textContent, log]).toEqual(['a', ['a']]))
+    await nav!.navigate('/b')
+    expect(container().textContent).toBe('loading')
+    history.back()
+    await vi.waitFor(() => expect(container().textContent).toBe('a'))
+    abandoned.release()
+    await flush()
+    expect(log).toEqual(['a', 'a'])
+  })
+
+  it('does not replay the last opening on an unrelated Page', async () => {
+    const record = vi.fn()
+    const editor = () => Effect.succeed(el('p', {}, 'editor'))
+    const r = router({
+      table: routes({ article: '/', editor: '/edit' }),
+      pages: {
+        article: { render: () => Effect.as(onPageShown('article', Effect.sync(record)), el('p', {}, 'article')) },
+        editor: { render: editor },
+      },
+      notFound: editor,
+    })
+    await start('/', '', r)
+    await nav!.navigate('/edit')
+    expect(container().textContent).toBe('editor')
+    expect(record).toHaveBeenCalledOnce()
+  })
+
+  it('dispatches only the last work on the winning mount, never on hydration or rerender', async () => {
+    const log: string[] = []
+    const pause = deferred<void>()
+    const entered = deferred<void>()
+    let update!: (n: number) => void
+    const article = (name: string) => () =>
+      jsx(function* () {
+        const [n, set] = yield* useLocal(0)
+        update = set
+        for (const key of ['old', name])
+          yield* onPageShown(
+            'article',
+            Effect.sync(() => void log.push(key)),
+          )
+        if (name === 'slow') {
+          entered.release()
+          yield* Effect.promise(() => pause.promise)
+        }
+        return el('p', {}, `${name}${n}`)
+      }, {})
+    const r = router({
+      table: routes({ a: '/', slow: '/slow', b: '/b' }),
+      pages: {
+        a: { render: article('a') },
+        slow: { render: article('slow') },
+        b: { render: article('b') },
+      },
+      notFound: article('missing'),
+    })
+    const html = await (await handle(r, new Request('http://test/'))).text()
+    log.length = 0
+    await start('/', html, r)
+    expect(log).toEqual([])
+    const late = nav!.navigate('/slow')
+    await entered.promise
+    const winner = nav!.navigate('/b')
+    pause.release()
+    await Promise.all([late, winner])
+    update(1)
+    await flush()
+    expect([container().textContent, log]).toEqual(['b1', ['b']])
+  })
+
+  it.each([false, true])(
+    'paints only the nearest Loading page for unread declared data (hydrate %s)',
+    async (hydrate) => {
+      const paint = paints()
+      const wait = deferred<string>()
+      const load = vi.fn(() => wait.promise)
+      const data = loader('unread', Schema.String, Effect.promise(load))
+      const layout = {
+        kind: 'layout' as const,
+        id: {},
+        wrap: (children: unknown) => jsx('main', { children: [jsx('nav', { children: 'header' }), children] }),
+      }
+      const loading = (text: string) => ({
+        kind: 'loading' as const,
+        id: {},
+        fallback: () => jsx('p', { children: text }),
+        wrap: <T>(child: T) => child,
+      })
+      const page = (text: string, loaders: (typeof data)[] = []) => {
+        const leaf = () => jsx('article', { children: text })
+        return {
+          render: () => layout.wrap(leaf()),
+          loaders,
+          chain: { wraps: [layout, loading('outer'), loading('inner')], leaf },
+        }
+      }
+      const r = router({
+        table: routes({ a: '/', b: '/b' }),
+        pages: { a: page('ready'), b: page('done', [data]) },
+        notFound: app.notFound,
+      })
+      await start('/', hydrate ? await (await handle(r, new Request('http://x.test/'))).text() : '', r)
+      const header = container().querySelector('nav')
+      const done = vi.fn()
+      const visit = nav!.navigate('/b').then(done)
+      await paint()
+      expect(container().textContent).toBe('headerinner')
+      expect(container().querySelector('nav')).toBe(header)
+      expect(done).not.toHaveBeenCalled()
+      wait.release('ok')
+      await visit
+      expect(container().textContent).toBe('headerdone')
+      expect(container().querySelector('nav')).toBe(header)
+      expect(load).toHaveBeenCalledOnce()
+      await nav!.navigate('/')
+      await paint()
+      expect(container().textContent).toBe('headerready')
+    },
+  )
+
+  it.each(['Back', 'newer visit'])('discards late Page and Slot results after %s', async (mode) => {
+    const paint = paints()
+    const old = deferred<string>()
+    const fresh = deferred<string>()
+    const data = loader(
+      'tag',
+      Schema.String,
+      Effect.flatMap(Route_, (r) => Effect.promise(() => (r.params.tag === 'old' ? old.promise : fresh.promise))),
+    )
+    const component = () => Effect.map(Route_, (r) => el('aside', {}, r.params.tag!))
+    const layout = {
+      kind: 'layout' as const,
+      id: {},
+      slots: [['side', undefined]] as const,
+      wrap: (children: unknown) =>
+        jsx('main', {
+          children: [children, jsx(Slot, { name: 'side', candidates: [{ path: '/tag/:tag', component }] })],
+        }),
+    }
+    const loading = {
+      kind: 'loading' as const,
+      id: {},
+      fallback: () => jsx('p', { children: 'wait' }),
+      wrap: <T>(child: T) => child,
+    }
+    const leaf = read(data)
+    const r = router({
+      table: routes({ home: '/', tag: '/tag/:tag' }),
+      pages: {
+        home: { render: () => layout.wrap('home') },
+        tag: { render: () => layout.wrap(leaf()), loaders: [data], chain: { wraps: [layout, loading], leaf } },
+      },
+      notFound: app.notFound,
+    })
+    await start('/', '', r)
+    const abandoned = nav!.navigate('/tag/old')
+    await paint()
+    expect(container().textContent).toBe('waitold')
+    const next = mode === 'Back' ? history.back() : nav!.navigate('/tag/new')
+    await paint()
+    const expected = mode === 'Back' ? 'home' : 'waitnew'
+    await vi.waitFor(() => expect(container().textContent).toBe(expected))
+    old.release('late')
+    await abandoned
+    await paint()
+    expect(container().textContent).toBe(expected)
+    fresh.release('ready')
+    await next
+    expect(container().textContent).toBe(mode === 'Back' ? 'home' : 'readynew')
+  })
+
+  it('keeps the hydrated layout but not the previous Pending child on a prefetched visit', async () => {
+    const layout = {
+      kind: 'layout' as const,
+      id: {},
+      wrap: (children: unknown) => jsx('main', { children: [jsx('nav', { children: 'header' }), children] }),
+    }
+    const data = loader('preview', Schema.String, Effect.succeed('article'))
+    const paths = routes({ feed: '/', article: '/article' })
+    const Content = function* () {
+      const route = yield* Route_
+      const [initial] = yield* useLocal(route.name)
+      return jsx(Link, { table: paths, href: '/article', loaders: [data], children: initial })
+    }
+    const page = (loaders: (typeof data)[]) => {
+      const loading = {
+        kind: 'loading' as const,
+        id: {},
+        fallback: () => jsx('p', { children: 'wait' }),
+        wrap: (children: unknown) => jsx(Pending, { stream: true, fallback: 'wait', children }),
+      }
+      const leaf = () => jsx(Content, {})
+      return { render: () => layout.wrap(loading.wrap(leaf())), loaders, chain: { wraps: [layout, loading], leaf } }
+    }
+    const r = router({ table: paths, pages: { feed: page([]), article: page([data]) }, notFound: app.notFound })
+    await start('/', await (await handle(r, new Request('http://x.test/'))).text(), r)
+    const header = container().querySelector('nav')
+    const link = container().querySelector('a')!
+    link.dispatchEvent(new MouseEvent('mouseenter'))
+    await flush()
+    await nav!.navigate('/article')
+    await flush()
+    expect(container().querySelector('nav')).toBe(header)
+    expect(container().querySelector('a')?.textContent).toBe('article')
+  })
+
+  it('keeps a shared layout live during its refresh but never enters an unchecked layout', async () => {
+    const paint = paints()
+    const refresh = deferred<string>()
+    const check = deferred<void>()
+    const viewer = loader(
+      'viewer',
+      Schema.String,
+      Effect.flatMap(Route_, (m) => (m.pathname === '/' ? Effect.succeed('a') : Effect.promise(() => refresh.promise))),
+    )
+    const guard = loader(
+      'guard',
+      Schema.String,
+      Effect.andThen(
+        Effect.promise(() => check.promise),
+        redirect('/'),
+      ),
+    )
+    const root = {
+      kind: 'layout' as const,
+      id: {},
+      loaders: [viewer],
+      wrap: (children: unknown) => jsx('main', { children: [jsx('nav', { children: 'public' }), children] }),
+    }
+    const protectedLayout = {
+      ...root,
+      id: {},
+      loaders: [guard],
+      wrap: (child: unknown) => jsx('aside', { children: ['private', child] }),
+    }
+    const fallback = vi.fn(() => jsx('p', { children: 'wait' }))
+    const loading = { kind: 'loading' as const, id: {}, fallback, wrap: <T>(child: T) => child }
+    const leaf = () => jsx('p', { children: 'ready' })
+    const code = { render: leaf, loaders: [viewer], chain: { wraps: [root, loading], leaf } }
+    const guarded = { ...code, loaders: [viewer, guard], chain: { wraps: [root, protectedLayout, loading], leaf } }
+    const r = router({
+      table: routes({ home: '/', feed: '/feed', settings: '/settings' }),
+      pages: { home: code, feed: code, settings: guarded },
+      notFound: app.notFound,
+    })
+    await start('/', '', r)
+    const header = container().querySelector('nav')
+    const visit = nav!.navigate('/feed')
+    await paint()
+    expect(container().textContent).toBe('publicwait')
+    expect(container().querySelector('nav')).toBe(header)
+    refresh.release('a')
+    await visit
+    const guardedVisit = nav!.navigate('/settings')
+    await paint()
+    expect(container().textContent).toBe('publicready')
+    check.release()
+    await guardedVisit
+    await paint()
+    expect(location.pathname).toBe('/')
+    expect(fallback).toHaveBeenCalledOnce()
+  })
+
+  it('reserves one entry, cancels a late redirect on same-address Back and ignores disposal', async () => {
+    const paint = paints()
+    const wait = deferred<void>()
+    const late = loader(
+      'late',
+      Schema.String,
+      Effect.uninterruptible(
+        Effect.andThen(
+          Effect.promise(() => wait.promise),
+          redirect('/gone'),
+        ),
+      ),
+    )
+    const leaf = () => jsx('p', { children: 'done' })
+    const chain = {
+      wraps: [
+        {
+          kind: 'loading' as const,
+          id: {},
+          wrap: <T>(child: T) => child,
+          fallback: () => jsx('p', { children: 'waiting' }),
+        },
+      ],
+      leaf,
+    }
+    const r = router({ ...app, pages: { ...app.pages, slow: { render: leaf, chain, loaders: [late] } } })
+
+    await start('/', '', r)
+    const push = vi.spyOn(history, 'pushState')
+    const visit = nav!.navigate('/slow?q=1')
+    await paint()
+    expect([location.search, container().textContent]).toEqual(['?q=1', 'waiting'])
+    expect(push).toHaveBeenCalledOnce()
+    history.back()
+    await vi.waitFor(() => expect(container().textContent).toBe('seventop'))
+    const before = snapshot()
+    wait.release()
+    await visit
+    expect(snapshot()).toEqual(before)
+    push.mockRestore()
+    const abandoned = nav!.navigate('/slow')
+    await nav!.dispose()
+    await paint()
+    await abandoned
+    expect(container().textContent).toBe('')
+  })
 
   it('hydrates server HTML, follows link clicks, and restores scroll on back', async () => {
     const res = await get('/')
@@ -236,6 +600,39 @@ describe('startRouter', () => {
     expect(calls).toBe(before + 2)
     history.forward()
     await vi.waitFor(() => check().toEqual(['/de/users/7', 'user 7  (/de)']))
+  })
+
+  it('applies a leftover missing swap before selecting the rewritten page and keeps its base', async () => {
+    const held = deferred<void>()
+    const load = vi.fn(() =>
+      Effect.andThen(
+        Effect.promise(() => held.promise),
+        notFound(),
+      ),
+    )
+    const article = loader('article', Schema.String, Effect.suspend(load))
+    const site = router({
+      table: routes({ item: '/item' }),
+      pages: {
+        item: {
+          loaders: [article],
+          deferred: [article],
+          render: () => jsx(Pending, { stream: true, fallback: 'wait', children: useLoader(article) }),
+        },
+      },
+      notFound: () => Effect.map(Base, (base) => el('h1', {}, `missing ${base}`)),
+    })
+    const target = new URL('http://x.test/de/item')
+    const res = await handle(site, new Request(target), { base: '/de' })
+    held.release()
+    const html = await withPageRewrite(res, target, '/de').text()
+    expect(html).toContain('data-sleek-not-found')
+    await start('/de/alias', html, site)
+    expect([location.pathname, container().innerHTML, load.mock.calls.length]).toEqual([
+      '/de/alias',
+      '<h1>missing /de</h1>',
+      1,
+    ])
   })
 
   it('hydrates not-found markup when the matched rewrite target returns notFound', async () => {
@@ -568,6 +965,31 @@ describe('startRouter', () => {
       expect([ev.defaultPrevented, location.pathname, container().textContent]).toEqual([false, '/code', 'otherran 1'])
     })
   })
+})
+
+it('keeps the domain locale through navigation without adding a Base', async () => {
+  const render = () =>
+    Effect.gen(function* () {
+      return el('p', {}, `${yield* Locale}:${yield* Base}`)
+    })
+  const site = router({
+    table: routes({ home: '/', next: '/next' }),
+    pages: { home: { render }, next: { render } },
+    notFound: render,
+  })
+  const html = await (await handle(site, new Request('https://de.test/'), { locale: 'de' })).text()
+  expect(html).toContain('de:')
+  history.replaceState(null, '', '/')
+  document.body.innerHTML = `<div>${html}</div>`
+  const container = document.body.firstElementChild!
+  window.scrollTo = vi.fn() as never
+  const nav = await startRouter(site, { container, locale: 'de' })
+  try {
+    await nav.navigate('/next')
+    expect([location.pathname, container.textContent]).toEqual(['/next', 'de:'])
+  } finally {
+    await nav.dispose()
+  }
 })
 
 describe('a base path (a locale segment)', () => {

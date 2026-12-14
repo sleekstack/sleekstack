@@ -189,7 +189,7 @@ export const jobsLayer = (options: JobsOptions = {}): Layer.Layer<Jobs, never, D
         return ran
       })
 
-      // `SLEEK_JOBS_WORKER=false` keeps the worker off: a web process beside a `sleekstack jobs:work` one, or a CLI command.
+      // Web-only processes still need dispatch and handler registration, but neither background loop.
       const worker =
         options.worker ?? (yield* Config.Boolean('SLEEK_JOBS_WORKER').pipe(Config.withDefault(true), Effect.orDie))
       const scheduled: ScheduledJob[] = []

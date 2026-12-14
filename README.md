@@ -15,31 +15,44 @@ pnpm --filter docs dev          # the docs site
 | Package                                              | What it is                                                          |
 | ---------------------------------------------------- | ------------------------------------------------------------------- |
 | [`@sleekstack/core`](packages/core/README.md)         | Atoms, `Result` and the `AtomStore`                                  |
-| [`@sleekstack/ui`](packages/ui/README.md)             | Components as Effects, JSX, hooks, server rendering and hydration    |
-| [`@sleekstack/router`](packages/router/README.md)     | File routes, loaders, `Link`, redirects                              |
+| [`@sleekstack/ui`](packages/ui/README.md)             | Components as Effects, JSX, hooks, hydration, responsive AVIF and WebP images, streamed head updates and render outcomes    |
+| [`@sleekstack/router`](packages/router/README.md)     | File routes, Loaders, `Link`, Locale domains and segments, Loading pages, retry, streamed Metadata, path-matched Slots and `onPageShown` for article views                              |
 | [`@sleekstack/model`](packages/model/README.md)       | Records in an Identity Map, and Drafts for forms                     |
 | [`@sleekstack/query`](packages/query/README.md)       | TanStack Query with Effect query functions                           |
-| [`@sleekstack/start`](packages/start/README.md)       | The server entry: RPC Files, Layer Files and Controllers             |
+| [`@sleekstack/start`](packages/start/README.md)       | RPC Files, Layer Files, multipart Form fallback, Form feedback, After-work, Controllers with OpenAPI summaries and error responses, path-scoped Middleware, conditional request rules, [runtime Public variables](apps/docs/content/docs/config.mdx#public-variables) and Shared pages with localized prerendering, streamed first delivery, complete replay and optional background refresh. Prepares signed-out Pages for export |
 | [`@sleekstack/auth`](packages/auth/README.md)         | Password hashes, signed tokens, the session cookie, policies, one-time links             |
 | [`@sleekstack/db`](packages/db/README.md)             | The SQL database on `@effect/sql`: `Db`, SQLite or Postgres, migrations, factories, seeders |
 | [`@sleekstack/observability`](packages/observability/README.md) | Health checks and OpenTelemetry tracing; request logs are in `start` |
-| [`@sleekstack/cache`](packages/cache/README.md) | `Cache` in memory or the database, TTL and tags; rate limits |
+| [`@sleekstack/cache`](packages/cache/README.md) | `Cache` in memory or the database, TTL, conditional writes for prerendered pages, Cache tags across languages, coordinated refresh, Snapshot publication checks and rate limits |
 | [`@sleekstack/events`](packages/events/README.md) | Events as Schema classes, an in-process bus, listeners as Layer Files |
-| [`@sleekstack/jobs`](packages/jobs/README.md) | A durable job queue in the database, a worker, retries, delays, unique jobs |
+| [`@sleekstack/jobs`](packages/jobs/README.md) | A durable database queue, combined or separate Worker, Schedules, retries, delays and unique Jobs |
 | [`@sleekstack/mail`](packages/mail/README.md) | `Mailer` with JSX bodies; SMTP, log (with previews) and memory transports |
 | [`@sleekstack/notifications`](packages/notifications/README.md) | Notifications to an inbox in the database and by mail, read and unread |
-| [`@sleekstack/storage`](packages/storage/README.md) | Files on disk, multipart uploads with size and type checks, signed URLs and served files |
-| [`@sleekstack/realtime`](packages/realtime/README.md) | Channels, Server-Sent Events streams that follow them, and atoms that follow a stream in the browser |
+| [`@sleekstack/storage`](packages/storage/README.md) | Files on disk, multipart Uploads with file and body limits, signed URLs, AVIF and WebP Image sizes for Article covers and optional resizing of Linked avatars from approved HTTPS origins |
+| [`@sleekstack/realtime`](packages/realtime/README.md) | Server-Sent Events with in-memory or Postgres Channels |
 | [`@sleekstack/pacer`](packages/pacer/README.md) | TanStack Pacer for components: `useDebouncer`, `useThrottler` |
 | [`@sleekstack/virtual`](packages/virtual/README.md) | TanStack Virtual for components: `useWindowVirtualizer` |
-| [`@sleekstack/table`](packages/table/README.md) | TanStack Table for components: `useTable` |
+| [`@sleekstack/table`](packages/table/README.md) | `useTable` binds TanStack Table to the UI. My articles uses Components and functions inside native table cells. |
 | [`@sleekstack/ranger`](packages/ranger/README.md) | TanStack Ranger for components: `useRanger` |
-| [`@sleekstack/i18n`](packages/i18n/README.md) | Catalogs checked against a Schema, plurals, dates and numbers, `Accept-Language` negotiation |
+| [`@sleekstack/i18n`](packages/i18n/README.md) | Catalogs checked against a Schema, plurals, dates, numbers, Locale domain selection, exact Language choices and `Accept-Language` negotiation |
 | [`@sleekstack/runtime`](packages/runtime/README.md)   | The Effect runtime `start` runs on                                   |
-| [`@sleekstack/ui-vite`](packages/ui-vite/README.md)   | The Vite plugins: file routes and the server modules                 |
+| [`@sleekstack/ui-vite`](packages/ui-vite/README.md)   | File routes, server modules, complete check reports in the Error overlay, supplied Font subsets and generated Touch icons                 |
 | [`@sleekstack/testing`](packages/testing/README.md)   | `flush` for page tests                                               |
 | [`@sleekstack/analyze`](packages/analyze/README.md)   | The static analyzer behind `sleekstack check`                        |
-| [`sleekstack`](packages/cli/README.md)                | The CLI: `sleekstack check` and `sleekstack explain <CODE>`          |
+| [`sleekstack`](packages/cli/README.md)                | The CLI: `sleekstack check`, `sleekstack explain <CODE>`, `sleekstack prerender [origin]`, `sleekstack build` and [`sleekstack export`](apps/docs/content/docs/export.mdx) for read-only Snapshots |
+
+## Deployment
+
+After `sleekstack build`, [run the live app](apps/docs/content/docs/deploy.mdx) or [export a Snapshot](apps/docs/content/docs/export.mdx). If you run web and Worker separately, use the same persistent database for both.
+
+| Role | Command |
+| --- | --- |
+| Web and Worker (default) | `node dist/server/index.js` |
+| Web only | `SLEEK_JOBS_WORKER=false node dist/server/index.js` |
+| Worker only | `node dist/server/worker.js` |
+| Export files for a directory-index host | `sleekstack export --origin <origin> --out <new-directory> <path>...` |
+
+Conduit defaults to one origin with German pages under `/de`. With [Locale domains](apps/realworld/README.md#locale-domains), each origin has separate Shared pages. [Prepare Home and tag pages](apps/realworld/README.md#shared-home-and-tag-pages) once per origin.
 
 ## Documentation
 

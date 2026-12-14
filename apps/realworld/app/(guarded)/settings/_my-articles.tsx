@@ -18,7 +18,8 @@ import {
 import { Effect } from 'effect'
 import { ArticlesApi } from 'virtual:sleek/rpc'
 import { table as routes } from 'virtual:sleekstack/routes'
-import { type Article, formatDate, useStaleArticleLists } from '../../../modules/articles'
+import { useTask } from '../../_messages'
+import { type Article, useStaleArticleLists } from '../../../modules/articles'
 import { ErrorList, errorsOf } from '../../../modules/shared/form'
 import { articleLoaders } from '../../../modules/shared/loaders'
 
@@ -35,29 +36,45 @@ const features = tableFeatures({
 const column = createColumnHelper<typeof features, Article>()
 // `createdAt` is ISO 8601, so comparing the strings orders by date.
 const columns = column.columns([
-  column.accessor('title', { header: 'Title', sortFn: 'alphanumeric', filterFn: 'includesString' }),
-  column.accessor('createdAt', { header: 'Published', sortFn: 'basic', sortDescFirst: true }),
-  column.accessor('favoritesCount', { header: 'Favorites', sortFn: 'basic', sortDescFirst: true }),
+  column.accessor('title', { sortFn: 'alphanumeric', filterFn: 'includesString' }),
+  column.accessor('createdAt', { sortFn: 'basic', sortDescFirst: true }),
+  column.accessor('favoritesCount', { sortFn: 'basic', sortDescFirst: true }),
 ])
 
 const ARROWS = { asc: ' ▲', desc: ' ▼' } as const
 
-/**
- * A column's header: a button that sorts by it, its direction shown. Called, not a component: a component's host
- * element is not allowed between `<tr>` and `<th>`, so the parsed page would not match.
- */
-const sortHeader = (col: Column<typeof features, Article>) => {
+type SortProps = {
+  label: string
+  direction: false | 'asc' | 'desc'
+  onSort: () => void
+}
+
+const sortButton = ({ label, direction, onSort }: SortProps) => (
+  <button type="button" class="btn btn-link btn-sm sort" onClick={onSort}>
+    {`${label}${direction ? ARROWS[direction] : ''}`}
+  </button>
+)
+
+const TitleHeader = (props: SortProps) => sortButton(props)
+const TitleLink = ({ slug, title }: Pick<Article, 'slug' | 'title'>) => (
+  <Link table={routes} loaders={articleLoaders} href={`/article/${encodeURIComponent(slug)}`}>
+    {title}
+  </Link>
+)
+
+// A Component host belongs inside the cell, never between the row and its cells.
+const sortHeader = (col: Column<typeof features, Article>, label: string) => {
   const sorted = col.getIsSorted()
+  const props = { label, direction: sorted, onSort: () => col.toggleSorting() }
   return (
-    <th key={col.id} aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : 'none'}>
-      <button type="button" class="btn btn-link btn-sm sort" onClick={() => col.toggleSorting()}>
-        {`${col.columnDef.header as string}${sorted ? ARROWS[sorted] : ''}`}
-      </button>
+    <th key={col.id} scope="col" aria-sort={sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : 'none'}>
+      {col.id === 'title' ? <TitleHeader {...props} /> : sortButton(props)}
     </th>
   )
 }
 
 const ArticleTable = function* ({ loaded }: { loaded: ReadonlyArray<Article> }) {
+  const { t, failure, date, number } = yield* useTask
   const api = yield* ArticlesApi
   const stale = yield* useStaleArticleLists()
   const [articles, setArticles] = yield* useLocal(loaded)
@@ -67,6 +84,11 @@ const ArticleTable = function* ({ loaded }: { loaded: ReadonlyArray<Article> }) 
     data: articles as Article[],
     getRowId: (a) => a.slug,
   })
+  const headers: Record<string, string> = {
+    title: t('settings.title'),
+    createdAt: t('settings.published'),
+    favoritesCount: t('settings.favorites'),
+  }
   const title = table.getColumn('title')!
   const selected = table.getSelectedRowIds()
   const [deleted, remove] = yield* useAction(function* () {
@@ -77,64 +99,65 @@ const ArticleTable = function* ({ loaded }: { loaded: ReadonlyArray<Article> }) 
     if (refused.length > 0) return yield* Effect.fail(refused[0]!)
   })
   const { pending } = yield* useFormStatus(deleted)
-  const errors = errorsOf(yield* useAtomValue(deleted))
+  const errors = errorsOf(yield* useAtomValue(deleted), failure)
   const rows = table.getRowModel().rows
   return (
     <section class="my-articles">
-      <h2>My Articles</h2>
+      <h2>{t('settings.mine')}</h2>
       <ErrorList errors={errors} />
       <div class="form-inline">
         <input
           class="form-control form-control-sm title-filter"
           type="search"
-          aria-label="Filter by title"
-          placeholder="Filter by title"
+          aria-label={t('settings.filter')}
+          placeholder={t('settings.filter')}
           value={(title.getFilterValue() as string | undefined) ?? ''}
           onInput={(e) => title.setFilterValue(e.currentTarget.value)}
         />
         <form action={remove} style="display: inline">
           <button class="btn btn-sm btn-outline-danger" type="submit" disabled={pending || selected.length === 0}>
-            {`Delete selected (${selected.length})`}
+            {t('settings.delete', { count: selected.length })}
           </button>
         </form>
       </div>
-      <table class="table">
-        <thead>
-          <tr>
-            <th>
-              <input
-                type="checkbox"
-                aria-label="Select all"
-                checked={table.getIsAllRowsSelected()}
-                onChange={() => table.toggleAllRowsSelected()}
-              />
-            </th>
-            {table.getAllLeafColumns().map(sortHeader)}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.id}>
-              <td>
+      <div style="overflow-x:auto">
+        <table class="table">
+          <thead>
+            <tr>
+              <th scope="col">
                 <input
                   type="checkbox"
-                  aria-label={`Select ${row.original.title}`}
-                  checked={row.getIsSelected()}
-                  onChange={() => row.toggleSelected()}
+                  aria-label={t('settings.selectAll')}
+                  disabled={rows.length === 0}
+                  checked={table.getIsAllRowsSelected()}
+                  onChange={() => table.toggleAllRowsSelected()}
                 />
-              </td>
-              <td>
-                <Link table={routes} loaders={articleLoaders} href={`/article/${encodeURIComponent(row.id)}`}>
-                  {row.original.title}
-                </Link>
-              </td>
-              <td>{formatDate(row.original.createdAt)}</td>
-              <td>{String(row.original.favoritesCount)}</td>
+              </th>
+              {table.getAllLeafColumns().map((col) => sortHeader(col, headers[col.id]!))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-      {rows.length === 0 && <p>{articles.length === 0 ? 'No articles yet.' : 'No article matches.'}</p>}
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id}>
+                <td>
+                  <input
+                    type="checkbox"
+                    aria-label={t('settings.select', { title: row.original.title })}
+                    checked={row.getIsSelected()}
+                    onChange={() => row.toggleSelected()}
+                  />
+                </td>
+                <td key="title" style="overflow-wrap:anywhere">
+                  <TitleLink slug={row.original.slug} title={row.original.title} />
+                </td>
+                <td key="createdAt">{date(row.original.createdAt)}</td>
+                <td key="favoritesCount">{number(row.original.favoritesCount)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {rows.length === 0 && <p>{t(articles.length === 0 ? 'settings.empty' : 'settings.noMatch')}</p>}
     </section>
   )
 }

@@ -40,8 +40,9 @@ These commands load the app as its dev server does, through its own Vite config,
 | `jobs:work`                     | Runs the job worker and the schedules until Ctrl-C                                        |
 | `schedule:list`                 | Each schedule and its next run                                                            |
 | `routes:list`                   | The pages, then the Controllers with their methods, in match order                        |
-| `prerender [origin]`            | Renders each page's `staticParams` paths into the [page cache](/docs/cache#shared-pages) of `server.ts`'s `app` |
-| `build`                         | The browser build into `dist/client` and a standalone Node server of `server.ts` into `dist/server` ([Deploy](/docs/deploy)) |
+| `prerender [origin]` | Stores [selected paths in each configured language](/docs/cache#prerender-home-and-selected-tags). Prints stored paths, reports failed paths and reasons on stderr and exits nonzero on failure. Successful copies remain available. |
+| `export --origin <origin> --out <new-directory> <path>...` | Writes a [Snapshot](/docs/export) from a production build. JSON `results` follow input order: `complete` lists the file and assets, `unsupported` and `incomplete` give a reason. Exit codes: `0` complete, `1` omissions, `2` invalid arguments or setup failure. |
+| `build`                         | Writes browser assets to `dist/client` and the web and [Worker entries](/docs/deploy#separate-worker) with their shared chunks to `dist/server` |
 
 The app's test runs them against a database file of its own:
 

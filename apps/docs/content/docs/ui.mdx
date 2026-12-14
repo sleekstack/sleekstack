@@ -33,4 +33,13 @@ The home page shows a plain component, generator components and how each part ha
 
 ## Images and third-party scripts
 
-`Image` renders an `<img>` with its size reserved and lazy loading; see [Images](/docs/storage#images). `Script` adds a third-party script after the page: in the browser once the window has loaded, once per `src`, and never in a server render. It renders nothing, so neither the markup nor hydration waits for it.
+`Image` reserves space with `width` and `height`. It loads lazily unless you set `priority`. Choose one way to supply [Image sizes](/docs/storage#images):
+
+- For a fixed display size, `sized` supplies 1x and 2x URLs. Conduit uses this for uploaded avatars.
+- For a variable display size, `responsive` takes `sizes`, a list of positive integer `widths` and a `url` function. Give `Image` the original dimensions after orientation. It limits each target to the original width, removes duplicates and lists the widths in ascending order.
+
+The article Page above offers 400 and 800 pixels. Its `sizes` matches the space between the 16-pixel margins, up to 800 pixels or the original width. The browser selects one AVIF source or uses the WebP `img` if it does not support AVIF. The cover has `priority` and empty `alt` because it decorates the title. Without a cover, the Page reserves no space.
+
+<include>../../../realworld/modules/identity/presentation/avatar.tsx</include>
+
+`Script` adds a third-party script after the page: in the browser once the window has loaded, once per `src`, and never in a server render. It renders nothing, so neither the markup nor hydration waits for it.

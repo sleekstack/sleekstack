@@ -35,9 +35,13 @@ export const send = (response: Response, res: ServerResponse): void => {
   response.headers.forEach((value, name) => name !== 'set-cookie' && res.setHeader(name, value))
   const cookies = response.headers.getSetCookie()
   if (cookies.length) res.setHeader('set-cookie', cookies)
-  if (!response.body || res.req?.method === 'HEAD') return void res.end()
+  if (!response.body || res.req?.method === 'HEAD' || res.destroyed) {
+    void response.body?.cancel().catch(() => {})
+    return void res.end()
+  }
   const chunks = Readable.fromWeb(response.body as never)
-  res.on('close', () => chunks.destroy())
+  chunks.once('error', () => res.destroy())
+  res.once('close', () => chunks.destroy())
   chunks.pipe(res)
 }
 
@@ -46,25 +50,60 @@ export const send = (response: Response, res: ServerResponse): void => {
  * before `</head>` (its title replacing the document's own), its `Content-Language` on `<html lang>`, and its body in
  * `<div id="app">`, streamed as it comes. Any other answer as it is.
  */
-export const inDocument = (response: Response, document: string): Response => {
+export const inDocument = (
+  response: Response,
+  document: string,
+  transfer?: Readonly<Record<string, string>>,
+): Response => {
   const head = response.headers.get(HEAD_HEADER)
   if (head === null) return response
   const tags = decodeURIComponent(head)
   const language = response.headers.get('content-language')
   let html = tags.includes('<title>') ? document.replace(/<title>[^<]*<\/title>\s*/, '') : document
   if (language) html = html.replace(/<html[^>]*>/, `<html lang="${encodeURIComponent(language)}">`)
+  if (transfer && Object.keys(transfer).length) {
+    const data = JSON.stringify(transfer).replace(
+      /[<&\u2028\u2029]/g,
+      (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`,
+    )
+    html = html.replace(
+      /<head\b[^>]*>/i,
+      (head) => `${head}<script type="application/json" data-sleek-public>${data}</script>`,
+    )
+  }
   html = html.replace('</head>', () => `${tags}</head>`)
   const at = html.indexOf(APP) + APP.length - '</div>'.length
   const encoder = new TextEncoder()
-  const body = response.body
-  const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      controller.enqueue(encoder.encode(html.slice(0, at)))
-      if (body) for await (const chunk of body as unknown as AsyncIterable<Uint8Array>) controller.enqueue(chunk)
-      controller.enqueue(encoder.encode(html.slice(at)))
-      controller.close()
+  const reader = response.body?.getReader()
+  let cancelled = false
+  const stream = new ReadableStream<Uint8Array>(
+    {
+      start(controller) {
+        controller.enqueue(encoder.encode(html.slice(0, at)))
+      },
+      async pull(controller) {
+        try {
+          const next = await reader?.read()
+          if (cancelled) return
+          if (next && !next.done) return controller.enqueue(next.value)
+          controller.enqueue(encoder.encode(html.slice(at)))
+          controller.close()
+        } catch (error) {
+          controller.error(error)
+        }
+        reader?.releaseLock()
+      },
+      async cancel(reason) {
+        cancelled = true
+        try {
+          await reader?.cancel(reason)
+        } finally {
+          reader?.releaseLock()
+        }
+      },
     },
-  })
+    { highWaterMark: 0 },
+  )
   const headers = new Headers(response.headers)
   headers.delete(HEAD_HEADER)
   headers.delete('content-length')
@@ -106,6 +145,8 @@ export interface ServeOptions {
  * its pages inside the template.
  */
 export const serve = (app: Start, options: ServeOptions): Server => {
+  const domains = app.localeDomains && new Set(Object.values(app.localeDomains))
+  if (domains && options.publicOrigin !== undefined) throw new TypeError('publicOrigin conflicts with localeDomains')
   let publicOrigin: string | undefined
   if (options.publicOrigin !== undefined) {
     const origin = URL.parse(options.publicOrigin)
@@ -129,7 +170,19 @@ export const serve = (app: Start, options: ServeOptions): Server => {
     let request: Request
     let pathname: string
     try {
-      const url = urlOf(req, publicOrigin)
+      let origin = publicOrigin
+      if (domains) {
+        const host = req.headers.host
+        if (!host || !/^[^\s/@?#\\,]+$/.test(host) || host.endsWith(':') || req.headersDistinct.host?.length !== 1)
+          throw new TypeError('Invalid authority')
+        origin = new URL(`https://${host}`).origin
+        if (!domains.has(origin)) throw new TypeError('Unknown authority')
+        const target = req.url ?? '/'
+        if (/^(?:\/\/)|[\\#]/.test(target) || (!target.startsWith('/') && !/^https:\/\//i.test(target)))
+          throw new TypeError('Invalid request target')
+      }
+      const url = urlOf(req, origin)
+      if (domains && (url.username || url.password)) throw new TypeError('Invalid request target')
       pathname = url.pathname
       request = requestAt(req, url)
     } catch {
@@ -148,7 +201,7 @@ export const serve = (app: Start, options: ServeOptions): Server => {
     }
     app
       .fetch(request)
-      .then((response) => send(inDocument(response, document), res))
+      .then((response) => send(inDocument(response, document, app.publicTransfer), res))
       .catch((error: unknown) => {
         console.error(error)
         if (!res.headersSent) res.statusCode = 500

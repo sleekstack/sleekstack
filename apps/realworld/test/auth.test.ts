@@ -32,6 +32,9 @@ const keepCookies = (response: Response) => {
   return response
 }
 
+const NodeFormData = globalThis.FormData
+const NodeFile = globalThis.File
+let selection: File | undefined
 const browser = await builtinEnvironments.jsdom.setup(globalThis, { jsdom: { url: 'http://conduit.test/' } })
 layOutRows()
 afterAll(() => browser.teardown(globalThis))
@@ -44,6 +47,15 @@ beforeAll(() => {
     headers.set('origin', location.origin)
     if (cookie) headers.set('cookie', cookie)
     calls(new URL(input, location.href).pathname)
+    // Undici cannot stream jsdom Files. Recreate the browser's multipart body in Node's realm.
+    if (init.body instanceof window.FormData) {
+      const body = new NodeFormData()
+      for (const [key, value] of init.body) {
+        if (typeof value === 'string') body.append(key, value)
+        else body.append(key, selection ?? new NodeFile([], '', { type: 'application/octet-stream' }))
+      }
+      init = { ...init, body }
+    }
     return keepCookies(await app.fetch(new Request(new URL(input, location.href), { ...init, headers })))
   })
 })
@@ -61,6 +73,7 @@ afterEach(async () => {
   container?.remove()
   cookie = ''
   calls.mockClear()
+  selection = undefined
   onError.mockClear()
 })
 
@@ -78,6 +91,7 @@ const open = async (path: string, store?: AtomStore) => {
   const header = container.querySelector('nav')
   nav = await act(() =>
     startRouter(pages, {
+      base: path.startsWith('/de/') || path === '/de' ? '/de' : '',
       container,
       layer: Layer.mergeAll(QueriesLive, ServerServicesLive),
       onError,
@@ -120,7 +134,180 @@ const click = async (href: string) => {
 const ANONYMOUS = ['Home', 'Sign in', 'Sign up']
 const signedInAs = (name: string) => ['Home', 'New Article', 'Notifications', 'Settings', name]
 
+describe('task language', () => {
+  it.each(['en', 'de'])('loads a saved draft with unchanged values and labels under %s', async (locale) => {
+    const de = locale === 'de'
+    await signUp(`draft${locale}`)
+    const draft = { title: 'Settings', description: 'Title', body: 'Publish Article', tagList: ['Home'] }
+    await fetch('/_sleek/fn/DraftsApi.save', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ target: '', articleId: '', revision: '', draft }),
+    })
+    await open(de ? '/de/editor' : '/editor')
+    expect($('.editor-page p').textContent).toBe(de ? 'Gespeicherter Entwurf' : 'Saved draft')
+    expect([...container.querySelectorAll<HTMLInputElement>('.editor-page [placeholder]')].map((e) => e.value)).toEqual(
+      ['Settings', 'Title', 'Publish Article', ''],
+    )
+    expect($('.tag-pill').textContent).toBe('Home')
+    expect($('.tag-pill button').getAttribute('aria-label')).toBe(de ? 'Home entfernen' : 'Remove Home')
+    $('.tag-pill button').click()
+    await flush()
+    expect($('.tag-pill')).toBeNull()
+  })
+  it('submits the profile and selected picture in one RPC and refreshes the Account', async () => {
+    await signUp('scriptpic')
+    const store = makeAtomStore()
+    await open('/settings', store)
+    type('Short bio about you', 'one submission')
+    selection = new NodeFile(['GIF89a'], 'private + picture.gif')
+    await submit('.settings-page .btn-primary')
+    expect(calls.mock.calls.filter(([path]) => path.endsWith('IdentityApi.settings') || path === '/uploads')).toEqual([
+      ['/_sleek/fn/IdentityApi.settings'],
+    ])
+    expect(Option.getOrThrow(store.get(AccountRecord.atom('scriptpic')))).toMatchObject({
+      bio: 'one submission',
+      image: expect.stringMatching(/\.gif$/),
+    })
+    expect(location.pathname).toBe('/')
+  })
+  it.each(['en', 'de'])('describes a failed picture upload under %s', async (locale) => {
+    await signUp(`upload${locale}`)
+    await open(locale === 'de' ? '/de/settings' : '/settings')
+    const picker = $('.settings-page input[type=file]')
+    expect($('label[for="settings-picture"]').textContent).toBe(locale === 'de' ? 'Profilbild' : 'Profile picture')
+    selection = new NodeFile(['text'], 'photo.png')
+    await submit('.settings-page .btn-primary')
+    expect(picker.getAttribute('aria-describedby')).toBe('image-error')
+    expect($('#image-error').textContent).toEqual(
+      locale === 'de' ? 'Wähle ein Bild im Format PNG, JPEG, GIF oder WebP.' : expect.stringContaining('PNG'),
+    )
+  })
+  it.each(['en', 'de'])('keeps edits after rejection and publishes under %s', async (locale) => {
+    const de = locale === 'de'
+    const base = de ? '/de' : ''
+    await signUp(`taken${locale}`)
+    const other = cookie
+    cookie = ''
+    await signUp(`writer${locale}`)
+    await open(`${base}/settings`)
+    expect($('.settings-page h1').textContent).toBe(de ? 'Deine Einstellungen' : 'Your Settings')
+    expect($('.my-articles p').textContent).toBe(de ? 'Noch keine Artikel.' : 'No articles yet.')
+    const labels = (selector: string) =>
+      [...container.querySelectorAll(selector)].map((e) => e.getAttribute('aria-label'))
+    expect(labels('.settings-page [aria-label]')).toEqual(
+      de
+        ? [
+            'URL des Profilbilds',
+            'Dein Name',
+            'Kurzbiografie',
+            'E-Mail',
+            'Neues Passwort',
+            'Nach Titel filtern',
+            'Alle auswählen',
+          ]
+        : [
+            'URL of profile picture',
+            'Your Name',
+            'Short bio about you',
+            'Email',
+            'New Password',
+            'Filter by title',
+            'Select all',
+          ],
+    )
+    expect([...container.querySelectorAll('.settings-page button')].map((e) => e.textContent?.trim())).toEqual(
+      de
+        ? ['Einstellungen speichern', 'Abmelden', 'Auswahl löschen (0)', 'Titel', 'Veröffentlicht', 'Favoriten']
+        : ['Update Settings', 'Or click here to logout.', 'Delete selected (0)', 'Title', 'Published', 'Favorites'],
+    )
+    const email = de ? 'E-Mail' : 'Email'
+    type(email, `taken${locale}@x.io`)
+    type(de ? 'Kurzbiografie' : 'Short bio about you', 'Publish Article')
+    await submit('.settings-page .btn-primary')
+    expect(errors()).toEqual([de ? 'Diese E-Mail-Adresse ist bereits vergeben.' : 'email has already been taken'])
+    expect($('textarea').value).toBe('Publish Article')
+    type(email, `new${locale}@x.io`)
+    await submit('.settings-page .btn-primary')
+    expect(location.pathname).toBe(base || '/')
+    await click(`${base}/editor`)
+    expect($('footer [name=returnTo]').value).toBe('/editor')
+    const title = de ? 'Artikeltitel' : 'Article Title'
+    const fields = [
+      title,
+      de ? 'Worum geht es in diesem Artikel?' : "What's this article about?",
+      de ? 'Schreibe deinen Artikel in Markdown' : 'Write your article (in markdown)',
+      de ? 'Tags eingeben' : 'Enter tags',
+    ]
+    expect(
+      [...container.querySelectorAll('.editor-page [placeholder]')].map((e) => e.getAttribute('placeholder')),
+    ).toEqual(fields)
+    expect(labels('.editor-page [aria-label]')).toEqual(fields)
+    expect($('.editor-page .btn-primary').textContent?.trim()).toBe(de ? 'Artikel veröffentlichen' : 'Publish Article')
+    type(fields[1]!, 'Your Settings')
+    type(fields[2]!, 'Delete Article')
+    await submit('.editor-page .btn-primary')
+    expect(errors()).toEqual([de ? 'Gib einen Titel ein.' : "title can't be blank"])
+    type(title, `Test ${locale}`)
+    await submit('.editor-page .btn-primary')
+    expect(location.pathname).toBe(`${base}/article/test-${locale}`)
+    expect($('footer [name=returnTo]').value).toBe(`/article/test-${locale}`)
+    expect($('.article-content p').textContent).toBe('Delete Article')
+    expect($('.article-meta .btn-outline-secondary').textContent?.trim()).toBe(
+      de ? 'Artikel bearbeiten' : 'Edit Article',
+    )
+    expect($('.delete-article button').textContent?.trim()).toBe(de ? 'Artikel löschen' : 'Delete Article')
+    await click(`${base}/editor/test-${locale}`)
+    expect([...container.querySelectorAll<HTMLInputElement>('.editor-page [placeholder]')].map((e) => e.value)).toEqual(
+      [`Test ${locale}`, 'Your Settings', 'Delete Article', ''],
+    )
+    await click(`${base}/settings`)
+    expect($('textarea').value).toBe('Publish Article')
+    expect($('.my-articles tbody input').getAttribute('aria-label')).toBe(de ? 'Test de auswählen' : 'Select Test en')
+    type(de ? 'Nach Titel filtern' : 'Filter by title', 'unmatched')
+    await flush()
+    expect($('.my-articles p').textContent).toBe(de ? 'Kein Artikel passt zum Filter.' : 'No article matches.')
+    cookie = other
+    const html = await (await serve(`${base}/settings`)).text()
+    expect(html).toContain(`taken${locale}@x.io`)
+    expect(html).not.toContain(`new${locale}@x.io`)
+    expect(onError).not.toHaveBeenCalled()
+  })
+})
+
 describe('auth pages', () => {
+  it('shows German registration errors for blank and taken fields after hydration', async () => {
+    await signUp('besetzt')
+    cookie = ''
+    await open('/de/register')
+    await submit('button[type=submit]')
+    expect(errors()).toEqual(['Gib einen Benutzernamen ein.', 'Gib deine E-Mail-Adresse ein.', 'Gib ein Passwort ein.'])
+    type('Username', 'besetzt')
+    type('Email', 'besetzt@x.io')
+    type('Password', 'secret1')
+    await submit('button[type=submit]')
+    expect(errors().sort()).toEqual([
+      'Diese E-Mail-Adresse ist bereits vergeben.',
+      'Dieser Benutzername ist bereits vergeben.',
+    ])
+    expect(location.pathname).toBe('/de/register')
+  })
+
+  it.each(['en', 'de'])('adopts private errors in %s and removes them when the action takes over', async (locale) => {
+    const query = locale === 'de' ? '?base=%2Fde' : ''
+    const response = await app.fetch(
+      new Request(`${location.origin}/_sleek/form/IdentityApi.register${query}`, {
+        method: 'POST',
+        headers: { origin: location.origin },
+        body: new URLSearchParams({ username: 'hydrate', email: 'hydrate@x.io', password: '' }),
+      }),
+    )
+    cookie = response.headers.getSetCookie()[0]!.split(';')[0]!
+    const { html } = await open(response.headers.get('location')!)
+    expect(html).toContain(locale === 'de' ? 'Gib ein Passwort ein.' : 'Enter your password')
+    expect(container.querySelector('#password-error, input[aria-describedby], input[aria-invalid]')).toBeNull()
+    expect(onError).not.toHaveBeenCalled()
+  })
   it('register, update settings, log out and log in; server errors show inline and the Draft keeps its edits', async () => {
     await open('/register')
     expect(nav_()).toEqual(ANONYMOUS)
@@ -129,6 +316,9 @@ describe('auth pages', () => {
     type('Password', 'secret1')
     await submit('button[type=submit]')
     expect([location.pathname, nav_()]).toEqual(['/', signedInAs('ann')])
+    expect(calls.mock.calls.filter(([path]) => path.endsWith('/IdentityApi.register'))).toEqual([
+      ['/_sleek/fn/IdentityApi.register'],
+    ])
     expect(cookie).toMatch(new RegExp(`^${SESSION}=`))
 
     await click('/settings')
@@ -413,11 +603,57 @@ describe('shell', () => {
     },
   )
 
+  it('navigates to Settings as each owner with only their articles', async () => {
+    const sessions = new Map<string, string>()
+    for (const name of ['firstowner', 'secondowner']) {
+      await signUp(name)
+      sessions.set(name, cookie)
+      await fetch('/_sleek/fn/ArticlesApi.create', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ title: name, description: 'd', body: 'b' }),
+      })
+    }
+    for (const [name, session] of sessions) {
+      cookie = session
+      await open('/')
+      await act(() => nav!.navigate('/settings'))
+      await flush()
+      expect($('[placeholder="Email"]').value).toBe(`${name}@x.io`)
+      expect(
+        [...container.querySelectorAll('.my-articles tbody td:nth-child(2)')].map((cell) => cell.textContent),
+      ).toEqual([name])
+      await nav!.dispose()
+      nav = undefined
+      container.remove()
+    }
+  })
+
+  it('checks the Session again when it expires before navigation', async () => {
+    await signUp('expiredowner')
+    await open('/')
+    vi.setSystemTime(Date.now() + 31 * 86400000)
+    try {
+      await act(() => nav!.navigate('/settings'))
+      await flush()
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(location.pathname).toBe('/login')
+    expect(container.innerHTML).not.toMatch(/expiredowner@|settings-page|my-articles/)
+  })
+
   it('in the browser, /settings sends a signed-out viewer to /login and lets a signed-in one in', async () => {
     await open('/')
     await act(() => nav!.navigate('/settings'))
     await flush()
     expect(location.pathname).toBe('/login')
+    expect(container.innerHTML).not.toMatch(/settings-page|my-articles|Loading…/)
+    await nav!.navigate('/nowhere')
+    await flush()
+    expect(container.textContent).toContain('Page not found')
+    expect(container.innerHTML).not.toMatch(/settings-page|my-articles|Loading…/)
+    expect(onError).not.toHaveBeenCalled()
     await act(() => nav!.dispose())
     container.remove()
 
@@ -431,5 +667,31 @@ describe('shell', () => {
   it('a path no route matches is a 404 page', async () => {
     const response = await serve('/nowhere')
     expect([response.status, (await response.text()).includes('Page not found')]).toEqual([404, true])
+  })
+  it('a partner alias to Settings still requires a valid Session', async () => {
+    const { start } = await import('@sleekstack/start')
+    const probe = start({
+      router: pages,
+      rewrites: [{ source: '/private', requestHeaders: { 'X-Edition': 'partner' }, destination: '/settings' }],
+    })
+    const register = await probe.fetch(
+      new Request(`${location.origin}/_sleek/fn/IdentityApi.register`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin: location.origin },
+        body: JSON.stringify({ username: 'aliasowner', email: 'aliasowner@x.io', password: 'secret1' }),
+      }),
+    )
+    const session = register.headers.getSetCookie()[0]!.split(';')[0]!
+    const visit = (session?: string) =>
+      probe.fetch(
+        new Request(`${location.origin}/private`, {
+          headers: { 'x-edition': 'partner', ...(session && { cookie: session }) },
+        }),
+      )
+    const guest = await visit()
+    expect([guest.status, guest.headers.get('location'), await guest.text()]).toEqual([302, '/login', ''])
+    const owner = await visit(session)
+    expect(owner.status).toBe(200)
+    expect(await owner.text()).toContain('aliasowner@x.io')
   })
 })

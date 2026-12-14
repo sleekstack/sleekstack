@@ -1,7 +1,10 @@
 // Types `virtual:sleek/server-app` in every program that imports `@sleekstack/start`.
 import './server-app'
+export { formFeedback, type FormFeedback, type FormIssue } from './client'
 export { start } from './start'
-export type { Start, StartOptions } from './start'
+export { PublicValueError, resolvePublicValues } from './publicValues'
+export type { PublicDeclarations } from './client'
+export type { PrerenderOutcome, Start, StartOptions } from './start'
 export type { PageCacheOptions, PageStore } from './pageCache'
 export { defaultContentSecurityPolicy } from './security'
 export { manifest, robots, sitemap, sitemapIndex } from './site'
@@ -24,8 +27,20 @@ export { serviceLayer } from './rpc'
 export type { GeneratedMethods, GeneratedServiceShape } from './rpc'
 export { BodyTooLarge, InvalidPathEncoding, MethodNotAllowed, UnsupportedMediaType } from './controller'
 export type { Method } from './controller'
-export { After, after, clientAddress, Cookies, InvalidCookie, InvalidStatus, Request, ResponseStatus } from './services'
+export type { MultipartMethod } from './serverFn'
+export {
+  CheckedUpload,
+  type RequestUpload,
+  After,
+  after,
+  clientAddress,
+  Cookies,
+  InvalidCookie,
+  InvalidStatus,
+  Request,
+  ResponseStatus,
+} from './services'
 export type { CookieJar, CookieOptions, RequestServices } from './services'
-export { DecodeError } from './wire'
+export { DecodeError, readBody } from './wire'
 export { accessors, Controller, Service } from './class'
 export type { Accessors, Call, ControllerMethodsOf, Gen } from './class'

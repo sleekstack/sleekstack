@@ -1,12 +1,17 @@
-import { type Node, renderToStream, renderToString } from '@sleekstack/ui'
+import { type Node, renderToStream, renderToString, type StreamOptions } from '@sleekstack/ui'
 import { Cause, Context, Effect, Exit, Layer, Option } from 'effect'
-import { Base, stripBase, withBase } from './base'
+import { Base, Locale, stripBase, withBase } from './base'
 import { fill, match, routeLayer, type RouteTable } from './index'
-import { type Held, Loaders, withLoaders } from './loader'
-import { controlOf, isControl, loadPage, type NotFound, Redirect, resolve, type Router, view } from './resolve'
+import { keyOf, Loaders, ServerLoaders, withLoaders } from './loader'
+import { controlOf, isControl, loadPage, NotFound, PageShown, Redirect, resolve, type Router, view } from './resolve'
 
 /** How `handle` runs a page. */
 export interface HandleOptions {
+  /** Resolve Deferred loaders before rendering an inert document. */
+  readonly settle?: boolean
+  /** Check only after consuming the complete body, including deferred boundaries. */
+  readonly onCompletion?: (check: (body: string) => boolean, streamed: boolean) => void
+  readonly onOutcome?: StreamOptions['onOutcome']
   /** Gets a 500's cause: a redirect loop, a defect, or a render failure. */
   readonly onError?: (cause: Cause.Cause<unknown>) => void
   /**
@@ -19,6 +24,7 @@ export interface HandleOptions {
    * `Base` by the render. Default `''`.
    */
   readonly base?: string
+  readonly locale?: string
 }
 
 const HTML = { 'content-type': 'text/html; charset=utf-8' }
@@ -64,20 +70,40 @@ export const handle = async <T extends RouteTable>(
   const r: Router = router
   const url = new URL(request.url)
   const base = opts.base ?? ''
-  const redirectTo = (to: string) => new Response(null, { status: 302, headers: { location: withBase(base, to) } })
+  const all = new ServerLoaders()
+  let required: string[] = []
+  let notify = opts.onOutcome
+  const finish: NonNullable<HandleOptions['onOutcome']> = (state) => {
+    const observer = notify
+    notify = undefined
+    observer?.(state === 'complete' && !all.ready(required) ? 'failed' : state)
+  }
+  const redirectTo = (to: string) => {
+    finish('redirect')
+    return new Response(null, { status: 302, headers: { location: withBase(base, to) } })
+  }
   const href = (stripBase(base, url.pathname) ?? url.pathname) + url.search
-  const all = new Map<string, Held>()
   const runtime = opts.runtime ?? Context.empty()
-  const based = Layer.succeed(Base, base)
+  const based = Layer.merge(Layer.succeed(Base, base), Layer.succeed(Locale, opts.locale))
+  const signal = opts.onCompletion || opts.onOutcome ? request.signal : undefined
   const exit = await Effect.runPromiseExitWith(runtime)(
-    Effect.provide(resolve(r, href, url.origin, true), Layer.merge(Layer.succeed(Loaders, all), based)),
+    Effect.provide(resolve(r, href, url.origin, !opts.settle), Layer.merge(Layer.succeed(Loaders, all), based)),
+    { signal },
   )
-  const fail = (cause: Cause.Cause<unknown>) => (opts.onError?.(cause), new Response(null, { status: 500 }))
+  const fail = (cause: Cause.Cause<unknown>) => {
+    finish(Cause.hasInterruptsOnly(cause) ? 'interrupted' : 'failed')
+    opts.onError?.(cause)
+    return new Response(null, { status: 500 })
+  }
   if (Exit.isFailure(exit)) return fail(exit.cause)
   const res = exit.value
   if (res.href !== href) return redirectTo(res.href)
   const loaders = Layer.merge(withLoaders(all), based)
-  const notFoundPage = (): Promise<Response> => render(r.notFound(), loaders, 404, false, true)
+  const missingLayer = () => Layer.merge(withLoaders(new ServerLoaders()), based)
+  const notFoundPage = (): Promise<Response> => {
+    finish('missing')
+    return render(r.notFound(), missingLayer(), 404, false, true)
+  }
   const render = async (
     page: Effect.Effect<Node, any, any>,
     layer: Layer.Layer<any, any>,
@@ -88,43 +114,96 @@ export const handle = async <T extends RouteTable>(
     // A loader the page reads without declaring it on its route can still redirect or not-find: the string render
     // answers it like a declared one.
     let ctl: Redirect | NotFound | undefined
+    let reported = false
     const onError = (cause: Cause.Cause<unknown>) => {
+      all.failed = true
       const c = controlOf(cause)
       if (c) ctl ??= c
-      else opts.onError?.(cause)
+      else if (!Cause.hasInterruptsOnly(cause)) {
+        reported = true
+        opts.onError?.(cause)
+      }
     }
     let html: string | ReadableStream<string> = ''
     let head = ''
-    const onHead = (h: string) => void (head = h)
+    let sent = false
+    const onHead = (h: string) => {
+      head = h
+      sent = true
+    }
     try {
       // A streamed boundary's redirect, once the shell is sent, is the browser's to follow.
       const navigateOn = (cause: Cause.Cause<unknown>) => {
+        all.failed = true
         const c = controlOf(cause)
         return c instanceof Redirect ? withBase(base, c.to) : undefined
       }
+      // The UI renderer starts its own fiber. Stop it too when a refresh loses its lease.
+      if (signal)
+        page = Effect.raceFirst(
+          page,
+          Effect.callback<never>((resume) => {
+            const stop = () => resume(Effect.interrupt)
+            if (signal.aborted) return stop()
+            signal.addEventListener('abort', stop, { once: true })
+            return Effect.sync(() => signal.removeEventListener('abort', stop))
+          }),
+        )
       html = stream
-        ? await renderToStream(page, { layer, onError, runtime, navigateOn, onHead })
+        ? await renderToStream(page, {
+            layer,
+            onError,
+            runtime,
+            navigateOn,
+            onHead,
+            onOutcome: (state) => {
+              // Before the shell, control returns here as a typed redirect or missing page.
+              if (sent) finish(status === 200 ? state : 'failed')
+            },
+            shellControl: (cause) => !!controlOf(cause),
+            missingOn: (cause) =>
+              controlOf(cause) instanceof NotFound ? Effect.provide(r.notFound(), missingLayer()) : undefined,
+          })
         : await renderToString(page, { layer, onError, runtime, onHead })
     } catch (error) {
       const e = error
-      if (!isControl(e)) return fail(Cause.die(error))
+      if (!isControl(e)) {
+        finish(signal?.aborted ? 'interrupted' : 'failed')
+        return reported ? new Response(null, { status: 500 }) : fail(Cause.die(error))
+      }
       ctl ??= e
     }
     if (ctl instanceof Redirect) return redirectTo(ctl.to)
     if (ctl && status !== 404) return notFoundPage()
     // A loader's server error an `error` file rendered is still reported.
     if (status >= 500 && 'error' in res) opts.onError?.(Cause.fail(res.error))
+    if (!stream) finish(status === 200 ? 'complete' : 'failed')
     const body =
       typeof html === 'string'
         ? `${notFound ? '<template data-sleek-not-found></template>' : ''}${html}`
-        : html.pipeThrough(new TextEncoderStream())
+        : html.pipeThrough(new TextEncoderStream(), { signal })
     // Every page carries the header, empty when it has no head tags: it marks a page for the document wrapper.
     return new Response(body, { status, headers: { ...HTML, [HEAD_HEADER]: encodeURIComponent(head) } })
   }
   if (res._tag !== 'Page') return notFoundPage()
   const status = 'error' in res ? statusOf(res.error) : 200
-  const stream = (res.code.deferred?.length ?? 0) > 0
-  return render(view(res.code), Layer.merge(loaders, routeLayer(res.match)), status, stream)
+  const stream = !opts.settle && (res.code.deferred?.length ?? 0) > 0
+  if (opts.onCompletion || opts.onOutcome)
+    required = (res.code.loaders ?? []).map((loader) => keyOf(loader, res.match.pathname))
+  opts.onCompletion?.((body) => status === 200 && all.complete(body, required), stream)
+  const layer = Layer.merge(loaders, routeLayer(res.match))
+  const purpose = `${request.headers.get('purpose')} ${request.headers.get('sec-purpose')}`
+  if (opts.settle || stream || status !== 200 || request.method !== 'GET' || /prefetch|prerender/i.test(purpose))
+    return render(view(res.code), layer, status, stream)
+
+  const scope = new PageShown()
+  try {
+    const response = await render(Effect.provideService(view(res.code), PageShown.current, scope), layer, status)
+    if (response.status === 200 && !all.failed && !request.signal.aborted) await Effect.runPromise(scope.release())
+    return response
+  } finally {
+    scope.discard()
+  }
 }
 
 /**
@@ -138,15 +217,20 @@ export const revalidateOf = (router: Router<any, any>, pathname: string): Effect
       Effect.map(loadPage(router.pages[m.name]!), (code) => code.revalidate ?? (code.staticParams ? false : undefined)),
   })
 
-/** The paths of every page with `staticParams`, each filled with its params: what a prerender renders. */
-export const staticPaths = <R>(router: Router<any, R>): Effect.Effect<ReadonlyArray<string>, unknown, R> =>
+/** Concrete staticParams paths for the selected Page, or every Page when prerendering. */
+export const staticPaths = <R>(
+  router: Router<any, R>,
+  selected?: string,
+): Effect.Effect<ReadonlyArray<string>, unknown, R> =>
   Effect.map(
-    Effect.forEach(Object.entries<string>(router.table), ([name, pattern]) =>
-      Effect.flatMap(loadPage(router.pages[name]!), (code) =>
-        code.staticParams
-          ? Effect.map(code.staticParams, (all) => all.map((params) => fill(pattern, params)))
-          : Effect.succeed([]),
-      ),
+    Effect.forEach(
+      Object.entries<string>(router.table).filter(([name]) => selected === undefined || name === selected),
+      ([name, pattern]) =>
+        Effect.flatMap(loadPage(router.pages[name]!), (code) =>
+          code.staticParams
+            ? Effect.map(code.staticParams, (all) => all.map((params) => fill(pattern, params)))
+            : Effect.succeed([]),
+        ),
     ),
     (paths) => paths.flat(),
   )

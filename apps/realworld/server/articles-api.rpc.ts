@@ -1,11 +1,22 @@
 import { after, type RpcWrap } from '@sleekstack/start'
 import { Effect, type Schema } from 'effect'
 import type { Forbidden, NotFound, Unauthorized, ValidationError } from '../errors'
-import type { Article, ArticleList, ArticleQuery, NewArticle, Page, UpdateArticle } from '../modules/articles'
+import type {
+  Article,
+  ArticleList,
+  ArticleQuery,
+  DraftConflict,
+  DraftRef,
+  PublishArticle,
+  Page,
+  ReadingRequest,
+  ReadingSnapshot,
+  UpdateArticle,
+  ViewIncrement,
+} from '../modules/articles'
 import type { Viewer } from '../modules/identity'
 import { Articles } from '../modules/articles/services/articles'
-import { discardDraft } from '../modules/articles/services/drafts'
-import type { Db } from '../modules/shared/services/db'
+
 import { asViewer } from '../modules/identity/services/session'
 
 /**
@@ -32,45 +43,50 @@ export const feed = (
     return yield* articles.feed(input)
   })
 
-/** The article at `slug`; with `view`, one view is counted once the answer is sent, so the reader never waits for it. */
+/** Read an article for preparation or editing without counting a view. */
 export const get = (input: {
   readonly slug: string
-  readonly view?: boolean
 }): Effect.Effect<Schema.Schema.Type<typeof Article>, Unauthorized | NotFound, Articles | Viewer> =>
   Effect.gen(function* () {
-    const articles = yield* Articles
-    const article = yield* articles.get(input.slug)
-    if (input.view) yield* after(articles.recordView(input.slug))
-    return article
+    return yield* (yield* Articles).get(input.slug)
   })
+
+/** A fresh reading snapshot, including the total before this opening. */
+export const readArticle = (
+  input: Schema.Schema.Type<typeof ReadingRequest>,
+): Effect.Effect<Schema.Schema.Type<typeof ReadingSnapshot>, Unauthorized | NotFound, Articles | Viewer> =>
+  Effect.flatMap(Articles, (articles) => articles.readArticle(input.slug))
+
+/** Each valid call schedules one increment. The server cannot verify a browser opening or detect replay. */
+export const recordView = (
+  input: Schema.Schema.Type<typeof ViewIncrement>,
+): Effect.Effect<void, Unauthorized, Articles | Viewer> =>
+  Effect.flatMap(Articles, (articles) => after(articles.recordView(input.id)))
 
 /** Writes the viewer's new article. */
 export const create = (
-  input: Schema.Schema.Type<typeof NewArticle>,
-): Effect.Effect<Schema.Schema.Type<typeof Article>, ValidationError | Unauthorized, Articles | Db | Viewer> =>
-  // The article just written is always found: a `NotFound` here is a defect.
+  input: Schema.Schema.Type<typeof PublishArticle>,
+): Effect.Effect<
+  Schema.Schema.Type<typeof Article>,
+  ValidationError | Unauthorized | DraftConflict | NotFound,
+  Articles | Viewer
+> =>
   Effect.gen(function* () {
-    const articles = yield* Articles
-    const article = yield* articles.create(input)
-    // Published: the new article's draft is done with.
-    yield* discardDraft('')
-    return article
-  }).pipe(Effect.catchTag('NotFound', Effect.die))
+    return yield* (yield* Articles).publishNew(input, input.editor)
+  })
 
 /** Updates the given fields of the viewer's own article at `slug`. */
 export const update = (input: {
   readonly slug: string
   readonly article: Schema.Schema.Type<typeof UpdateArticle>
+  readonly editor?: Schema.Schema.Type<typeof DraftRef>
 }): Effect.Effect<
   Schema.Schema.Type<typeof Article>,
-  ValidationError | Unauthorized | Forbidden | NotFound,
-  Articles | Db | Viewer
+  ValidationError | Unauthorized | Forbidden | NotFound | DraftConflict,
+  Articles | Viewer
 > =>
   Effect.gen(function* () {
-    const articles = yield* Articles
-    const article = yield* articles.update(input.slug, input.article)
-    yield* discardDraft(input.slug)
-    return article
+    return yield* (yield* Articles).publishEdit(input.slug, input.article, input.editor)
   })
 
 /** Deletes the viewer's own article at `slug`. */

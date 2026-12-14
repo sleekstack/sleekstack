@@ -2,7 +2,7 @@ import type { AuthSecret } from '@sleekstack/auth'
 import type { TooManyRequests } from '@sleekstack/cache'
 import type { BodyTooLarge, InvalidPathEncoding, MethodNotAllowed, UnsupportedMediaType } from '@sleekstack/start'
 import { Effect, type Schema, SchemaIssue } from 'effect'
-import type { Forbidden, NotFound, Unauthorized, ValidationError } from '../../errors'
+import { articleErrors, type Forbidden, type NotFound, type Unauthorized, type ValidationError } from '../../errors'
 import type { Viewer } from '../../modules/identity'
 import type { Db } from '../../modules/shared/services/db'
 import { ViewerLive } from '../../modules/identity/services/identity'
@@ -55,13 +55,13 @@ const failure = (error: Failure, hasToken: boolean) => {
     case 'UnsupportedMediaType':
       return errors(415, { body: ['must be application/json'] })
     case 'ValidationError':
-      return errors(422, error.errors)
+      return errors(articleErrors.ValidationError.status, error.errors)
     case 'Unauthorized':
-      return errors(401, { token: [hasToken ? 'is invalid' : 'is missing'] })
+      return errors(articleErrors.Unauthorized.status, articleErrors.Unauthorized.messages(hasToken))
     case 'Forbidden':
-      return errors(403, error.errors)
+      return errors(articleErrors.Forbidden.status, error.errors)
     case 'NotFound':
-      return errors(404, { [error.resource]: ['not found'] })
+      return errors(articleErrors.NotFound.status, articleErrors.NotFound.messages(error.resource))
     case 'TooManyRequests': {
       const response = errors(429, { body: ['too many attempts: try again later'] })
       response.headers.set('retry-after', String(error.retryAfter))

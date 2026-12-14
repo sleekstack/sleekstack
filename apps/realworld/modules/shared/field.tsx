@@ -7,11 +7,13 @@ export const Field = function* ({
   value,
   name,
   placeholder,
+  error,
   type = 'text',
 }: {
   value: Atom.Writable<string>
   name?: string
   placeholder: string
+  error?: string | undefined
   type?: 'text' | 'email' | 'password'
 }) {
   const set = yield* useSetAtom(value)
@@ -21,10 +23,18 @@ export const Field = function* ({
         class="form-control form-control-lg"
         type={type}
         name={name}
+        aria-label={placeholder}
+        aria-invalid={error ? 'true' : undefined}
+        aria-describedby={error ? `${name}-error` : undefined}
         placeholder={placeholder}
         value={value}
         onInput={(e) => set(e.currentTarget.value)}
       />
+      {error && (
+        <p class="error-messages" id={`${name}-error`}>
+          {error}
+        </p>
+      )}
     </fieldset>
   )
 }

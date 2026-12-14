@@ -1,9 +1,13 @@
+import { readCover } from './modules/articles/services/drafts'
 import { Cache } from '@sleekstack/cache'
 import { start } from '@sleekstack/start'
 import { streamScriptHash } from '@sleekstack/ui'
 import services from 'virtual:sleek/server-registry'
 import { pages } from './app'
-import { SESSION } from './modules/identity/services/session'
+import { registrationFeedback } from './modules/identity/services/identity'
+import { asViewer, SESSION } from './modules/identity/services/session'
+import { AVATAR, readSettings } from './modules/identity/services/avatar'
+import { deployment } from './modules/shared/services/config'
 
 export { SESSION } from './modules/identity/services/session'
 /** The demo data, for `sleekstack db:seed`. */
@@ -21,7 +25,7 @@ const contentSecurityPolicy = [
   "object-src 'none'",
   "frame-ancestors 'none'",
   "form-action 'self'",
-  "style-src 'self' https://code.ionicframework.com https://demo.productionready.io",
+  "style-src 'self' https://code.ionicframework.com https://cdn.jsdelivr.net/gh/gothinkster/realworld@8776403114b1b476309a72d53e029fc205fdbb44/assets/theme/styles.css",
   "font-src 'self' https://code.ionicframework.com",
   // The article page's delete form sits inline with a `style` attribute.
   "style-src-attr 'unsafe-inline'",
@@ -36,13 +40,64 @@ const contentSecurityPolicy = [
  */
 export const app = start({
   router: pages,
+  publicValues: deployment,
+  localeDomains: deployment.localeDomains,
   services,
+  multipart: {
+    'DraftsApi.replaceCover': {
+      field: 'cover',
+      read: (request) => asViewer(readCover(request)),
+    },
+    'IdentityApi.settings': { field: AVATAR.field, read: (request) => asViewer(readSettings(request)) },
+  },
+  formFeedback: {
+    'IdentityApi.settings': {
+      path: '/settings',
+      next: '/',
+      fields: [['image'], ['imageUrl'], ['username'], ['email'], ['bio'], ['password']],
+      project: registrationFeedback,
+    },
+    'IdentityApi.register': {
+      path: '/register',
+      next: '/',
+      fields: [['username'], ['email'], ['password']],
+      project: registrationFeedback,
+    },
+  },
   cors: [{ path: '/api/', origin: '*' }],
   contentSecurityPolicy,
-  // Article pages once lived at `/articles/<slug>`: links to them still land.
-  redirects: [{ source: '/articles/:slug', destination: '/article/:slug', permanent: true }],
+  redirects: [
+    {
+      host: deployment.localeDomains ? new URL(deployment.localeDomains.de).hostname : 'legacy.example',
+      source: '/articles/:slug',
+      destination: '/article/:slug',
+      permanent: true,
+    },
+  ],
+  headers: [
+    {
+      source: '/article/:slug',
+      requestHeaders: { 'X-Edition': 'partner' },
+      headers: { 'X-Conduit-Edition': 'partner' },
+    },
+  ],
+  rewrites: [
+    {
+      source: '/read/:slug',
+      host: 'read.example',
+      requestHeaders: { 'X-Edition': 'partner' },
+      destination: '/article/:slug',
+    },
+    { source: '/read/:slug', destination: '/' },
+  ],
   // Signed-out visitors share the home and tag pages; a signed-in viewer always gets their own render.
-  pageCache: { cache: Cache, sessions: [SESSION] },
-  // German pages sit under `/de` (`app/_messages.ts`).
+  pageCache: {
+    cache: Cache,
+    sessions: [SESSION],
+    stale: 30,
+    origin: deployment.localeDomains ? undefined : deployment.values.PUBLIC_CONDUIT_URL,
+    ...(!deployment.localeDomains && { prerenderLocales: { en: '', de: '/de' } }),
+  },
+  // In domain mode these are legacy addresses only.
   bases: ['/de'],
 })

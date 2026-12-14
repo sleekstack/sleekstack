@@ -34,20 +34,21 @@ export const HeadSink = Context.Reference<HeadTarget | undefined>('@sleekstack/u
 
 const HEAD_TAGS = new Set(['title', 'meta', 'link'])
 
-const keyOf = (tag: string, a: Readonly<Record<string, string>>): string | undefined =>
-  tag === 'title'
-    ? 'title'
-    : tag === 'meta'
-      ? a.name !== undefined
-        ? JSON.stringify(['meta', 'name', a.name])
-        : a.property !== undefined
-          ? JSON.stringify(['meta', 'property', a.property])
-          : undefined
-      : tag === 'link' && a.rel === 'canonical'
-        ? JSON.stringify(['link', 'canonical'])
-        : tag === 'link' && a.rel !== undefined && a.href !== undefined
-          ? JSON.stringify(['link', a.rel, a.href])
-          : undefined
+export const keyAttrs = (tag: string, a: Readonly<Record<string, string>>): Record<string, string> | null => {
+  if (tag === 'title') return {}
+  if (tag === 'meta') {
+    if (a.name !== undefined) return { name: a.name }
+    if (a.property !== undefined) return { property: a.property }
+  }
+  if (tag === 'link' && a.rel === 'canonical') return { rel: a.rel }
+  if (tag === 'link' && a.rel !== undefined && a.href !== undefined) return { rel: a.rel, href: a.href }
+  return null
+}
+
+const keyOf = (tag: string, attrs: Readonly<Record<string, string>>) => {
+  const key = keyAttrs(tag, attrs)
+  return key ? JSON.stringify([tag, key]) : undefined
+}
 
 // Same name and attribute policy as an element, plus: only title/meta/link, static attributes, text content.
 const headTag = (node: Node): HeadTag => {

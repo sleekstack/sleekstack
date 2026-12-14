@@ -39,6 +39,8 @@ export function resolveEntryPoints() {
     const json = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
     const subpaths = json.exports
       ? Object.entries(json.exports)
+          // Node resolves this executable by package name, but it exposes no library symbols.
+          .filter(([key]) => !(pkg === 'storage' && key === './remote-decode'))
           .filter(([key]) => key !== './internal' && key !== './jsx-dev-runtime')
           .map(([key, v]) => [key, typeof v === 'string' ? v : (v.types ?? v.default)])
       : [['.', json.types]]

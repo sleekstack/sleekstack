@@ -1,4 +1,4 @@
-import { Base } from '@sleekstack/router'
+import { Base, Locale } from '@sleekstack/router'
 import { Effect, Schema } from 'effect'
 
 /** A message that depends on a count: one form per plural category the language uses, `other` always. */
@@ -20,16 +20,25 @@ export type Catalog = { readonly [key: string]: Message }
 /** What a message's variables may be: a number is formatted for the locale. */
 export type Vars = Readonly<Record<string, string | number>>
 
-const PluralSchema = Schema.Struct({
-  zero: Schema.optional(Schema.String),
-  one: Schema.optional(Schema.String),
-  two: Schema.optional(Schema.String),
-  few: Schema.optional(Schema.String),
-  many: Schema.optional(Schema.String),
-  other: Schema.String,
-})
+/** Build a Catalog without silently overwriting a repeated key. */
+export const catalog = <K extends string>(entries: ReadonlyArray<readonly [K, Message]>): Record<K, Message> => {
+  const result: Record<K, Message> = Object.create(null)
+  for (const [key, message] of entries) {
+    if (Object.hasOwn(result, key)) throw new Error(`Duplicate message: ${key}`)
+    result[key] = message
+  }
+  return result
+}
+
+/** An explicit choice must match a supported locale exactly, unlike a browser preference. */
+export const supportedChoice = <const L extends readonly [string, ...string[]]>(locales: L) => Schema.Literals(locales)
 
 const varsOf = (text: string) => [...new Set(text.match(/\{\w+\}/g) ?? [])].sort().join()
+
+const textSchema = (source: string) =>
+  Schema.String.pipe(
+    Schema.check(Schema.makeFilter((text) => varsOf(text) === varsOf(source) || `needs the variables of "${source}"`)),
+  )
 
 /**
  * The Schema a translation of `source` decodes with: every key of `source`, each a plural where `source`'s is one, else
@@ -41,12 +50,8 @@ export const catalogSchema = <C extends Catalog>(source: C): Schema.Codec<C, unk
       Object.entries(source).map(([key, message]) => [
         key,
         typeof message === 'string'
-          ? Schema.String.pipe(
-              Schema.check(
-                Schema.makeFilter((text) => varsOf(text) === varsOf(message) || `needs the variables of "${message}"`),
-              ),
-            )
-          : PluralSchema,
+          ? textSchema(message)
+          : Schema.Struct(Object.fromEntries(Object.entries(message).map(([form, text]) => [form, textSchema(text)]))),
       ]),
     ),
   ) as unknown as Schema.Codec<C, unknown>
@@ -89,7 +94,7 @@ export interface Messages<C extends Catalog> {
   /** Every locale: the source's first. */
   readonly locales: ReadonlyArray<string>
   readonly translator: (locale: string) => Translator<C>
-  /** The render's translator: the locale its router `Base` names (`/de` is `de`), else the source's. */
+  /** The mapped locale, otherwise the locale named by `Base` or the source language. */
   readonly use: Effect.Effect<Translator<C>>
 }
 
@@ -110,7 +115,9 @@ export const messages = <C extends Catalog>(
   return {
     locales: [...all.keys()],
     translator: translatorOf,
-    use: Effect.map(Base, (base) => translatorOf(base.slice(1))),
+    use: Effect.gen(function* () {
+      return translatorOf((yield* Locale) ?? (yield* Base).slice(1))
+    }),
   }
 }
 

@@ -4,7 +4,7 @@
 #   docker run -p 127.0.0.1:3000:3000 -e CONDUIT_SECRET=... -v conduit-data:/data conduit
 # Point the HTTPS reverse proxy at port 3000.
 FROM node:24-slim AS build
-# Public variables are written into the browser build, so the address is a build argument.
+# The build argument sets the default for Mail, Metadata and the browser.
 ARG PUBLIC_CONDUIT_URL=http://localhost:3000
 ENV PUBLIC_CONDUIT_URL=$PUBLIC_CONDUIT_URL
 RUN corepack enable
@@ -16,12 +16,15 @@ RUN pnpm turbo run build --filter=realworld
 RUN pnpm --filter realworld deploy --prod --legacy /prod && cp -r apps/realworld/dist /prod/dist
 
 FROM node:24-slim
+# To move this image, set SLEEK_RUNTIME_PUBLIC=PUBLIC_CONDUIT_URL and PUBLIC_CONDUIT_URL on web and Worker.
+# Set SLEEK_PUBLIC_ORIGIN to the same origin, or clear the pin for direct HTTP.
 ARG PUBLIC_CONDUIT_URL
 ENV NODE_ENV=production PORT=3000 PUBLIC_CONDUIT_URL=${PUBLIC_CONDUIT_URL:-http://localhost:3000} \
     SLEEK_PUBLIC_ORIGIN=$PUBLIC_CONDUIT_URL \
     CONDUIT_DB=/data/conduit.db CONDUIT_UPLOADS=/data/uploads
 COPY --from=build /prod /app
-RUN mkdir /data && chown node:node /data
+# The log mailer writes previews relative to /app.
+RUN mkdir /data && chown node:node /data && ln -s /data /app/data
 USER node
 WORKDIR /app
 VOLUME /data

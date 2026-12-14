@@ -1,10 +1,16 @@
-import { Effect } from 'effect'
+/** @jsxImportSource @sleekstack/ui */
+import { Retry, useLoader } from '@sleekstack/router'
+import { Effect, Option } from 'effect'
 import { ArticlesApi } from 'virtual:sleek/rpc'
-import { popularTags, tagArticles } from '../../../_home'
+import { tagArticles, TagPage } from '../../../_home'
 
-export { TagPage as default } from '../../../_home'
+export default function* Page() {
+  if (Option.isSome(yield* Effect.serviceOption(Retry))) yield* useLoader(tagArticles.first)
+  return <TagPage />
+}
 
-export const loaders = [popularTags, tagArticles.first]
+export const loaders = [tagArticles.first]
+
 
 /** Signed-out visitors share each tag page, rendered again at most once a minute. */
 export const revalidate = 60

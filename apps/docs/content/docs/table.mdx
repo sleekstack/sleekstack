@@ -9,11 +9,15 @@ description: Sortable, filterable, selectable tables in components, with TanStac
 | ------------------- | -------------------------------------------------------------------------------------------------------------- |
 | `useTable(options)` | One `Table` per component instance, built from the first run's `features` and given each run's options; a change to its state re-runs the component |
 
-The table owns its state: sorting, filters and the selected rows. Keep `data` and `columns` the same arrays between runs that do not change them, since a new array rebuilds the rows. A component's host element is not allowed between `<tr>` and its cells, so a header or cell inside the table is a called function, not a component; a component inside a cell, such as a `Link`, is fine.
+The table owns its state: sorting, filters and the selected rows. Keep `data` and `columns` the same arrays between runs that do not change them, since a new array rebuilds the rows.
+
+Keep `th` and `td` directly under `tr`. A Component can add a host element. If that host sits between a row and a cell, the browser can move it while parsing the HTML, before hydration. Put the Component **inside** the cell instead. A function you call directly can return the whole native cell.
 
 ## My articles
 
-The settings page lists the viewer's own articles, server-rendered from the `myArticles` loader. The headers sort, the search box filters by title, and the checkboxes select rows for **Delete selected**. Select all selects the rows shown, so a filtered-out article is never deleted by accident. A deleted row leaves the table; a row the server refused stays selected, with its error shown:
+Settings uses the `myArticles` Loader to list the signed-in author's articles. `sortHeader` sets `aria-sort` on the header cell and passes the current direction and sort callback to `TitleHeader`. `TitleLink` uses the article slug, so two articles with the same title still open different pages. Published and Favorites use ordinary functions for their buttons and cells.
+
+**Select all** changes only the visible rows. Filtering does not clear an earlier selection. **Delete selected** acts on all selected slugs. If the server refuses a delete, that article stays selected and Settings shows the error.
 
 <include>../../../realworld/app/(guarded)/settings/_my-articles.tsx</include>
 
@@ -23,6 +27,6 @@ The settings page lists the viewer's own articles, server-rendered from the `myA
 
 ## Testing
 
-The settings test sorts, filters, selects and deletes, then asks the server which articles are gone:
+The Settings tests check the server HTML before parsing, then verify that hydration keeps the same controls. They also check selection after sorting, filtering and a partially refused delete.
 
-<include>../../../realworld/test/article.test.ts</include>
+<include>../../../realworld/test/my-articles.test.ts</include>

@@ -54,6 +54,18 @@ describe('analyzeControllers', () => {
     for (const e of report.errors) expect(e.docs).toBe(ERROR_CODES[e.code].docs)
   })
 
+  it('reads only attached descriptions from named and class methods', () => {
+    const get = (kind: string) => report.controllers.find((c) => c.route === `/twin/${kind}/[id]`)!.methods[0]!
+    expect(get('named').summary).toBe('The named-export form of `twin/class/[id]`.')
+    expect(get('class').summary).toBe('Read <user> & `id` with {@link Request}.')
+  })
+
+  it.each(['/twin/class/[id]', '/twin/named/[id]'])('allows undocumented methods on %s', (route) => {
+    const method = report.controllers.find((c) => c.route === route)!.methods.find((m) => m.name === 'DELETE')!
+    expect(method.summary).toBeUndefined()
+    expect(method.declaredErrors ?? []).toEqual([])
+  })
+
   it('reads a clean Controller: string codecs on printed params and query, references kept, success when written', () => {
     const users = report.controllers.find((c) => c.route === '/users/[id]')!
     const prop = (name: string, type: unknown, optional = false) => ({ name, optional, type })

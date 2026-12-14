@@ -13,6 +13,16 @@ Every answer carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict
 
 In production it also sends a `Content-Security-Policy`: `contentSecurityPolicy`, or by default `defaultContentSecurityPolicy`, which lets a page load only from its own origin, plus the one inline script a streamed page runs (allowed by its hash, `streamScriptHash`, which a custom policy adds to its `script-src`). `false` sends none. The app lists the stylesheets, fonts and images it loads from elsewhere. None is sent in dev, where Vite injects inline styles and an HMR socket.
 
+## Linked avatar requests
+
+By default, the browser contacts the picture provider directly. To let Conduit resize linked avatars, approve only providers you trust in `CONDUIT_AVATAR_ORIGINS`. The server rejects credentials, wildcards, paths other than `/`, queries and fragments in that list.
+
+<include>../../../realworld/modules/identity/services/avatars.layer.ts</include>
+
+The avatar Controller accepts a username and one width, never a source URL. Storage checks the origin and all resolved addresses before connecting, including after each of at most three redirects. A single non-public address blocks the connection. Storage connects to a checked address and verifies TLS against the original host. It sends no reader cookies, authorization or referrer.
+
+With resizing on, a failed request leaves the author link usable. The browser does not retry the original picture. The Controller returns an empty response: `400` for bad input, `404` for a missing or refused source, `422` for an invalid or oversized picture, `504` for a timeout or `502` for other provider failures.
+
 ## Cross-site writes
 
 A browser can be made to send a `POST` to another site with that site's cookies (CSRF). `start` refuses, with 403 before anything runs, any write (`POST`, `PUT`, `PATCH`, `DELETE`) whose `Sec-Fetch-Site` is not `same-origin`, or, from a browser without it, whose `Origin` is another origin. A client that sends neither, such as `curl` or another server, is not a browser and passes. RPC calls are stricter: they must come from the page's own origin.

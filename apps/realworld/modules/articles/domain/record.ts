@@ -6,9 +6,10 @@ import { Article } from './model'
 
 const fields = { id: Schema.String, ...Article.fields }
 type ArticleWire = Schema.Struct.Encoded<typeof fields>
+const encodeArticle = Schema.encodeSync(Article)
 
 /** The Article record's wire form of `article`: its id is the slug. */
-export const articleWire = (article: Article): ArticleWire => ({ ...article, id: article.slug })
+export const articleWire = (article: Article): ArticleWire => ({ ...encodeArticle(article), id: article.slug })
 
 /** The Article record's Record Adapter; `find` fails as `ArticlesApi.get` does (its errors and the client's). */
 export class ArticleAdapter extends Context.Service<

@@ -294,6 +294,30 @@ export const guard = loader('guard', Schema.String, redirect('/b'))
     expect(await render(pages['/'].render)).toContain('<main><h1>home</h1></main>')
   })
 
+  it('orders inherited and deeper Loading pages in eager and lazy code', async () => {
+    const contents = {
+      'layout.ts': layout('main'),
+      'loading.ts': component('outer'),
+      'a/page.ts': component('a'),
+      'a/b/layout.ts': layout('section'),
+      'a/b/loading.ts': component('inner'),
+      'a/b/page.ts': component('b'),
+    }
+    const { server, dir, load } = await serve(Object.keys(contents), { contents })
+    const result = await server.environments.client.pluginContainer.load('\0virtual:sleekstack/routes')
+    const file = path.join(dir, '..', 'client-routes.js')
+    fs.writeFileSync(file, typeof result === 'string' ? result : result!.code)
+    for (const { pages } of [await load(), await server.ssrLoadModule(file)]) {
+      const page = async (name: string) => pages[name].load?.() ?? pages[name]
+      const a = (await page('/a')).chain.wraps
+      const b = (await page('/a/b')).chain.wraps
+      expect(b.map((w: { kind: string }) => w.kind)).toEqual(['layout', 'loading', 'layout', 'loading'])
+      expect(a.map((w: { id: object }) => w.id)).toEqual([b[0].id, b[1].id])
+      expect(await render(a[1].fallback)).toContain('outer')
+      expect(await render(b[3].fallback)).toContain('inner')
+    }
+  })
+
   it('leaves notFound unwrapped and ignores a layout under a _ folder', async () => {
     const { dir, load } = await serve(['layout.ts', 'page.ts', 'not-found.ts', '_lib/layout.ts'], {
       contents: {
@@ -343,7 +367,11 @@ export const guard = loader('guard', Schema.String, redirect('/b'))
     const { table, pages } = await load()
     const { handle, router } = await server.ssrLoadModule('@sleekstack/router')
     const app = router({ table, pages, notFound: () => component('nope') as never })
-    const body = async (p: string) => (await handle(app, new Request(`http://x.test${p}`))).text()
+    const body = async (p: string) => {
+      const html = await (await handle(app, new Request(`http://x.test${p}`))).text()
+      if (p === '/a') expect(html.match(/<sleek-reactive /g)).toHaveLength(2)
+      return html.replace(/<\/?sleek-reactive[^>]*>/g, '')
+    }
     expect(await body('/a')).toContain('<main><section><h1>a</h1></section></main>')
     // Under a loading file, a page's own loaders are deferred: the server streams it.
     expect([pages['/a'].deferred, pages['/a/b'].deferred]).toEqual([[], undefined])
@@ -375,7 +403,7 @@ export const guard = loader('guard', Schema.String, redirect('/b'))
   })
 
   it('reads [[...splat]] as an optional splat; a slot folder gives its layout a prop and its intercepting pages', async () => {
-    const { server, load } = await serve(
+    const { server, dir, load } = await serve(
       [
         'docs/[[...slug]]/page.ts',
         '(feed)/layout.ts',
@@ -397,23 +425,83 @@ export const guard = loader('guard', Schema.String, redirect('/b'))
         },
       },
     )
-    const { table, pages, intercepts } = await load()
-    expect(table['/docs/[[...slug]]']).toBe('/docs/*slug?')
-    const { match } = await server.ssrLoadModule('@sleekstack/router')
-    expect(match(table, '/docs').value.name).toBe('/docs/[[...slug]]')
-    // The slot's default fills the layout's `modal` prop when nothing intercepts.
-    expect(await render(pages['/(feed)'].render)).toContain(
-      '<main><h1>feed</h1><aside><h1>no modal</h1></aside></main>',
-    )
-    expect(intercepts.map(({ path, under, slot }: Record<string, string>) => [path, under, slot])).toEqual([
-      ['/about', '/(feed)', 'modal'],
-      ['/post/:id', '/(feed)', 'modal'],
-    ])
-    expect(await render((await intercepts[1].page.load()).render)).toContain('<h1>modal post</h1>')
+    const result = await server.environments.client.pluginContainer.load('\0virtual:sleekstack/routes')
+    const file = path.join(dir, '..', 'client-routes.js')
+    fs.writeFileSync(file, typeof result === 'string' ? result : result!.code)
+    for (const { table, pages, intercepts } of [await load(), await server.ssrLoadModule(file)]) {
+      expect(Object.keys(pages).sort()).toEqual(['/(feed)', '/docs/[[...slug]]', '/post/[id]'])
+      expect(Object.keys(table)).toEqual(Object.keys(pages))
+      expect(table['/docs/[[...slug]]']).toBe('/docs/*slug?')
+      const { match } = await server.ssrLoadModule('@sleekstack/router')
+      expect(match(table, '/docs').value.name).toBe('/docs/[[...slug]]')
+      // The slot's default fills the layout's `modal` prop when nothing intercepts.
+      expect(await render(((await pages['/(feed)'].load?.()) ?? pages['/(feed)']).render)).toContain(
+        '<main><h1>feed</h1><aside><h1>no modal</h1></aside></main>',
+      )
+      expect(intercepts.map(({ owner }: Record<string, string>) => owner)).toEqual([
+        '(feed)/layout.ts',
+        '(feed)/layout.ts',
+      ])
+      expect(intercepts.map(({ path, under, slot }: Record<string, string>) => [path, under, slot])).toEqual([
+        ['/about', '/(feed)', 'modal'],
+        ['/post/:id', '/(feed)', 'modal'],
+      ])
+      expect(await render((await intercepts[1].page.load()).render)).toContain('<h1>modal post</h1>')
+    }
+  })
+
+  it('orders Slot candidates per owner without publishing routes in either build', async () => {
+    const root = '(shop)/store'
+    const contents = {
+      [`${root}/layout.ts`]: layout('main'),
+      [`${root}/loading.ts`]: component('loading'),
+      [`${root}/page.ts`]: component('store'),
+      [`${root}/@side/[...all]/page.ts`]: component('all'),
+      [`${root}/@side/[id]/page.ts`]: component('id'),
+      [`${root}/@side/new/page.ts`]: component('new'),
+      [`${root}/@side/_private/page.ts`]: 'export const loaders = []',
+    }
+    const { server, dir, load, write } = await serve(Object.keys(contents), { contents })
+    const result = await server.environments.client.pluginContainer.load('\0virtual:sleekstack/routes')
+    const file = path.join(dir, '..', 'client-routes.js')
+    fs.writeFileSync(file, typeof result === 'string' ? result : result!.code)
+    expect(fs.readFileSync(file, 'utf8')).not.toMatch(/import \* as \w+ from ".*@side\//)
+    for (const { table, pages, intercepts } of [await load(), await server.ssrLoadModule(file)]) {
+      expect(table).toEqual({ '/(shop)/store': '/store' })
+      expect(Object.keys(pages)).toEqual(Object.keys(table))
+      expect(intercepts).toEqual([])
+      const page = pages['/(shop)/store']
+      const [[name, fallback, owner, candidates]] = ((await page.load?.()) ?? page).chain.wraps[0].slots
+      expect([name, fallback, owner]).toEqual(['side', undefined, '(shop)/store/layout.ts'])
+      expect(candidates.map((c: { path: string }) => c.path)).toEqual(['/store/new', '/store/:id', '/store/*all'])
+      expect(await render(candidates[0].component)).toContain('new')
+    }
+    const declaration = () => fs.readFileSync(path.join(dir, 'routes.gen.d.ts'), 'utf8')
+    expect(declaration()).toContain('@side/[id]/page.ts')
+    expect(declaration()).not.toContain('_private')
+    const added = write(`${root}/@side/sale/page.ts`)
+    server.watcher.emit('add', added)
+    expect(declaration()).toContain('/store/sale')
+    fs.unlinkSync(added)
+    server.watcher.emit('unlink', added)
+    expect(declaration()).not.toContain('/store/sale')
+  })
+
+  it.each(['loaders', 'metadata', 'fallback', 'revalidate', 'staticParams'])('rejects Slot export %s', async (key) => {
+    const file = '@side/x/page.ts'
+    const { load } = await serve(['layout.ts', 'page.ts', file], {
+      contents: { [file]: `${component('x')}\nexport const ${key} = 1` },
+    })
+    await expect(load()).rejects.toThrow(new RegExp(`@side/x/page.ts.*${key}`))
   })
 
   it.each([
-    ['a slot page that does not intercept', ['layout.ts', 'page.ts', '@modal/x/page.ts'], 'holds only a default file'],
+    [
+      'equivalent Slot patterns',
+      ['layout.ts', 'page.ts', '@modal/[id]/page.ts', '@modal/[slug]/page.ts'],
+      'both give path',
+    ],
+    ['a Slot candidate with no layout', ['page.ts', '@modal/x/page.ts'], 'needs a layout file beside it'],
     ['a slot with no layout beside it', ['page.ts', 'a/@modal/default.ts'], 'needs a layout file beside it'],
   ])('reports %s naming the file', async (_, files, message) => {
     const { load } = await serve(files, { contents: { 'layout.ts': layout('main') } })

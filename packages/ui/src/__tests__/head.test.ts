@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { Atom, makeAtomStore } from '@sleekstack/core'
-import { Cause, Effect, Layer } from 'effect'
+import { Cause, Deferred, Effect, Layer } from 'effect'
 import { afterEach, describe, expect, it } from 'vitest'
-import { Head, mount, type Mounted, type Node, useAtomValue } from '../index'
+import { Head, Pending, renderToStream, mount, type Mounted, type Node, useAtomValue } from '../index'
 import { jsx } from '../jsx-runtime'
 
 const tick = () => new Promise((r) => setTimeout(r, 0))
@@ -38,6 +38,44 @@ const all = (v: string) =>
   `<meta property="og:title" content="og ${v}"><link rel="alternate" href="/feed" title="feed ${v}">`
 
 describe('Head', () => {
+  it('keeps tree order and depth when an earlier boundary finishes last, dropping only its fallback', async () => {
+    const group = (name: string) =>
+      jsx(Head, {
+        children: [...tags(name), jsx('link', { rel: 'canonical', href: '/' + name }), jsx('meta', { content: name })],
+      })
+    const gate = Effect.runSync(Deferred.make<void>())
+    const app = jsx('main', {
+      children: [
+        jsx(Pending, {
+          stream: true,
+          fallback: group('wait'),
+          children: Effect.andThen(Deferred.await(gate), group('first')),
+        }),
+        jsx(Pending, { stream: true, fallback: '', children: group('second') }),
+        group('layout'),
+      ],
+    })
+    const doc = document.implementation.createHTMLDocument()
+    const reader = (
+      await renderToStream(app, { layer: Layer.empty, onHead: (html) => (doc.head.innerHTML = html) })
+    ).getReader()
+    doc.body.innerHTML = (await reader.read()).value!
+    const apply = async () => {
+      doc.body.insertAdjacentHTML('beforeend', (await reader.read()).value!)
+      const { swapIn } = await import('../stream')
+      swapIn(doc.body.querySelector('template')!)
+    }
+    await apply()
+    Effect.runSync(Deferred.succeed(gate, undefined))
+    await apply()
+    expect(doc.head.innerHTML).toContain(all('second'))
+    expect([...doc.head.querySelectorAll('link[rel=canonical]')].map((e) => e.getAttribute('href'))).toEqual([
+      '/second',
+    ])
+    expect(
+      [...doc.head.querySelectorAll('meta:not([name],[property])')].map((e) => e.getAttribute('content')).sort(),
+    ).toEqual(['first', 'layout', 'second'])
+  })
   it('sets title, meta and link; a nested Head wins over an outer one rendered after it', async () => {
     const Page = () => jsx('p', { children: jsx(Head, { children: jsx('title', { children: 'Page' }) }) })
     const Layout = () =>

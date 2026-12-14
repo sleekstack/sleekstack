@@ -1,20 +1,38 @@
-import type { Effect } from 'effect'
+import { match, stripBase } from '@sleekstack/router'
+import { Effect, Option } from 'effect'
 
 /**
  * What middleware decides for a request: a `Response` answers it as is (a redirect, say); otherwise it goes on to the
  * Server Services, Controllers and pages, at `rewrite` (a path on this origin) when given, and `headers` are added to
  * whatever answers it. Nothing returned goes on unchanged.
  */
-export type MiddlewareResult = Response | { readonly rewrite?: string; readonly headers?: HeadersInit } | void
+export type MiddlewareResult =
+  | Response
+  | {
+      readonly rewrite?: string
+      readonly headers?: HeadersInit
+      /** Protect only the outgoing response, leaving anonymous Shared page eligibility unchanged. */
+      readonly privateResponse?: boolean
+    }
+  | void
 
 /**
- * A root `middleware.ts`'s default export: runs before HTTP routing, on every request, in the request's scope, so it
- * can read cookies and the session through the app's services.
+ * A root `middleware.ts`'s default export. Runs in the request scope before HTTP routing.
+ * `base` is the configured base of the routed request, or the empty string. Forward it when composing Middleware.
  */
-export type Middleware<R = any> = (request: Request) => Effect.Effect<MiddlewareResult, never, R>
+export type Middleware<R = any> = (request: Request, base?: string) => Effect.Effect<MiddlewareResult, never, R>
 
-/** Types a middleware function; identity at runtime. */
-export const middleware = <R>(run: Middleware<R>): Middleware<R> => run
+/** Run once if any router pattern matches the routed pathname without its base. Omit `paths` for all paths; `[]` matches none. */
+export const middleware = <R>(run: Middleware<R>, options?: { readonly paths?: readonly string[] }): Middleware<R> => {
+  const paths = options?.paths
+  if (!paths) return run
+  return (request, base = '') => {
+    const path = stripBase(base, new URL(request.url).pathname)
+    return path !== undefined && paths.some((pattern) => Option.isSome(match({ rule: pattern }, path)))
+      ? run(request, base)
+      : Effect.void
+  }
+}
 
 /** A `302` to `to`, a path on this origin or a URL. */
 export const redirectResponse = (to: string, status: 301 | 302 | 303 | 307 | 308 = 302): Response =>
@@ -24,6 +42,9 @@ export const redirectResponse = (to: string, status: 301 | 302 | 303 | 307 | 308
 export const withHeaders = (response: Response, headers: HeadersInit | undefined): Response => {
   if (!headers) return response
   const out = new Response(response.body, response)
-  new Headers(headers).forEach((value, name) => out.headers.set(name, value))
+  new Headers(headers).forEach((value, name) => {
+    if (name === 'vary') out.headers.append(name, value)
+    else out.headers.set(name, value)
+  })
   return out
 }

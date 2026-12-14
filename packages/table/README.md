@@ -4,4 +4,6 @@ TanStack Table bound to `@sleekstack/ui` components. A guide is at [`/docs/table
 
 | Export              | What it does                                                                                    |
 | ------------------- | ----------------------------------------------------------------------------------------------- |
-| `useTable(options)` | One `Table` per component instance, given each run's options; its own state changes re-run the component |
+| `useTable(options)` | One `Table` per Component instance. State changes re-run the Component with the current options. |
+
+In My articles, `TitleHeader` and `TitleLink` render inside native cells. Published and Favorites use functions that return cells directly. Both keep `th` and `td` directly under `tr`.

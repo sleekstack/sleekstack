@@ -1,4 +1,12 @@
 import { memoryRealtime } from '@sleekstack/realtime'
+import { Effect, Layer, Option } from 'effect'
+import { conduitConfig } from './config'
 
-/** The live channels, in this process: the bell's unread count is published on them (`app/live/notifications`). */
-export default memoryRealtime
+export default Layer.unwrap(
+  Effect.gen(function* () {
+    const url = yield* conduitConfig.realtime
+    if (Option.isNone(url)) return memoryRealtime
+    const { postgresRealtime } = yield* Effect.promise(() => import('@sleekstack/realtime/postgres'))
+    return postgresRealtime({ url: url.value })
+  }),
+)

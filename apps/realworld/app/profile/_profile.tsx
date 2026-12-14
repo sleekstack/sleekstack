@@ -19,6 +19,7 @@ import {
   viewer,
 } from '../../modules/shared/loaders'
 import { ArticleFeed } from '../_home'
+import { tasks } from '../_messages'
 import { code } from '../_links'
 
 const profileHref = (username: string) => `/profile/${encodeURIComponent(username)}`
@@ -29,6 +30,7 @@ const profileHref = (username: string) => `/profile/${encodeURIComponent(usernam
  */
 const Follow = function* ({ user, signedIn }: { user: Profile; signedIn: boolean }) {
   const api = yield* IdentityApi
+  const { t } = yield* tasks.use
   const [result, run] = yield* useAction(() =>
     Effect.flatMap((user.following ? api.unfollow : api.follow)({ username: user.username }), pushFollowed),
   )
@@ -36,7 +38,8 @@ const Follow = function* ({ user, signedIn }: { user: Profile; signedIn: boolean
   const style = `btn btn-sm action-btn ${user.following ? 'btn-secondary' : 'btn-outline-secondary'}`
   const label = (
     <>
-      <i class="ion-plus-round"></i> {user.following ? 'Unfollow' : 'Follow'} {user.username}
+      <i class="ion-plus-round"></i>{' '}
+      {t(user.following ? 'article.unfollow' : 'article.follow', { name: user.username })}
     </>
   )
   if (!signedIn)
@@ -76,7 +79,7 @@ const ProfileView = function* ({ favorites }: { favorites: boolean }) {
         <div class="container">
           <div class="row">
             <div class="col-xs-12 col-md-10 offset-md-1">
-              {user.image && <Avatar src={user.image} class="user-img" size={100} />}
+              {user.image && <Avatar username={user.username} src={user.image} class="user-img" size={100} />}
               <h4>{user.username}</h4>
               {user.bio && <p>{user.bio}</p>}
               {me?.username === user.username ? (

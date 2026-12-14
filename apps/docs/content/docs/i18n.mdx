@@ -1,6 +1,6 @@
 ---
 title: Internationalization
-description: Pages in more than one language under locale segments, with message catalogs checked against a Schema, plural, date and number formatting, and locale detection, with @sleekstack/i18n.
+description: Serve Conduit in English and German with Locale segments or separate domains. Check message catalogs and format dates, numbers and plurals with @sleekstack/i18n.
 ---
 
 `@sleekstack/i18n` holds an app's words in one catalog per locale. The source catalog (English here) is plain data; every translation is decoded against a `Schema` made from it when the module loads, so a missing key, an unknown key, a plural where text belongs or a changed `{name}` variable stops the app before it serves a page.
@@ -9,12 +9,14 @@ description: Pages in more than one language under locale segments, with message
 | ------------------------------------------ | -------------------------------------------------------------------------------------------------- |
 | `messages(locale, source, translations)`   | The source catalog and its checked translations: `use` is the render's `Translator`                |
 | `translator(locale, catalog)`              | `t(key, vars)`, `date(value, options)` and `number(n, options)` for one locale, over `Intl`        |
+| `catalog(entries)` | Builds a Catalog from key and message pairs. A duplicate key throws. |
+| `supportedChoice(locales)` | A Schema for an exact locale, for example `en` or `de` |
 | `catalogSchema(source)`                    | The `Schema` a translation of `source` decodes with                                                |
 | `negotiate(acceptLanguage, locales, fallback)` | The offered locale an `Accept-Language` header prefers                                         |
 
 ## Locale segments
 
-A locale is a path segment: the German pages sit under `/de`, English at the root. `start`'s `bases` option lists the segments; a page request under one is routed without it, and its loaders and components read the segment as the router's `Base`. Every `Link` puts a local `href` under the `Base`, and a loader's redirect stays under it. In the browser, `startRouter`'s `base` option does the same for the address bar:
+By default, German pages sit under `/de` and English pages at the root. `start`'s `bases` option lists the segments; a page request under one is routed without it, and its loaders and components read the segment as the router's `Base`. Every `Link` puts a local `href` under the `Base`, and a loader's redirect stays under it. In the browser, `startRouter`'s `base` option does the same for the address bar:
 
 <include>../../../realworld/main.tsx</include>
 
@@ -22,9 +24,27 @@ The segment is one more entry in `start`'s options:
 
 <include>../../../realworld/server.ts</include>
 
+## Prerender both languages
+
+Conduit selects English and German with `pageCache.prerenderLocales`. Run `sleekstack prerender` to prepare Home and popular tags. Each language has its own document, Metadata and Loader data. Publishing invalidates both copies of the affected path. With Locale domains, run the command once per configured origin. See [Prerender Home and selected tags](/docs/cache#prerender-home-and-selected-tags).
+
+## Locale domains
+
+To use separate hosts, set `PUBLIC_CONDUIT_URL` to the English HTTPS origin and `PUBLIC_CONDUIT_DE_URL` to the German HTTPS origin. For runtime values, set `SLEEK_RUNTIME_PUBLIC` to `PUBLIC_CONDUIT_URL,PUBLIC_CONDUIT_DE_URL`. Leave `SLEEK_PUBLIC_ORIGIN` unset. Keep the public Host header, including any nondefault port, when you forward requests to Node.
+
+<include>../../../realworld/modules/shared/site.ts</include>
+
+The hostnames must differ, even if the ports differ. Do not include credentials, a path, a query or a fragment. An unknown authority gets a 400 response before redirects or files. To keep Locale segments, omit the German value at build time and leave it out of the runtime list.
+
+On either host, the router sets `Locale` and leaves `Base` empty. The host takes precedence over cookies and browser preferences. A request for `/de/article/test?ref=mail` redirects to `/article/test?ref=mail` on the German host. Only that host redirects `/articles/test` to `/article/test`. Both hosts keep `/login` local.
+
+Article Metadata uses the selected origin without the referral query.
+
+<include>../../../realworld/app/article/[slug]/_metadata.ts</include>
+
 ## Catalogs
 
-A catalog maps keys to text with `{name}` variables, or to a plural: one form per category the language uses (`one`, `few`, `other`, ...), picked by `vars.count` through `Intl.PluralRules`. `messages(...).use` reads the `Base` and returns the translator for the locale it names (`/de` is `de`), else the source's. The shell's words live beside the pages:
+A catalog maps keys to text with `{name}` variables, or to a plural: one form per category the language uses (`one`, `few`, `other`, ...), picked by `vars.count` through `Intl.PluralRules`. `messages(...).use` reads `Locale` first, then the Locale segment in `Base` (`/de` is `de`). If neither selects a translation, it uses the source Catalog. Conduit keeps the shell and task messages beside the Pages. Each row has a task key, English text and German text. Each plural must have the same categories and variables per category in both Catalogs. Only site text goes through `t`. Article text, comments, names, tags and editable values stay as written.
 
 <include>../../../realworld/app/_messages.ts</include>
 
@@ -38,18 +58,32 @@ A component reads its translator like any other service. `date` formats in UTC u
 
 ## Switching language
 
-A link with `hreflang` is a document load, not a navigation: the router leaves it to the browser, and the app starts again under the other language's base. The footer links to the other language's home page, named in that language:
+With Locale domains, the footer links to the other host with `hreflang`. The browser loads a new document with the same path and query, including repeated keys. Each host has its own Session. The link does not copy cookies or sign you in on the other host.
+
+With Locale segments, the footer submits a native Form. Its `returnTo` is the current Page path without the Locale segment, followed by the original query. The switch loads a new document even when JavaScript is off. Save edits before switching.
 
 <include>../../../realworld/app/_footer.tsx</include>
 
-## Detection
+Only `POST /language` saves the Language choice. The Controller checks the locale and local Page against a Schema, then applies `withBase` once. The private 303 sets `conduit_lang` for 365 days on this host. The cookie belongs to the browser, not the signed-in account. It is HttpOnly, SameSite=Lax and Secure on HTTPS.
 
-`negotiate` picks the locale an `Accept-Language` header prefers. The middleware sends a visitor who opens `/` themselves (`Sec-Fetch-Site: none`) and prefers German to `/de`, and only then: a link to `/` from the site itself is followed, so the switcher works. A German page also answers with `Content-Language: de`, which the dev server's document wrapper puts on `<html lang>`:
+<include>../../../realworld/app/language/route.ts</include>
+
+## Direct entry
+
+With Locale segments, only direct `GET /` negotiates. A valid saved choice wins, then the highest positive supported `Accept-Language` preference, then English. For example, `de-AT` selects German. Missing, invalid and duplicate cookies count as no choice. A German decision redirects once to `/de` with the query intact. Explicit Pages and same-site links do not change the choice.
+
+Without fetch metadata, an English Home switch adds `__sleek_lang=en` so blocked cookies cannot cause a redirect back to German. Middleware removes the marker before routing and cache lookup. `Content-Language` sets the document language on both paths.
+
+Home varies by Cookie, Accept-Language and Sec-Fetch-Site. `privateResponse` applies `private, no-store` to the outgoing response only. Use it when the Page itself is public. A Session still bypasses Shared page reads and writes.
 
 <include>../../../realworld/middleware.ts</include>
 
 ## Testing
 
-Requests under `/de` render German, with every link under the segment:
+These requests check the language header, guarded destinations, browser preferences and explicit article links:
 
 <include>../../../realworld/test/i18n.test.ts</include>
+
+These tests follow article links on both hosts and switch languages twice:
+
+<include>../../../realworld/test/locale-domains.test.ts</include>
