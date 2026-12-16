@@ -1,6 +1,6 @@
 # realworld
 
-A [RealWorld](https://github.com/realworld-apps/realworld) ("Conduit") app built on SleekStack, over a `node:sqlite` database.
+A [RealWorld](https://github.com/realworld-apps/realworld) ("Conduit") app built on SleekStack, with SQLite (`node:sqlite`) by default or Postgres.
 
 ```sh
 pnpm --filter realworld dev     # http://localhost:5173
@@ -9,6 +9,16 @@ pnpm --filter realworld check   # sleekstack check: no diagnostics
 ```
 
 Settings are read with Effect `Config` in `modules/shared/services/config.ts`; dev loads them from `.env` (copy `.env.example`). The database is `./data/conduit.db` by default; set `CONDUIT_DB` to use another file (`:memory:` in tests). Tokens are signed with `CONDUIT_SECRET`, which a production boot requires.
+
+## Queries and Migration review
+
+Set `CONDUIT_DB` to a `postgres://` URL for Postgres. The server-only [article](modules/articles/services/article-queries.ts), [comment](modules/comments/services/comment-queries.ts) and [identity](modules/identity/services/identity-queries.ts) queries use typed Drizzle statement builders. `drizzleStatement` passes the SQL and bound parameters to `Db`. The [shared tables](modules/shared/services/article-schema.ts) and [comment table](modules/shared/services/comment-schema.ts) map the existing database. No new Migration is required.
+
+One query loads a page of articles with authors, tags, favorite counts and viewer flags. The total uses the same filters without pagination. Conduit still uses SQL directly for tag changes, view counts and session revocation. Article writes and tag changes share a transaction.
+
+`pnpm --filter realworld db:generate` compares the SQLite and Postgres definitions in `article-schema.ts` with `drizzle/baseline.json` without touching a database. It accepts only one matching nullable `text` or `integer` column added to `articles`. Other changes need manual review.
+
+Review the next Migration id, both SQL statements and the proposed baseline in `drizzle/pending/`. The app ignores that folder. After approval, move the numbered file to `modules/shared/services/migrations/` and replace `drizzle/baseline.json` with the reviewed copy. Only the normal `Db` runner applies Migrations. See [Migration review](../docs/content/docs/database.mdx#review-an-article-migration-with-drizzle-kit) for verification and rejection steps.
 
 ## Deployment
 
@@ -20,7 +30,7 @@ Run `pnpm --filter realworld build` from the repository root. From `apps/realwor
 | Web only | `SLEEK_JOBS_WORKER=false pnpm start` | `/healthz` |
 | Worker only | `pnpm worker` | `Worker ready` in the log, no HTTP port |
 
-For live bell updates across processes, set `CONDUIT_REALTIME_POSTGRES_URL` to the same Postgres database on web and Worker. Use a connection that preserves sessions. Without this setting, Channels stay in memory even if `CONDUIT_DB` uses Postgres. See [Realtime](../docs/content/docs/realtime.mdx).
+For live bell updates across processes, set `CONDUIT_REALTIME_POSTGRES_URL` to the same Postgres database on web and Worker. Use a trusted connection that preserves sessions. Messages can be lost. On reconnect, the bell reads the saved inbox rather than replaying messages. Without this setting, Channels stay in memory even if `CONDUIT_DB` uses Postgres. See [Realtime](../docs/content/docs/realtime.mdx).
 
 By default, Mail links, article Metadata and browser navigation use one origin. Set the same values on web and Worker.
 
@@ -60,7 +70,7 @@ Leave `CONDUIT_AVATAR_ORIGINS` empty for direct browser requests. To resize Link
 | `CONDUIT_AVATAR_MAX_PIXELS` | 4,000,000 pixels |
 | `CONDUIT_AVATAR_TIMEOUT_MS` | 3,000 ms including redirects and decoding |
 
-[Vite](vite.config.ts) renders 152 and 180 pixel Touch icons from `/icon.svg`. The basic and German Source Sans Pro Font subsets for weights 400 and 700 are not bundled. With all four absent, Conduit uses full fonts. Installing only some of the four stops startup.
+[Vite](vite.config.ts) renders 152 and 180 pixel Touch icons from `/icon.svg`. Conduit bundles basic and German [Conduit Sans subsets](public/fonts/LICENSE.md) at weights 400 and 700. The browser preloads the regular basic file and loads the German files when needed. See the [regeneration instructions](../../specs/015-font-subsets-icons/quickstart.md) to reproduce them from the original fonts.
 
 ## Pages
 
@@ -104,6 +114,12 @@ Run `pnpm --filter realworld build` first. Use the same production database, upl
 | German domain | `pnpm --filter realworld export --origin https://de.conduit.test --out dist/snapshot-de / /tag/travel` |
 
 Choose a new directory for each release and each origin. Check the [JSON report](../../packages/cli/README.md#export-a-snapshot) before serving that directory as the site root. Only `complete` paths have files. All readers see the signed-out feed. Unselected articles, account access, favorites and publishing still need live Conduit. See [Export public pages](../docs/content/docs/export.mdx).
+
+### Saved draft preview
+
+Select **Preview last save (new tab)** in the editor. `/preview` shows your new article. `/preview/:slug` shows your edits to an article you own. The editor stays open. The preview shows the last saved title, rendered Markdown and tags, not the cover or pending edits. If no save exists, wait for autosave and reload the preview.
+
+Each request checks the current Session. Signed-out visitors go to `/login`. Another author's slug returns 404. Copying the address does not share the draft. The preview does not change the Saved draft, publish it or count a view. Snapshots exclude it.
 
 ### Article covers
 
@@ -164,7 +180,7 @@ A selected file takes precedence over `imageUrl`. The reader checks PNG, JPEG, G
 
 ## Two server surfaces
 
-Both call the same services, in each module's `services/` folder (`modules/articles/services/articles.ts`); `server/` holds only the RPC Files. The infra is Layer Files beside those services (`modules/shared/services/db.layer.ts`, SQLite at `CONDUIT_DB`; `identity/services/auth-secret.layer.ts`; `shared/services/queries.layer.ts`), found and composed by the Vite plugin, so `server.ts` is `start({ router: pages, services })` with no `layer`. The browser's `AppLive` and `QueriesLive` stay hand-written in `layers.ts`.
+Both call the same services, in each module's `services/` folder (`modules/articles/services/articles.ts`); `server/` holds only the RPC Files. The infra is Layer Files beside those services (`modules/shared/services/db.layer.ts`, SQLite or Postgres at `CONDUIT_DB`; `identity/services/auth-secret.layer.ts`; `shared/services/queries.layer.ts`), found and composed by the Vite plugin, so `server.ts` is `start({ router: pages, services })` with no `layer`. The browser's `AppLive` and `QueriesLive` stay hand-written in `layers.ts`.
 
 - **Server Services** (`POST /_sleek/fn/<Tag>.<method>`) serve the UI. `IdentityApi`, `ArticlesApi`, `DraftsApi` and `CommentsApi` are RPC Files (`server/identity-api.rpc.ts`, `articles-api.rpc.ts`, `drafts-api.rpc.ts`, `comments-api.rpc.ts`): each exported function is a method, and the build generates the Tag, the client and the implementation Layer, with no contract file and no `implement`. Pages and loaders import the Tag from `virtual:sleek/rpc` and call `yield* <Tag>`, a generated client in the browser and the implementation in process on the server. Each file's `wrap` is `asViewer` from `server/session.ts` (with `SESSION`, `secure` and `signIn`), which authenticates with the `HttpOnly` session cookie, read per call; in `identity-api.rpc.ts` it also covers register, login and logout. They never return the token.
 - **The REST facade** (`/api/...`) follows the RealWorld API. Each route is a Controller under `app/api`, one `route.ts` per path (`app/api/articles/[slug]/route.ts` is `/api/articles/:slug`), served by `start` with no route table. The article Controllers (articles, feed, comments, favorite, tags) are class Controllers that declare the `Articles` Service; the user and profile ones are named-export Controller Methods. The directory's `_defaults.ts` `wrap` authenticates with `Authorization: Token <jwt>` only and maps every failure to the table below. Without the header the viewer is anonymous. A bad token, or any other scheme, is 401 on every path, unknown ones and the optional-auth routes included.
@@ -188,16 +204,22 @@ Register, create article and add comment answer 201. Deleting an article or a co
 
 ## Records
 
-The entities that several pages show are Record Types (`@sleekstack/model`), so every view of one entity reads one value from the Identity Map. A favorite in a list shows on the article page, and a follow on the byline shows on the profile header.
+[`Article`](modules/articles/domain/model.ts), [`CommentModel`](modules/comments/domain/model.ts) and [`AccountModel`](modules/identity/domain/model.ts) each define Schemas, a Draft spec and Records. They share the Effect validation helpers in [`errors.ts`](errors.ts). The public `Profile` is a projection of `username`, `bio` and `image` from `Account`, plus `following` for the current viewer. It has a standalone Record Type.
 
-| Record Type | Id                     | Defined in                              | Adapter `find`                                                          |
-| ----------- | ---------------------- | --------------------------------------- | ----------------------------------------------------------------------- |
-| Article     | the slug               | `modules/articles/domain/record.ts` | `ArticlesApi.get`                                                       |
-| Profile     | the username           | `modules/identity/domain/record.ts` | `IdentityApi.profile`                                                   |
-| Account     | the username           | `modules/identity/domain/record.ts` | `IdentityApi.current`, and `NotFound` for any other username            |
-| Comment     | the number as a string | `modules/comments/domain/record.ts` | none: every adapter call is a defect, and comments are filled by `push` |
+The editor uses `Article.draft` to copy writable fields and can save incomplete text. On publish, the editor and `Articles` service each check the supplied fields. The service checks ownership and uses the decoded values, never a caller's author, slug or counts.
 
-The Record Types and their Record Adapter Tags are domain. The adapters are Layers in each module's `infrastructure/index.ts`, written by hand over the Server Service Tags from `virtual:sleek/rpc`, so they run in process on the server and through the generated client in the browser. Only `AppLive` in `layers.ts` composes them, and `test/architecture.test.ts` checks that placement. Every adapter's `save` is a defect. Article and Comment embed their author rather than a `ref`, because the wire carries it whole. The Account wire is built field by field (`accountWire`), so a token never reaches the map.
+Each Record Type shares one value per id in the Identity Map. A favorite in a list shows on the article page, and a follow on the byline shows on the profile header.
+
+| Record Type | Id | Defined in | Adapter `find` |
+| --- | --- | --- | --- |
+| `Article` | Slug | `modules/articles/domain/model.ts` | `ArticlesApi.get` |
+| `ProfileRecord` | Username | `modules/identity/domain/record.ts` | `IdentityApi.profile` |
+| `AccountModel` | Username | `modules/identity/domain/model.ts` | `IdentityApi.current`, or `NotFound` for a different username |
+| `CommentModel` | Numeric comment id | `modules/comments/domain/model.ts` | None. The app pushes comments from lists and successful posts. |
+
+`Article` exposes `find`, `where`, `all`, `create`, `update` and `delete` on the same Model as `schema`, `draft`, `atom`, `push` and `evict`. `ArticleSchema` is the read Schema alias for the RPC contract. `AccountModel` adds only `find`. `CommentModel` has no adapter or adapter Layer.
+
+The [Article](modules/articles/infrastructure/index.ts) and [identity](modules/identity/infrastructure/index.ts) adapter Layers use the Server Service Tags from `virtual:sleek/rpc`. The Tags run in process on the server and through the generated client in the browser. Only `AppLive` in `layers.ts` composes the adapter Layers, and `test/architecture.test.ts` checks that placement. Article and Comment embed their author because the wire carries it whole. `accountWire` copies only Account fields, so credentials do not reach the map.
 
 ### One Store for the app
 
@@ -210,25 +232,26 @@ Record atoms are not serialized. A server-rendered page's loader data reaches th
 The helpers are in each module's `application/record.ts`.
 
 - A page's loader result is pushed the first time the Store sees it, and it replaces what the map holds, so a revisit shows the reloaded value. The exception is an article favorited or saved, or a profile followed or unfollowed, after the load started: a prefetched load can be older than the write, so the write's answer stays. The router does not say when a load started, so the loaders that fill records (`article`, `profile`, each list's first page) are wrapped in `stampLoad`, which stamps the result with the tick the load started at.
-- `useArticleList` pushes every article of a fetched list page, except one whose write was acknowledged after the fetch started.
+- `loadArticles` pushes each article from a fetched list page unless the app acknowledged a write to that slug after the fetch started. Both the infinite feed and `useArticleList` use this helper.
 - Writes push their answer: favorite, follow, create, update, a posted comment, login, register and settings. A refused write pushes nothing.
-- A rename evicts the old id: a new title gives the article a new slug, and a new username gives the Account a new id. A deleted comment is evicted.
-- The editor's and the settings page's Drafts are seeded from the Article and Account records.
+- After a rename, `pushWritten(article, previousSlug)` stamps both slugs at the same tick, evicts the old slug and pushes the accepted Article. The article page and **My articles** call `Article.delete`. `pushDeleted(slug)` stamps and evicts each successful deletion. Failed deletions leave the Record and stamp unchanged. Older Loader and list results cannot restore the old Record. Later loads can reuse the slug.
+- A username change evicts the old Account id. A deleted comment is evicted.
+- The editor seeds its Draft from the Saved draft, then the Article Record if there is no Saved draft, or blank fields for a new article. Settings seeds its Draft from the Account Record.
 
 Records hold what one viewer sees (`favorited`, `following`). The root `layout.tsx` compares the viewer of the page being shown with the viewer of the Store's last page. When they differ (sign-in, sign-out, register, a new username), it evicts every Article, Comment and Profile record and every Account but the new viewer's, before the page renders. It runs after the navigation, because a page still on screen would refill from the old viewer's loader data. The first page in a Store, a viewer the browser could not load, and a failed login (which does not navigate) evict nothing.
 
-### What is not a record
+### Lists and specialized calls
 
-- Login and register are `useAction` forms that call `IdentityApi` and push the Account. They are not Record operations.
-- Article lists (the feeds, the tag tab, a profile's articles and favorites) keep their loaders and `useArticleList`. Records have no `list`.
+- The infinite feed uses `Article.where` for browser loads. It receives the page and `articlesCount` from the adapter. `Article.all()` would request one default page, not every article. The route Loader still supplies the initial page when there is no date filter.
+- The editor's revision-aware publish stays a direct `ArticlesApi.create` or `ArticlesApi.update` call. Login and register still call `IdentityApi` and push the accepted Account.
+- Neither list results nor write results change Records automatically. The application helpers handle those changes. The unified Model does not change SQL or require a Migration.
 
-### Gaps in `@sleekstack/model`
+### In-flight finds and late loads
 
-Nothing was added to the model for this app. These are the gaps the app works around:
+Concurrent `find` calls for the same id share one adapter request in the live Store. `push` and `evict` supersede that request, and a late success interrupts its callers without writing. Conduit still handles these cases:
 
-- `push` carries no fetch time, so a loaded value cannot be ordered against a pushed one. The identity module's clock gives each load (`stampLoad`) and each acknowledged write a tick, and the modules keep the writes' ticks per Store.
-- `evict` takes one id, with no way to evict every record of a type or of a Store. Each module remembers, per Store, every id it pushed, and evicts those.
-- `defineRecord` refuses an adapter whose error type is `never` (the Tag is invariant), so `CommentAdapter` declares `unknown`.
+- `push` carries no fetch time. The identity module's clock gives each load (`stampLoad`) and each acknowledged write a tick, and the modules keep the writes' ticks per Store.
+- `evict` takes one id at a time. Each module remembers, per Store, every id it pushed so it can clear them when the viewer changes.
 
 ## Postman (Newman) run
 

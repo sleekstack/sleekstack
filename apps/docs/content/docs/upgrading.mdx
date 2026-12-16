@@ -3,7 +3,23 @@ title: Upgrading
 description: What an app changes for each breaking change, newest first.
 ---
 
-Each section is one breaking change: what changed, and what an app does about it. A change that only adds is not here.
+This guide lists breaking changes and how to handle them. It also explains how to adopt the unified Model if your app has separate Model and Record definitions for the same data.
+
+## Adopt the unified Model
+
+This change is optional. No database Schema or Migration change is required. `defineRecord` still works, including for a standalone Record Type such as Conduit's `ProfileRecord`.
+
+1. Set `id` in `defineModel` to the existing required string or number field. Use the Model's `atom`, `push` and `evict` instead of a separate Record Type. For example, Conduit keys `Article` by slug and `CommentModel` by its numeric id. Neither needs a synthetic string id.
+2. If you need operations such as `find`, use `.withAdapter` and supply only the operations you implement. Use `.schema` when a caller expects an Effect Schema. In Conduit, `ArticleSchema` is the alias for the RPC contract, not the Model to use in pages.
+3. Keep explicit Record changes after acknowledged writes. A successful `create`, `update` or `delete` does not push or evict a Record. Continue to [guard late Loader and list pushes](/docs/models#when-a-write-overtakes-an-article-load).
+
+See [Model Adapter](/docs/models#model-adapter) for input validation, adapter results and paging.
+
+## Handle interrupted record finds
+
+Do not assume that a successful Record Adapter response always returns a record to `find(id)` callers. A `push` or `evict` for that id supersedes a pending find, even when the slot was empty. A late success now interrupts all waiting callers instead of overwriting the map. A different decoded id also causes interruption. Make each adapter return the requested id. Keep interruption separate from typed adapter and Schema failures.
+
+Read `Record.atom(id)` for the current value or start a new `find` if you need a fresh read. After a confirmed rename, evict the old id and push the accepted record. After a confirmed delete, evict that id. If you also push Loader or list results, [guard those pushes separately](/docs/models#when-a-write-overtakes-an-article-load).
 
 ## Handle file and request limits separately
 

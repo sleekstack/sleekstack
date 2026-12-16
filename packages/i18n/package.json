@@ -10,6 +10,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "default": "./dist/server.js"
     }
   },
   "files": [
@@ -22,12 +26,14 @@
   },
   "peerDependencies": {
     "effect": "^4.2.1",
-    "@sleekstack/router": "workspace:*"
+    "@sleekstack/router": "workspace:*",
+    "@sleekstack/start": "workspace:*"
   },
   "devDependencies": {
     "effect": "^4.2.1",
     "@types/node": "^22.20.1",
     "vitest": "^4.1.12",
-    "@sleekstack/router": "workspace:*"
+    "@sleekstack/router": "workspace:*",
+    "@sleekstack/start": "workspace:*"
   }
 }

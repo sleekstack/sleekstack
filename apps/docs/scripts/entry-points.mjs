@@ -8,6 +8,7 @@ export const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../
 export const PACKAGES = [
   'core',
   'runtime',
+  'model',
   'query',
   'ui',
   'start',

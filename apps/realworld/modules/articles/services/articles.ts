@@ -4,9 +4,9 @@ import { Jobs } from '@sleekstack/jobs'
 import { Service } from '@sleekstack/start'
 import { Storage, type StorageService } from '@sleekstack/storage'
 import sharp from 'sharp'
-import type { Fragment, SqlError } from '@sleekstack/db'
+import { slugify, type SqlError, transaction, uniqueSlug } from '@sleekstack/db'
 import { Clock, Effect, Option, Schema } from 'effect'
-import { NotFound, requireFields, ValidationError } from '../../../errors'
+import { NotFound, ValidationError } from '../../../errors'
 import {
   type Article,
   type ArticleList,
@@ -16,6 +16,8 @@ import {
   type DraftRef,
   type Page,
   type UpdateArticle,
+  validateNewArticle,
+  validateUpdateArticle,
 } from '..'
 import { Viewer } from '../../identity'
 import { Db } from '../../shared/services/db'
@@ -23,48 +25,20 @@ import { requireViewer } from '../../identity/services/identity'
 import { lockAuthor, ownedArticle } from './policy'
 import { cleanCovers, consumeDraft, coverUrl, retire } from './drafts'
 import { PruneTags } from './prune-tags'
-
-interface Row {
-  readonly id: number
-  readonly views: number
-  readonly cover_key: string | null
-  readonly cover_width: number | null
-  readonly cover_height: number | null
-  readonly slug: string
-  readonly title: string
-  readonly description: string
-  readonly body: string
-  readonly created_at: string
-  readonly updated_at: string
-  readonly tags: string
-  readonly favorited: number | boolean
-  readonly favorites_count: number
-  readonly username: string
-  readonly bio: string | null
-  readonly image: string | null
-  readonly following: number | boolean
-}
+import {
+  type ArticleRow as Row,
+  deleteArticle,
+  deleteFavorite,
+  insertArticle,
+  insertFavorite,
+  selectArticles,
+  selectArticleTarget,
+  selectTags,
+  updateArticle,
+} from './article-queries'
 
 /** The viewer's id for SQL, or null (which matches no favorite or follow) when anonymous. */
 export const viewerId = Effect.map(Viewer, (viewer) => Option.getOrNull(Option.map(viewer, (v) => v.id)))
-
-// The names in a subquery as one JSON array string: the one aggregate SQLite and Postgres spell differently.
-const jsonArray = (sql: Db, column: Fragment) =>
-  sql.onDialectOrElse({
-    pg: () => sql`COALESCE(json_agg(${column}), '[]'::json)::text`,
-    orElse: () => sql`json_group_array(${column})`,
-  })
-
-// Every article read: tags, the COUNT-derived favorites, and the `viewer`-relative flags (0/1 in SQLite, booleans in
-// Postgres).
-const select = (sql: Db, viewer: number | null) => sql`
-SELECT a.*, u.username, u.bio, u.image,
-  (SELECT ${jsonArray(sql, sql`t.name`)} FROM article_tags at JOIN tags t ON t.id = at.tag_id
-    WHERE at.article_id = a.id) AS tags,
-  (SELECT CAST(COUNT(*) AS INTEGER) FROM favorites f WHERE f.article_id = a.id) AS favorites_count,
-  EXISTS (SELECT 1 FROM favorites f WHERE f.article_id = a.id AND f.user_id = ${viewer}) AS favorited,
-  EXISTS (SELECT 1 FROM follows w WHERE w.followed_id = a.author_id AND w.follower_id = ${viewer}) AS following
-FROM articles a JOIN users u ON u.id = a.author_id`
 
 const measure = (storage: StorageService, key: string, prepare: boolean) =>
   Effect.gen(function* () {
@@ -145,36 +119,11 @@ const paging = (page: Page) =>
     })),
   )
 
-const slugify = (title: string) =>
-  title
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '') || 'article'
-
 // `/api/articles/feed` is the feed, so no article may take that slug.
 const RESERVED_SLUGS = new Set(['feed'])
 
-// SQLite's and Postgres's words for the slug's UNIQUE index refusing a row.
-const slugTaken = (error: SqlError) =>
-  /UNIQUE constraint failed: articles\.slug|articles_slug_key/.test(String(error.reason.cause))
-
-/**
- * Runs `write` with the first free slug for `title` (`x`, `x-2`, `x-3`, ...); the UNIQUE index decides "free", and a
- * reserved slug is never free. Each attempt is a savepoint, so a refused one leaves a Postgres transaction usable.
- */
-const withSlug = <A>(sql: Db, title: string, write: (slug: string) => Effect.Effect<A, SqlError>) => {
-  const base = slugify(title)
-  const attempt = (n: number): Effect.Effect<readonly [string, A], SqlError> => {
-    const slug = n === 1 ? base : `${base}-${n}`
-    return sql.withTransaction(write(slug)).pipe(
-      Effect.map((a) => [slug, a] as const),
-      Effect.catchIf(slugTaken, () => attempt(n + 1)),
-    )
-  }
-  return attempt(RESERVED_SLUGS.has(base) ? 2 : 1)
-}
+const withSlug = <A>(sql: Db, title: string, write: (slug: string) => Effect.Effect<A, SqlError>) =>
+  uniqueSlug(sql, slugify(title, 'article'), write, { reserved: RESERVED_SLUGS })
 
 /** Trimmed, deduped, sorted; blank tags dropped. */
 const cleanTags = (tagList: ReadonlyArray<string>) => [...new Set(tagList.map((t) => t.trim()).filter(Boolean))].sort()
@@ -214,7 +163,9 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
   storage: Storage,
 }) {
   private *published(slug: string) {
-    const [row] = yield* this.sql<Row>`${select(this.sql, yield* viewerId)} WHERE a.slug = ${slug}`.pipe(Effect.orDie)
+    const [row] = yield* selectArticles(this.sql, yield* viewerId, { slug, limit: 1, offset: 0 }).rows.pipe(
+      Effect.orDie,
+    )
     return row ?? (yield* new NotFound({ resource: 'article' }))
   }
 
@@ -237,8 +188,7 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
 
   /** The id and author of the article at `slug`, or `NotFound`. */
   *at(slug: string) {
-    const [row] = yield* this.sql<{ id: number; author_id: number }>`
-      SELECT id, author_id FROM articles WHERE slug = ${slug}`.pipe(Effect.orDie)
+    const [row] = yield* selectArticleTarget(this.sql, slug).pipe(Effect.orDie)
     return row ?? (yield* new NotFound({ resource: 'article' }))
   }
 
@@ -255,56 +205,43 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
     )
   }
 
-  /** The page of articles matching every `where` clause, newest first, with the total match. */
-  *page(where: ReadonlyArray<Fragment>, query: Page) {
+  private *page(query: ArticleQuery, order: 'asc' | 'desc', follower?: number) {
+    const [since, until] = yield* Effect.all([day('since', query.since), day('until', query.until)])
     const { limit, offset } = yield* paging(query)
-    const sql = this.sql
-    const clause = where.length ? sql`WHERE ${sql.and(where)}` : sql``
-    const rows = yield* sql<Row>`
-      ${select(sql, yield* viewerId)} ${clause}
-      ORDER BY a.created_at DESC, a.id DESC LIMIT ${limit} OFFSET ${offset}`.pipe(Effect.orDie)
-    const [total] = yield* sql<{ n: number }>`
-      SELECT CAST(COUNT(*) AS INTEGER) AS n FROM articles a JOIN users u ON u.id = a.author_id ${clause}`.pipe(
-      Effect.orDie,
-    )
+    const selection = selectArticles(this.sql, yield* viewerId, {
+      author: query.author,
+      tag: query.tag,
+      favorited: query.favorited,
+      since,
+      before: until && nextDay(until),
+      follower,
+      order,
+      limit,
+      offset,
+    })
+    const rows = yield* selection.rows.pipe(Effect.orDie)
+    const [total] = yield* selection.total.pipe(Effect.orDie)
     return {
       articles: yield* Effect.forEach(rows, (row) => toArticle(row, this.storage)),
       articlesCount: total!.n,
     } satisfies ArticleList
   }
 
-  /** Articles filtered by tag, author, favoriting user and published days (combined), newest first. */
-  *list(query: ArticleQuery) {
-    const sql = this.sql
-    const where: Fragment[] = []
-    if (query.tag !== undefined)
-      where.push(sql`EXISTS (SELECT 1 FROM article_tags at JOIN tags t ON t.id = at.tag_id
-        WHERE at.article_id = a.id AND t.name = ${query.tag})`)
-    if (query.author !== undefined) where.push(sql`u.username = ${query.author}`)
-    if (query.favorited !== undefined)
-      where.push(sql`EXISTS (SELECT 1 FROM favorites f JOIN users fu ON fu.id = f.user_id
-        WHERE f.article_id = a.id AND fu.username = ${query.favorited})`)
-    // `created_at` is an ISO 8601 instant: a day compares below every instant of that day.
-    const [since, until] = yield* Effect.all([day('since', query.since), day('until', query.until)])
-    if (since !== undefined) where.push(sql`a.created_at >= ${since}`)
-    if (until !== undefined) where.push(sql`a.created_at < ${nextDay(until)}`)
-    return yield* this.page(where, query)
+  /** Combined filters, newest first unless the service caller requests ascending order. */
+  *list(query: ArticleQuery, order: 'asc' | 'desc' = 'desc') {
+    return yield* this.page(query, order)
   }
 
-  /** Articles by the authors the signed-in viewer follows, newest first. */
   *feed(query: Page) {
     const viewer = yield* requireViewer
-    return yield* this.page(
-      [this.sql`a.author_id IN (SELECT followed_id FROM follows WHERE follower_id = ${viewer.id})`],
-      query,
-    )
+    return yield* this.page({ limit: query.limit, offset: query.offset }, 'desc', viewer.id)
   }
 
   /** Every tag in use, sorted: cached until an article is written. */
   *tags() {
-    const rows = this.sql<{ name: string }>`
-      SELECT DISTINCT t.name FROM tags t JOIN article_tags at ON at.tag_id = t.id ORDER BY t.name`.pipe(Effect.orDie)
-    return yield* Effect.map(rows, (rows) => rows.map((r) => r.name)).pipe(
+    return yield* selectTags(this.sql).pipe(
+      Effect.orDie,
+      Effect.map((rows) => rows.map((r) => r.name)),
       this.cache.cached({ key: 'tags', ttl: '1 hour', schema: Schema.Array(Schema.String), tags: [TAGS] }),
     )
   }
@@ -321,9 +258,9 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
     }).pipe(Effect.catchTag('DraftConflict', Effect.die))
   }
 
-  *publishNew(input: NewArticle, editor?: DraftRef) {
+  *publishNew(fields: NewArticle, editor?: DraftRef) {
     const viewer = yield* requireViewer
-    yield* requireFields({ title: input.title, description: input.description, body: input.body })
+    const input = yield* validateNewArticle(fields)
     const at = yield* now
     const sql = this.sql
     const [article, id] = yield* Effect.gen({ self: this }, function* () {
@@ -331,25 +268,22 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
       const cover_key = yield* consumeDraft(sql, viewer.id, '', null, editor)
       const cover = yield* publication(this.storage, cover_key)
       const editor_id = crypto.randomUUID()
-      const [slug, [inserted]] = yield* withSlug(
-        sql,
-        input.title,
-        (slug) =>
-          sql<{ id: number }>`INSERT INTO articles ${sql.insert({
-            slug,
-            editor_id,
-            ...cover,
-            title: input.title.trim(),
-            description: input.description,
-            body: input.body,
-            author_id: viewer.id,
-            created_at: at,
-            updated_at: at,
-          })} RETURNING id`,
+      const [slug, [inserted]] = yield* withSlug(sql, input.title, (slug) =>
+        insertArticle(sql, {
+          slug,
+          editor_id,
+          ...cover,
+          title: input.title.trim(),
+          description: input.description,
+          body: input.body,
+          author_id: viewer.id,
+          created_at: at,
+          updated_at: at,
+        }),
       )
       yield* setTags(sql, inserted!.id, input.tagList ?? [])
       return [yield* this.get(slug), inserted!.id] as const
-    }).pipe(sql.withTransaction, Effect.catchTag('SqlError', Effect.die))
+    }).pipe(transaction(sql))
     yield* this.cache.invalidate(TAGS)
     yield* this.refresh(article)
     yield* this.events.publish(new ArticlePublished({ articleId: id, slug: article.slug, authorId: viewer.id }))
@@ -363,16 +297,12 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
     }).pipe(Effect.catchTag('DraftConflict', Effect.die))
   }
 
-  *publishEdit(slug: string, input: UpdateArticle, editor?: DraftRef) {
+  *publishEdit(slug: string, fields: UpdateArticle, editor?: DraftRef) {
     const viewer = yield* requireViewer
-    yield* requireFields({
-      ...(input.title !== undefined && { title: input.title }),
-      ...(input.description !== undefined && { description: input.description }),
-      ...(input.body !== undefined && { body: input.body }),
-    })
+    const input = yield* validateUpdateArticle(fields)
     const at = yield* now
     // Only the given columns are written, so a concurrent update to another field is kept.
-    const changes: Record<string, string> = {
+    const changes = {
       ...(input.title !== undefined && { title: input.title.trim() }),
       ...(input.description !== undefined && { description: input.description }),
       ...(input.body !== undefined && { body: input.body }),
@@ -386,20 +316,16 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
       const before = yield* this.get(slug)
       const cover_key = yield* consumeDraft(sql, viewer.id, slug, current, editor)
       const cover = cover_key === current.cover_key ? {} : yield* publication(this.storage, cover_key)
-      yield* sql`UPDATE articles SET ${sql.update({ ...changes, ...cover })} WHERE id = ${id}`
+      yield* updateArticle(sql, id, { ...changes, ...cover })
       if (input.tagList !== undefined) yield* setTags(sql, id, input.tagList)
       let next = slug
       if (changes.title !== undefined && changes.title !== current.title) {
-        const [renamed] = yield* withSlug(
-          sql,
-          changes.title,
-          (s) => sql`UPDATE articles SET slug = ${s} WHERE id = ${id}`,
-        )
+        const [renamed] = yield* withSlug(sql, changes.title, (s) => updateArticle(sql, id, { slug: s }))
         next = renamed
         yield* sql`UPDATE drafts SET target = ${next} WHERE article_id = ${id}`
       }
       return [before, yield* this.get(next)] as const
-    }).pipe(sql.withTransaction, Effect.catchTag('SqlError', Effect.die))
+    }).pipe(transaction(sql))
     yield* this.refresh(before, after)
     if (input.tagList !== undefined) yield* this.tagsChanged
     return after
@@ -416,9 +342,9 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
       yield* retire(sql, cover_key)
       yield* sql`INSERT INTO retired_covers (cover_key) SELECT cover_key FROM drafts
         WHERE article_id = ${id} AND cover_key IS NOT NULL ON CONFLICT DO NOTHING`
-      yield* sql`DELETE FROM articles WHERE id = ${id}`
+      yield* deleteArticle(sql, id)
       return article
-    }).pipe(sql.withTransaction, Effect.catchTag('SqlError', Effect.die))
+    }).pipe(transaction(sql))
     yield* this.refresh(before)
     yield* this.tagsChanged
   }
@@ -427,10 +353,7 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
   *favorite(slug: string) {
     const viewer = yield* requireViewer
     const { id } = yield* this.at(slug)
-    yield* this
-      .sql`INSERT INTO favorites (user_id, article_id) VALUES (${viewer.id}, ${id}) ON CONFLICT DO NOTHING`.pipe(
-      Effect.orDie,
-    )
+    yield* insertFavorite(this.sql, { user_id: viewer.id, article_id: id }).pipe(Effect.orDie)
     return yield* this.get(slug)
   }
 
@@ -438,7 +361,7 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
   *unfavorite(slug: string) {
     const viewer = yield* requireViewer
     const { id } = yield* this.at(slug)
-    yield* this.sql`DELETE FROM favorites WHERE user_id = ${viewer.id} AND article_id = ${id}`.pipe(Effect.orDie)
+    yield* deleteFavorite(this.sql, { user_id: viewer.id, article_id: id }).pipe(Effect.orDie)
     return yield* this.get(slug)
   }
 }

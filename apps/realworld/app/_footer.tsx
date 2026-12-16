@@ -25,7 +25,7 @@ export const Footer = function* () {
   return (
     <footer>
       <div class="container">
-        <Link table={table} href="/" class="logo-font">
+        <Link href="/" class="logo-font">
           conduit
         </Link>
         <span class="attribution">

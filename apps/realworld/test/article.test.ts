@@ -16,7 +16,7 @@ import { Store } from '@sleekstack/ui'
 import { Effect, Layer, Option } from 'effect'
 const act = async <T>(f: () => T | Promise<T>): Promise<T> => await f()
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { builtinEnvironments } from 'vitest/environments'
+import { browser } from '@sleekstack/testing/browser'
 import { layOutRows } from './layout'
 
 const { counter, holdResponse } = await import('./view-fixture')
@@ -24,20 +24,12 @@ let held: ReturnType<typeof holdResponse> | undefined
 
 const { app } = await import('../server')
 const { pages } = await import('../app')
-const { QueriesLive } = await import('../layers')
+const { AppLive, QueriesLive } = await import('../layers')
 const { ProfileRecord } = await import('../modules/identity')
-const { CommentRecord } = await import('../modules/comments')
-const { ArticleRecord, pushWritten } = await import('../modules/articles')
+const { CommentModel } = await import('../modules/comments')
+const { Article, pushWritten } = await import('../modules/articles')
 const { default: ServerServicesLive } = await import('virtual:sleek/server')
 
-const NodeFormData = globalThis.FormData
-const NodeFile = globalThis.File
-const browser = await builtinEnvironments.jsdom.setup(globalThis, { jsdom: { url: 'http://conduit.test/' } })
-layOutRows()
-afterAll(() => browser.teardown(globalThis))
-
-/** This browser's session cookie. */
-let cookie = ''
 /** Every function the browser calls, by id. */
 const calls = vi.fn<(id: string) => void>()
 /** When set, a browser call waits for it before reaching the server. */
@@ -47,56 +39,41 @@ let saveGate: Promise<void> | undefined
 /** Function ids whose next browser call fails as a server error. */
 const failing = new Set<string>()
 
-beforeAll(() => {
-  window.scrollTo = vi.fn() as never
-  vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
-    const headers = new Headers(init.headers)
-    headers.set('origin', location.origin)
-    if (cookie) headers.set('cookie', cookie)
-    const url = new URL(input, location.href)
-    const id = url.pathname.replace('/_sleek/fn/', '')
+const onError = vi.fn()
+const web = await browser({
+  url: 'http://conduit.test/',
+  app,
+  hydrate: (container, _, store) => {
+    const values = readPublicValues(
+      publicDeclarations,
+      document.querySelector('[data-sleek-public]')?.textContent ?? null,
+    )
+    return startRouter(pages, {
+      ...pageLanguage(values, location),
+      container,
+      layer: Layer.provideMerge(
+        Layer.mergeAll(AppLive, QueriesLive, Layer.succeed(PublicValues, values)),
+        ServerServicesLive,
+      ),
+      onError,
+      ...(store ? { store: store as AtomStore } : {}),
+    })
+  },
+  intercept: async (id) => {
     calls(id)
     await gate
     if (id === 'DraftsApi.save') await saveGate
     if (failing.delete(id)) return new Response('down', { status: 503 })
-    if (init.body instanceof window.FormData) {
-      const data = new NodeFormData()
-      for (const [key, value] of init.body.entries())
-        data.set(
-          key,
-          typeof value === 'string'
-            ? value
-            : new NodeFile(
-                [
-                  await new Promise<ArrayBuffer>((resolve, reject) => {
-                    const reader = new window.FileReader()
-                    reader.onload = () => resolve(reader.result as ArrayBuffer)
-                    reader.onerror = () => reject(reader.error)
-                    reader.readAsArrayBuffer(value)
-                  }),
-                ],
-                value.name,
-              ),
-        )
-      init.body = data
-    }
-    const response = await app.fetch(new Request(url, { ...init, headers }))
+  },
+  answered: async (id) => {
     if (held?.method === id) await held.pause()
-    return response
-  })
+  },
 })
+layOutRows()
+window.scrollTo = vi.fn() as never
 
 /** Calls Server Service method `id` as the holder of `session` (another browser), straight on the app; returns its result. */
-const call = async (id: string, input: unknown, session = '') => {
-  const response = await app.fetch(
-    new Request(new URL(`/_sleek/fn/${id}`, location.origin), {
-      method: 'POST',
-      headers: { origin: location.origin, 'content-type': 'application/json', ...(session && { cookie: session }) },
-      body: JSON.stringify(input),
-    }),
-  )
-  return { response, result: await response.json() }
-}
+const call = (id: string, input: unknown, session = '') => web.call(id, input, session)
 const fn = async (id: string, input: unknown, session = '') => {
   const { response, result } = await call(id, input, session)
   expect([response.status, result._tag]).toEqual([200, 'Success'])
@@ -116,50 +93,25 @@ const post = async (session: string, title: string, body = 'b', tagList: string[
 const comment = (session: string, slug: string, body: string) =>
   fn('CommentsApi.add', { slug, comment: { body } }, session)
 
-let nav: Navigation | undefined
-let container: HTMLElement
-const onError = vi.fn()
-afterEach(async () => {
+afterEach(() => {
   held?.release()
   held = undefined
   gate = undefined
   saveGate = undefined
-  await act(() => nav?.dispose())
-  nav = undefined
-  container?.remove()
-  cookie = ''
   calls.mockClear()
   expect(onError).not.toHaveBeenCalled()
 })
 
-const serve = (path: string) =>
-  app.fetch(new Request(new URL(path, location.origin), { headers: cookie ? { cookie } : {} }))
+const serve = (path: string) => web.serve(path)
 
 /** Loads `path` as a browser does: the server's page, hydrated by the router (into `store`, as `main.tsx` gives one). */
 const open = async (path: string, store?: AtomStore, response = serve(path)) => {
-  const page = await response
-  expect(page.status).toBe(200)
-  history.replaceState(null, '', path)
-  container = document.body.appendChild(document.createElement('div'))
-  container.innerHTML = await page.text()
-  const values = readPublicValues(
-    publicDeclarations,
-    document.querySelector('[data-sleek-public]')?.textContent ?? null,
-  )
-  nav = await act(() =>
-    startRouter(pages, {
-      ...pageLanguage(values, location),
-      container,
-      layer: Layer.mergeAll(QueriesLive, ServerServicesLive, Layer.succeed(PublicValues, values)),
-      onError,
-      ...(store && { store }),
-    }),
-  )
+  await act(() => web.open(path, { store, response }))
   await flush()
 }
 
-const $ = <E extends Element = HTMLElement>(selector: string) => container.querySelector<E>(selector)
-const all = (selector: string) => [...container.querySelectorAll(selector)].map((e) => e.textContent!.trim())
+const $ = <E extends Element = HTMLElement>(selector: string) => web.container.querySelector<E>(selector)
+const all = (selector: string) => [...web.container.querySelectorAll(selector)].map((e) => e.textContent!.trim())
 const comments = () => all('.card .card-text')
 const settle = async (run: () => unknown) => {
   await act(async () => void run())
@@ -196,7 +148,7 @@ describe('full article openings', () => {
     const other = await post(session, `Replacement ${name}`, 'Second body')
     const a = counter(slug, 12)
     const b = counter(other, 40)
-    cookie = (await user()).session
+    web.cookie = (await user()).session
     await open('/', makeAtomStore())
     const link = `.preview-link[href="/article/${slug}"]`
     if (mode === 'late') held = holdResponse('ArticlesApi.get')
@@ -229,10 +181,10 @@ describe('full article openings', () => {
     await open('/')
     if (mode === 'abandoned') held = holdResponse('ArticlesApi.readArticle')
     else failing.add('ArticlesApi.recordView')
-    const opening = nav!.navigate(`/article/${slug}`)
+    const opening = web.nav!.navigate(`/article/${slug}`)
     if (held) {
       await held.received
-      await nav!.navigate('/login')
+      await web.nav!.navigate('/login')
       held.release()
     }
     await opening
@@ -278,7 +230,7 @@ describe('article language', () => {
     const slug = await post(writer.session, `Title ${writer.name}`, 'Post Comment', ['Settings'])
     const added = await comment(reader.session, slug, 'Delete Article')
     const article = (await fn('ArticlesApi.get', { slug })).value
-    cookie = reader.session
+    web.cookie = reader.session
     const row = counter(slug, base ? 1234 : 0)
     await open(`${base}/article/${slug}`)
     expect(all('.article-views')).toEqual([base ? 'Aufrufe: 1.234' : 'Views: 0'])
@@ -341,7 +293,7 @@ describe('article page', () => {
       const href = `https://de.test/article/${slug}`
       await vi.waitFor(() => expect(document.querySelector('link[rel=canonical]')?.getAttribute('href')).toBe(href))
       expect(document.querySelector('meta[property="og:url"]')?.getAttribute('content')).toBe(href)
-      expect(container.textContent).toContain('Startseite')
+      expect(web.container.textContent).toContain('Startseite')
       expect($<HTMLAnchorElement>('a[hreflang=en]')?.href).toBe(`https://en.test/article/${slug}`)
     } finally {
       data.remove()
@@ -392,10 +344,8 @@ describe('article page', () => {
           )
           expect(location.href).toBe(url)
           if (host === 'read.example' && partner) expect(all('.article-page h1')).toEqual(['Sample'])
-          else expect(container.textContent).toContain('Global Feed')
-          await nav!.dispose()
-          nav = undefined
-          container.remove()
+          else expect(web.container.textContent).toContain('Global Feed')
+          await web.close()
         }
       }
     } finally {
@@ -426,7 +376,7 @@ describe('article page', () => {
     expect(all('.article-content .tag-list li')).toEqual(['dragons'])
     expect(comments()).toEqual(['second', 'first'])
     // Follow and Favorite are sign-in links; no comment form and no delete buttons.
-    expect([...container.querySelectorAll('.article-meta a.btn')].map((a) => a.getAttribute('href'))).toEqual([
+    expect([...web.container.querySelectorAll('.article-meta a.btn')].map((a) => a.getAttribute('href'))).toEqual([
       '/login',
       '/login',
     ])
@@ -461,7 +411,7 @@ describe('article page', () => {
     const [writer, reader] = [await user(), await user()]
     const slug = await post(writer.session, 'Discuss')
     await comment(writer.session, slug, "the writer's")
-    cookie = reader.session
+    web.cookie = reader.session
     await open(`/article/${slug}`)
     expect([$('.delete-article'), all('.article-meta .follow button')]).toEqual([null, [`Follow ${writer.name}`]])
     await submit('.article-meta .favorite button')
@@ -477,7 +427,7 @@ describe('article page', () => {
     expect(comments()).toEqual(['my reply', "the writer's"])
     expect($<HTMLTextAreaElement>('.comment-form textarea')!.value).toBe('')
     // Only the reader's own comment has a delete button.
-    expect(container.querySelectorAll('.mod-options').length).toBe(1)
+    expect(web.container.querySelectorAll('.mod-options').length).toBe(1)
     expect($('.card:first-of-type .mod-options')).not.toBeNull()
 
     await submit('.mod-options button')
@@ -487,19 +437,20 @@ describe('article page', () => {
     ])
   })
 
-  it('a blank comment shows the server error and posts nothing', async () => {
+  it('a blank comment shows the Model error without calling the server', async () => {
     const [writer, reader] = [await user(), await user()]
     const slug = await post(writer.session, 'Quiet')
-    cookie = reader.session
+    web.cookie = reader.session
     await open(`/article/${slug}`)
     await submit('.comment-form button')
     expect([all('.error-messages li'), comments()]).toEqual([["body can't be blank"], []])
+    expect(calls).not.toHaveBeenCalledWith('CommentsApi.add')
   })
 
   it('the author: Edit and Delete; Delete lands on / and the article is gone', async () => {
     const writer = await user()
     const slug = await post(writer.session, 'Doomed')
-    cookie = writer.session
+    web.cookie = writer.session
     await open(`/article/${slug}`)
     expect([$('.article-meta .follow'), $('.article-meta .favorite')]).toEqual([null, null])
     expect($('.article-meta a.btn')!.getAttribute('href')).toBe(`/editor/${slug}`)
@@ -547,7 +498,7 @@ describe('article page', () => {
     expect(calls).not.toHaveBeenCalled()
     await click('h1 + a')
     expect(location.pathname).toBe('/')
-    expect(container.textContent).toContain('Global Feed')
+    expect(web.container.textContent).toContain('Global Feed')
   })
 
   it('an unknown article is the 404 page', async () => {
@@ -561,7 +512,7 @@ describe('the byline, the profile header and the comments from the map, with the
   it('following on the byline shows on the profile header with no call, and unfollowing there shows on the byline', async () => {
     const [writer, reader] = [await user(), await user()]
     const slug = await post(writer.session, 'Followed')
-    cookie = reader.session
+    web.cookie = reader.session
     await open(`/article/${slug}`, makeAtomStore())
     // Each page is prefetched before the write: its loader's author is older than the follow's answer.
     await hover('.article-meta a.author')
@@ -589,32 +540,32 @@ describe('the byline, the profile header and the comments from the map, with the
     const [writer, reader] = [await user(), await user()]
     const slug = await post(writer.session, 'Commented')
     const store = makeAtomStore()
-    cookie = reader.session
+    web.cookie = reader.session
     await open(`/article/${slug}`, store)
     await type('.comment-form textarea', 'mine')
     await submit('.comment-form button')
-    const id = String((await fn('CommentsApi.list', { slug })).value[0].id)
-    expect([comments(), Option.map(store.get(CommentRecord.atom(id)), (c) => c.body)]).toEqual([
+    const id = (await fn('CommentsApi.list', { slug })).value[0].id as number
+    expect([comments(), Option.map(store.get(CommentModel.atom(id)), (c) => c.body)]).toEqual([
       ['mine'],
       Option.some('mine'),
     ])
     await submit('.mod-options button')
-    expect([comments(), store.get(CommentRecord.atom(id))]).toEqual([[], Option.none()])
+    expect([comments(), store.get(CommentModel.atom(id))]).toEqual([[], Option.none()])
   })
 
   it('a write the server refuses changes nothing: a follow, a comment and a delete leave the map and the page', async () => {
     const [writer, reader] = [await user(), await user()]
     const slug = await post(writer.session, 'Refused')
-    const id = String((await comment(reader.session, slug, 'kept')).value.id)
+    const id = (await comment(reader.session, slug, 'kept')).value.id as number
     const store = makeAtomStore()
-    cookie = reader.session
+    web.cookie = reader.session
     await open(`/article/${slug}`, store)
     const held = (): ReadonlyArray<Option.Option<unknown>> => [
       store.get(ProfileRecord.atom(writer.name)),
-      store.get(CommentRecord.atom(id)),
+      store.get(CommentModel.atom(id)),
     ]
     const before = held()
-    cookie = '' // the session is gone: every write is Unauthorized
+    web.cookie = '' // the session is gone: every write is Unauthorized
     await submit('.article-meta .follow button')
     await type('.comment-form textarea', 'lost')
     await submit('.comment-form button')
@@ -630,8 +581,8 @@ describe('the byline, the profile header and the comments from the map, with the
 
 describe('editor', () => {
   it('prepares and opens Edit Article without another reading or increment', async () => {
-    cookie = (await user()).session
-    const slug = await post(cookie, 'Edit without a visit', 'Existing text')
+    web.cookie = (await user()).session
+    const slug = await post(web.cookie, 'Edit without a visit', 'Existing text')
     const row = counter(slug, 12)
     await open(`/article/${slug}`, makeAtomStore())
     await vi.waitFor(() => expect(row.views()).toBe(13))
@@ -653,30 +604,30 @@ describe('editor', () => {
     (await fn('DraftsApi.get', { target }, session)).value.draft
 
   it('keeps a rejected cover visible after a text save until the author chooses no cover', async () => {
-    cookie = (await user()).session
+    web.cookie = (await user()).session
     await open('/editor')
     const input = $<HTMLInputElement>('#cover')!
     Object.defineProperty(input, 'files', { value: [new window.File(['text'], 'invalid.png')] })
     await settle(() => input.dispatchEvent(new Event('change', { bubbles: true })))
-    await vi.waitFor(() => expect(container.textContent).toContain('Could not save the cover'))
+    await vi.waitFor(() => expect(web.container.textContent).toContain('Could not save the cover'))
     await type('input[placeholder="Article Title"]', 'No picture')
     await type(`input[placeholder="What's this article about?"]`, 'intro')
     await type('textarea', 'body')
     await submit('button[type="submit"]')
     expect(calls).not.toHaveBeenCalledWith('ArticlesApi.create')
-    expect(container.textContent).toContain('Could not save the cover')
-    await click('.editor-page .btn-outline-secondary')
+    expect(web.container.textContent).toContain('Could not save the cover')
+    await click('.editor-page button.btn-outline-secondary')
     await submit('button[type="submit"]')
     await vi.waitFor(() => expect(location.pathname).toBe('/article/no-picture'))
   })
 
   it('explains rejected covers and failed draft saves in German', async () => {
-    cookie = (await user()).session
+    web.cookie = (await user()).session
     await open('/de/editor')
     expect(all('label[for="cover"]')).toEqual(['Titelbild (optional)'])
     failing.add('DraftsApi.save')
     await type('input[placeholder="Artikeltitel"]', 'Ein Artikel')
-    await vi.waitFor(() => expect(container.textContent).toContain('Der Entwurf konnte nicht gespeichert werden.'))
+    await vi.waitFor(() => expect(web.container.textContent).toContain('Der Entwurf konnte nicht gespeichert werden.'))
     const input = $<HTMLInputElement>('#cover')!
     Object.defineProperty(input, 'files', { value: [new window.File(['text'], 'bild.png')] })
     let release!: () => void
@@ -688,35 +639,37 @@ describe('editor', () => {
       await settle(release)
     }
     await vi.waitFor(() =>
-      expect(container.textContent).toContain('Wähle ein PNG-, JPEG-, GIF- oder WebP-Bild mit höchstens 1 MiB.'),
+      expect(web.container.textContent).toContain('Wähle ein PNG-, JPEG-, GIF- oder WebP-Bild mit höchstens 1 MiB.'),
     )
     await submit('button[type="submit"]')
     expect(all('.editor-page .error-messages li')).toEqual([])
-    expect(all('.editor-page .btn-outline-secondary')).toEqual(['Kein Titelbild verwenden'])
+    expect(all('.editor-page button.btn-outline-secondary')).toEqual(['Kein Titelbild verwenden'])
     failing.add('DraftsApi.keepCover')
-    await click('.editor-page .btn-outline-secondary')
-    await vi.waitFor(() => expect(container.textContent).toContain('Das Titelbild konnte nicht gespeichert werden.'))
+    await click('.editor-page button.btn-outline-secondary')
+    await vi.waitFor(() =>
+      expect(web.container.textContent).toContain('Das Titelbild konnte nicht gespeichert werden.'),
+    )
   })
 
   it.each(['', '/de'])('reports a conflicting publish and leaves the newer draft alone under %s', async (base) => {
-    cookie = (await user()).session
-    const slug = await post(cookie, base ? 'Konflikt' : 'Editor conflict')
-    const ref = (await fn('DraftsApi.get', { target: slug }, cookie)).value
+    web.cookie = (await user()).session
+    const slug = await post(web.cookie, base ? 'Konflikt' : 'Editor conflict')
+    const ref = (await fn('DraftsApi.get', { target: slug }, web.cookie)).value
     const saved = (
       await fn(
         'DraftsApi.save',
         { ...ref, draft: { title: 'Title', description: 'd', body: 'before', tagList: [] } },
-        cookie,
+        web.cookie,
       )
     ).value
     await open(`${base}/editor/${slug}`)
-    await fn('DraftsApi.removeCover', saved, cookie)
+    await fn('DraftsApi.removeCover', saved, web.cookie)
     await submit('button[type="submit"]')
     await vi.waitFor(() =>
-      expect(container.textContent).toContain(base ? 'Der Entwurf wurde geändert.' : 'This draft changed'),
+      expect(web.container.textContent).toContain(base ? 'Der Entwurf wurde geändert.' : 'This draft changed'),
     )
     expect(all('.editor-page .error-messages li')).toEqual([])
-    expect((await fn('DraftsApi.get', { target: slug }, cookie)).value.cover.action).toBe('remove')
+    expect((await fn('DraftsApi.get', { target: slug }, web.cookie)).value.cover.action).toBe('remove')
   })
 
   it('pairs dimensions with the publication through 40 MP, including legacy reads', async () => {
@@ -761,14 +714,11 @@ describe('editor', () => {
   }, 30000)
 
   it.each(['', '/de'])('previews, publishes and removes a cover under %s', async (base) => {
-    cookie = (await user()).session
-    const slug = await post(cookie, base ? 'Titelbild' : 'Cover controls')
+    web.cookie = (await user()).session
+    const slug = await post(web.cookie, base ? 'Titelbild' : 'Cover controls')
     const removal = base ? 'Das Titelbild wird beim Veröffentlichen entfernt.' : 'Cover will be removed'
     const reopen = async () => {
-      if (nav) {
-        await act(() => nav?.dispose())
-        container.remove()
-      }
+      await act(() => web.close())
       await open(`${base}/editor/${slug}`)
     }
     await reopen()
@@ -786,20 +736,19 @@ describe('editor', () => {
     expect($<HTMLTextAreaElement>('textarea')!.value).toBe('b')
     await submit('button[type="submit"]')
     await vi.waitFor(() => expect($('.article-page picture img')).toBeTruthy())
-    await act(() => nav?.dispose())
-    container.remove()
+    await act(() => web.close())
     const store = makeAtomStore()
     await open(`/article/${slug}`, store)
-    expect(Option.getOrThrow(store.get(ArticleRecord.atom(slug))).coverDimensions).toEqual({ width: 350, height: 175 })
+    expect(Option.getOrThrow(store.get(Article.atom(slug))).coverDimensions).toEqual({ width: 350, height: 175 })
     expect($('picture source')?.getAttribute('srcset')).toMatch(/format=avif 350w$/)
     await reopen()
     expect($('.editor-page img')?.getAttribute('alt')).toBe(base ? 'Veröffentlichtes Titelbild' : 'Published cover')
     if (base) expect(all('.editor-page .btn-outline-danger')).toEqual(['Titelbild entfernen'])
     await click('.editor-page .btn-outline-danger')
-    await vi.waitFor(() => expect(container.textContent).toContain(removal))
-    if (base) expect(all('.editor-page .btn-outline-secondary')).toEqual(['Veröffentlichtes Titelbild behalten'])
-    await click('.editor-page .btn-outline-secondary')
-    await vi.waitFor(() => expect(container.textContent).not.toContain(removal))
+    await vi.waitFor(() => expect(web.container.textContent).toContain(removal))
+    if (base) expect(all('.editor-page button.btn-outline-secondary')).toEqual(['Veröffentlichtes Titelbild behalten'])
+    await click('.editor-page button.btn-outline-secondary')
+    await vi.waitFor(() => expect(web.container.textContent).not.toContain(removal))
     await click('.editor-page .btn-outline-danger')
     await submit('button[type="submit"]')
     await vi.waitFor(() => expect(location.pathname).toBe(`${base}/article/${slug}`))
@@ -807,8 +756,8 @@ describe('editor', () => {
   })
 
   it('renders no cover placeholder and offers a cover only in the editor', async () => {
-    cookie = (await user()).session
-    const slug = await post(cookie, 'Without pictures')
+    web.cookie = (await user()).session
+    const slug = await post(web.cookie, 'Without pictures')
     expect(await (await serve(`/article/${slug}`)).text()).not.toContain('/covers/')
     await open(`/editor/${slug}`)
     expect($('input[type="file"][name="cover"]')).toBeTruthy()
@@ -817,7 +766,7 @@ describe('editor', () => {
 
   it("autosaves the author's draft: a reload restores it, nobody else reads it, and only Publish publishes", async () => {
     const [writer, other] = [await user(), await user()]
-    cookie = writer.session
+    web.cookie = writer.session
     await open('/editor')
     await type('input[placeholder="Article Title"]', 'Half done')
     await type('textarea', 'draft body')
@@ -831,8 +780,7 @@ describe('editor', () => {
     expect(published.value.articlesCount).toBe(0)
 
     // A reload: the server renders the draft, and the editor hydrates on it.
-    await act(() => nav?.dispose())
-    container.remove()
+    await act(() => web.close())
     await open('/editor')
     expect([
       $<HTMLInputElement>('input[placeholder="Article Title"]')!.value,
@@ -848,7 +796,7 @@ describe('editor', () => {
 
   it('serializes autosaves and waits for them before Publish drops the draft', async () => {
     const writer = await user()
-    cookie = writer.session
+    web.cookie = writer.session
     await open('/editor')
     let release!: () => void
     saveGate = new Promise((r) => (release = r))
@@ -874,7 +822,7 @@ describe('editor', () => {
   it("an edit's autosave never changes the published article", async () => {
     const writer = await user()
     const slug = await post(writer.session, 'Kept', 'published body')
-    cookie = writer.session
+    web.cookie = writer.session
     await open(`/editor/${slug}`)
     await type('textarea', 'unpublished body')
     await autosaved()
@@ -885,7 +833,7 @@ describe('editor', () => {
 
   it('creates an article with tags added by Enter, and lands on it', async () => {
     const writer = await user()
-    cookie = writer.session
+    web.cookie = writer.session
     await open('/editor')
     await type('input[placeholder="Article Title"]', 'Fresh ink')
     await type(`input[placeholder="What's this article about?"]`, 'news')
@@ -911,14 +859,25 @@ describe('editor', () => {
     ])
   })
 
-  it('blank required fields show the server errors and keep the edits', async () => {
+  it('validates direct publish requests even when the editor is bypassed', async () => {
+    const { session } = await user()
+    const { result } = await call('ArticlesApi.create', { title: '  ', description: 'd', body: '' }, session)
+    expect(result.error).toMatchObject({
+      _tag: 'ValidationError',
+      errors: { title: ["can't be blank"], body: ["can't be blank"] },
+      reasons: { title: 'blank', body: 'blank' },
+    })
+  })
+
+  it('blank fields show publish errors locally and still autosave the edits', async () => {
     const writer = await user()
-    cookie = writer.session
+    web.cookie = writer.session
     await open('/editor')
     await type('textarea', 'first edit')
     await type('textarea', 'kept')
     await submit('button[type="submit"]')
-    expect(all('.error-messages li')).toEqual(expect.arrayContaining(["title can't be blank"]))
+    expect(all('.error-messages li')).toEqual(["title can't be blank", "description can't be blank"])
+    expect(calls).not.toHaveBeenCalledWith('ArticlesApi.create')
     expect([location.pathname, $<HTMLTextAreaElement>('textarea')!.value]).toEqual(['/editor', 'kept'])
     expect((await draftOf('', writer.session)).body).toBe('kept')
   })
@@ -926,7 +885,7 @@ describe('editor', () => {
   it("the author edits: the form holds the article's values and a new title lands on the new slug", async () => {
     const writer = await user()
     const slug = await post(writer.session, 'Old title', 'old body', ['keep'])
-    cookie = writer.session
+    web.cookie = writer.session
     expect(await (await serve(`/editor/${slug}`)).text()).toMatch(
       /<textarea(?![^>]*\bvalue=)[^>]*>old body<\/textarea>/,
     )
@@ -946,7 +905,7 @@ describe('editor', () => {
     const ownArticle = async (title: string, body: string) => {
       const writer = await user()
       const slug = await post(writer.session, title, body)
-      cookie = writer.session
+      web.cookie = writer.session
       return slug
     }
 
@@ -956,32 +915,33 @@ describe('editor', () => {
       await open(`/article/${slug}`, store)
       // The edit page is prefetched before the write: its loader's article is older than the pushed answer.
       await hover('.article-meta a.btn')
-      const written = Option.getOrThrow(store.get(ArticleRecord.atom(slug)))
+      const written = Option.getOrThrow(store.get(Article.atom(slug)))
       await act(() =>
         Effect.runPromise(Effect.provideService(pushWritten({ ...written, body: 'pushed body' }), Store, store)),
       )
       await click('.article-meta a.btn')
       expect([location.pathname, $<HTMLTextAreaElement>('textarea')!.value]).toEqual([`/editor/${slug}`, 'pushed body'])
 
-      const before = store.get(ArticleRecord.atom(slug))
+      const before = store.get(Article.atom(slug))
       await type('input[placeholder="Article Title"]', '')
       await submit('button[type="submit"]')
       expect(all('.error-messages li')).toEqual(["title can't be blank"])
-      expect(store.get(ArticleRecord.atom(slug))).toBe(before)
+      expect(calls).not.toHaveBeenCalledWith('ArticlesApi.update')
+      expect(store.get(Article.atom(slug))).toBe(before)
     })
 
     it('a new title pushes the article under its new slug and evicts the old slug', async () => {
       const slug = await ownArticle('Before rename', 'b')
       const store = makeAtomStore()
       await open(`/editor/${slug}`, store)
-      expect(Option.isSome(store.get(ArticleRecord.atom(slug)))).toBe(true)
+      expect(Option.isSome(store.get(Article.atom(slug)))).toBe(true)
       await type('input[placeholder="Article Title"]', 'After rename')
       await submit('button[type="submit"]')
       const renamed = decodeURIComponent(location.pathname.replace('/article/', ''))
       expect([
         renamed === slug,
-        store.get(ArticleRecord.atom(slug)),
-        Option.map(store.get(ArticleRecord.atom(renamed)), (a) => a.title),
+        store.get(Article.atom(slug)),
+        Option.map(store.get(Article.atom(renamed)), (a) => a.title),
       ]).toEqual([false, Option.none(), Option.some('After rename')])
     })
   })
@@ -989,12 +949,12 @@ describe('editor', () => {
   it("another user's edit page sends them to the article, on the server and in the browser", async () => {
     const [writer, other] = [await user(), await user()]
     const slug = await post(writer.session, 'Not yours')
-    cookie = other.session
+    web.cookie = other.session
     const response = await serve(`/editor/${slug}`)
     expect([response.status, response.headers.get('location')]).toEqual([302, `/article/${slug}`])
 
     await open('/')
-    await settle(() => nav!.navigate(`/editor/${slug}`))
+    await settle(() => web.nav!.navigate(`/editor/${slug}`))
     expect([location.pathname, all('.banner h1')]).toEqual([`/article/${slug}`, ['Not yours']])
   })
 })
@@ -1006,12 +966,10 @@ describe('my articles in settings', () => {
     const owners = [await user(), await user()]
     for (const owner of owners) await post(owner.session, `By ${owner.name}`)
     for (const owner of owners) {
-      cookie = owner.session
+      web.cookie = owner.session
       await open('/settings')
       expect(titles()).toEqual([`By ${owner.name}`])
-      await nav!.dispose()
-      nav = undefined
-      container.remove()
+      await web.close()
     }
   })
 
@@ -1020,7 +978,7 @@ describe('my articles in settings', () => {
     const [bravo, alpha] = [await post(writer.session, 'Bravo'), await post(writer.session, 'Alpha')]
     await post(writer.session, 'Charlie')
     await post(other.session, 'Not mine')
-    cookie = writer.session
+    web.cookie = writer.session
     await open('/settings')
     expect(titles()).toEqual(['Charlie', 'Alpha', 'Bravo']) // server-rendered, newest first
     expect(calls).not.toHaveBeenCalled()
@@ -1053,7 +1011,7 @@ describe('my articles in settings', () => {
   it('lists every article past the first hundred', async () => {
     const writer = await user()
     for (let i = 1; i <= 101; i++) await post(writer.session, `Many ${i}`)
-    cookie = writer.session
+    web.cookie = writer.session
     await open('/settings')
     expect([titles().length, titles().at(-1)]).toEqual([101, 'Many 1'])
   })

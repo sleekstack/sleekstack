@@ -3,24 +3,11 @@ import { Link, useLoader } from '@sleekstack/router'
 import { useAction, useFormStatus } from '@sleekstack/ui'
 import { formPost } from '@sleekstack/start/client'
 import { Effect } from 'effect'
-import { table } from 'virtual:sleekstack/routes'
 import { IdentityApi } from 'virtual:sleek/rpc'
 import { Avatar, enterProfiles, type Profile, pushFollowed, useProfileRecord } from '../../modules/identity'
-import {
-  type ArticleSource,
-  authLoaders,
-  authoredArticles,
-  favoritedArticles,
-  favoritesLoaders,
-  profile,
-  profileLoaders,
-  signedIn,
-  settingsLoaders,
-  viewer,
-} from '../../modules/shared/loaders'
+import { type ArticleSource, authoredArticles, favoritedArticles, profile, viewer } from '../../modules/shared/loaders'
 import { ArticleFeed } from '../_home'
 import { tasks } from '../_messages'
-import { code } from '../_links'
 
 const profileHref = (username: string) => `/profile/${encodeURIComponent(username)}`
 
@@ -44,7 +31,7 @@ const Follow = function* ({ user, signedIn }: { user: Profile; signedIn: boolean
   )
   if (!signedIn)
     return (
-      <Link table={table} loaders={authLoaders} code={code('/login')} class={style} href="/login">
+      <Link class={style} href="/login">
         {label}
       </Link>
     )
@@ -83,13 +70,7 @@ const ProfileView = function* ({ favorites }: { favorites: boolean }) {
               <h4>{user.username}</h4>
               {user.bio && <p>{user.bio}</p>}
               {me?.username === user.username ? (
-                <Link
-                  table={table}
-                  loaders={settingsLoaders}
-                  code={code('/(guarded)/settings')}
-                  class="btn btn-sm btn-outline-secondary action-btn"
-                  href="/settings"
-                >
+                <Link class="btn btn-sm btn-outline-secondary action-btn" href="/settings">
                   <i class="ion-gear-a"></i> Edit Profile Settings
                 </Link>
               ) : (
@@ -105,21 +86,12 @@ const ProfileView = function* ({ favorites }: { favorites: boolean }) {
             <div class="articles-toggle">
               <ul class="nav nav-pills outline-active">
                 <li class="nav-item">
-                  <Link
-                    table={table}
-                    loaders={profileLoaders}
-                    code={code('/profile/[username]')}
-                    class={favorites ? 'nav-link' : 'nav-link active'}
-                    href={profileHref(user.username)}
-                  >
+                  <Link class={favorites ? 'nav-link' : 'nav-link active'} href={profileHref(user.username)}>
                     My Articles
                   </Link>
                 </li>
                 <li class="nav-item">
                   <Link
-                    table={table}
-                    loaders={favoritesLoaders}
-                    code={code('/profile/[username]/favorites')}
                     class={favorites ? 'nav-link active' : 'nav-link'}
                     href={`${profileHref(user.username)}/favorites`}
                   >

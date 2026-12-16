@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest'
 import { actingAs, run } from './support'
 import { articles } from './articles-effects'
 import { addComment, deleteComment, listComments } from '../modules/comments/services/comments'
-import { type Db } from '../modules/shared/services/db'
+import { deleteCommentRow } from '../modules/comments/services/comment-queries'
+import { Db } from '../modules/shared/services/db'
 import { follow, register } from '../modules/identity/services/identity'
 
 const anon = actingAs(undefined)
@@ -42,6 +43,41 @@ describe('comments', () => {
       ['second', 'alice', false],
       ['first', 'bob', false],
     ])
+  })
+
+  it('scopes deletes to the article and orders comments with equal timestamps by id', async () => {
+    await run(
+      Effect.gen(function* () {
+        const { alice, bob, first } = yield* seeded
+        yield* alice(articles.create({ title: 'Other', description: 'd', body: 'b' }))
+        const input = { body: "It's mine", id: first.id, article_id: 999, author_id: 999 }
+        const second = yield* bob(addComment('t', input))
+        expect(second.author.username).toBe('bob')
+        expect(second.body).toBe(input.body)
+        expect(yield* Effect.flip(bob(deleteComment('other', first.id)))).toMatchObject({
+          _tag: 'NotFound',
+          resource: 'comment',
+        })
+        const rows = yield* anon(listComments('t'))
+        expect(rows.map((c) => c.id)).toEqual([second.id, first.id])
+        expect(yield* anon(listComments('other'))).toEqual([])
+      }),
+    )
+  })
+
+  it('does not delete a reused comment id if the article or author has changed since authorization', async () => {
+    await run(
+      Effect.gen(function* () {
+        const { first } = yield* seeded
+        const db = yield* Db
+        const [row] = yield* db<{ article_id: number; author_id: number }>`
+          SELECT article_id, author_id FROM comments WHERE id = ${first.id}`
+        const { article_id, author_id } = row!
+        yield* deleteCommentRow(db, { id: first.id, article_id: article_id + 1, author_id })
+        yield* deleteCommentRow(db, { id: first.id, article_id, author_id: author_id + 1 })
+        expect(yield* anon(listComments('t'))).toEqual([first])
+      }),
+    )
   })
 
   it('lets the author delete their comment', async () => {

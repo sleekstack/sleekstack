@@ -15,10 +15,10 @@ import type { EditorState } from '../modules/articles'
 import { checkCoverExport, checkPublishedCover, coverPaths, liveDimensions } from './cover-export'
 
 import { articleFactory } from '../modules/articles/services/factories'
-import { addComment, listComments } from '../modules/comments/services/comments'
+import { addComment, deleteComment, listComments } from '../modules/comments/services/comments'
 import { userFactory } from '../modules/identity/services/factories'
 import { Db, DbLive, migrations } from '../modules/shared/services/db'
-import { follow, login, profile } from '../modules/identity/services/identity'
+import { follow, login, profile, register, unfollow, updateUser } from '../modules/identity/services/identity'
 import { articles } from './articles-effects'
 import { readCover, savedDraft, saveDraft } from '../modules/articles/services/drafts'
 import { actingAs, coverAuthors, testAppOn } from './support'
@@ -441,6 +441,45 @@ describe.each([
     },
     20000,
   )
+
+  // Both pass the free check while the other hashes its password; the unique index refuses the second insert.
+  it.skipIf(!url)('refuses the second of two concurrent registrations with one email as taken', async () => {
+    const run = await scenario()
+    const results = await run(
+      Effect.all(
+        ['one', 'two'].map((username) =>
+          Effect.result(register({ username, email: 'same@x.io', password: 'secret1' })),
+        ),
+        { concurrency: 'unbounded' },
+      ),
+    )
+    expect(results.map((r) => r._tag).sort()).toEqual(['Failure', 'Success'])
+    const failure = results.find((r) => r._tag === 'Failure')!
+    expect(failure.failure).toMatchObject({ _tag: 'ValidationError', errors: { email: ['has already been taken'] } })
+  })
+
+  it.skipIf(!url)('keeps comment ownership and follow status across account edits', async () => {
+    const run = await scenario()
+    await run(
+      Effect.gen(function* () {
+        const { author, other, visitor } = yield* coverAuthors
+        const { slug } = yield* author(articles.create(text))
+        const comment = yield* other(addComment(slug, { body: "It's readable" }))
+        yield* author(follow('reader'))
+        yield* other(updateUser({ username: 'Editor', bio: 'New bio', password: '' }))
+        const [row] = yield* author(listComments(slug))
+        expect(row).toEqual({
+          ...comment,
+          author: { username: 'Editor', bio: 'New bio', image: null, following: true },
+        })
+        yield* author(unfollow('editor'))
+        expect(yield* author(listComments(slug))).toEqual(yield* visitor(listComments(slug)))
+        expect((yield* Effect.flip(author(deleteComment(slug, comment.id))))._tag).toBe('Forbidden')
+        yield* other(deleteComment(slug, comment.id))
+        expect(yield* visitor(listComments(slug))).toEqual([])
+      }),
+    )
+  })
 
   it.skipIf(!url)('creates and reads a tagged article, favorited, followed and commented', async () => {
     const run = testRunner(testAppOn(url!))

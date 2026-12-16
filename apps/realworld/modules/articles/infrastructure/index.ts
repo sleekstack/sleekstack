@@ -1,11 +1,15 @@
 import { Effect, Layer } from 'effect'
 import { ArticlesApi } from 'virtual:sleek/rpc'
-import { ArticleAdapter, articleWire } from '../domain/record'
+import { ArticleAdapter } from '../domain/model'
 
-/** The Article record's adapter over `ArticlesApi`: `find` is `get`; writes stay service calls. */
+/** The Model's operations use the same Server Service as Forms and other clients. */
 export const ArticleAdapterLive = Layer.effect(
   ArticleAdapter,
   Effect.map(ArticlesApi, (api) => ({
-    find: (slug: string) => Effect.map(api.get({ slug }), articleWire),
+    find: (slug) => api.get({ slug }),
+    where: api.list,
+    create: (input) => api.create(input),
+    update: (slug, article) => api.update({ slug, article }),
+    delete: (slug) => api.delete({ slug }),
   })),
 )

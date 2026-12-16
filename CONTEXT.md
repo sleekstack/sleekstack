@@ -88,6 +88,9 @@ An optional image above the article body. A replacement belongs to the author's 
 An author's private editor text and Article cover choice (`keep`, `replace` or `remove`). The target is the article's slug or `''` for a new article. Text saves preserve the choice. Publishing consumes the matching revision. A stale revision causes `DraftConflict`.
 _Avoid_: Unpublished article, private article, autosave copy
 
+**Saved draft preview**:
+A private, read-only view of the author's last successfully saved title, Markdown body and tags. It excludes pending edits and the Article cover. Opening it does not publish the draft or count an Article view.
+
 **Infinite feed**:
 The Global Feed's list: no page links; the next page loads when the last article comes into view, and only the previews near the window are rendered.
 _Avoid_: Endless scroll, lazy list, virtual list (for the feed itself)
@@ -172,16 +175,28 @@ _Avoid_: AsyncData, status
 A folder under `modules` (`identity`, `articles`, `comments`) with `domain`, `application`, `infrastructure`, `presentation` and `services` (server code) layers, reached only through its `index`; server code may also import its `services`, which is server-only: the build fails when the browser reaches it. `modules/shared` holds what they share.
 _Avoid_: Feature, package
 
+**Model**:
+The Effect Schemas and Draft spec for one domain type. A Model with an id field is also a Record Type and can delegate operations to a Model Adapter.
+
 **Record Type**:
-`defineRecord(type, { fields, adapter })`: one record per id in the Identity Map, read as `atom(id)`, filled by `push` or `find`, emptied by `evict`.
+The definition of a group of Records with one value per id in the Identity Map. A Model with an id supplies one; `defineRecord` defines one on its own.
 _Avoid_: Entity store, cache
 
 **Identity Map**:
 The records of every Record Type in one AtomStore: every view of one entity reads one value.
 _Avoid_: Normalized cache
 
+**Superseded find**:
+A pending `find(id)` whose slot in the Identity Map changed through `push` or `evict`, even if the slot was empty. A late success interrupts its callers instead of replacing the newer state.
+
+**Acknowledged write**:
+A write the server has confirmed. Conduit stamps each affected article slug in the Store so older loads cannot undo the write. A rename stamps both slugs together. A delete stamps only the slug that was removed.
+
+**Model Adapter**:
+The set of Effect operations an app supplies to a Model with `.withAdapter`. Each Model exposes only the supplied operations, with `all` derived from `where`.
+
 **Record Adapter**:
-The service Tag a Record Type reads through (`find(id)`); `layers.ts` provides it.
+The service Tag that supplies `find` for a standalone Record Type.
 _Avoid_: Repository, fetcher
 
 **Draft**:
@@ -199,12 +214,18 @@ _Avoid_: Server function, server action, endpoint
 _Avoid_: Provider file, module
 
 **Db**:
-The SQL database service of `@sleekstack/db` (`@effect/sql`'s `SqlClient`). `sqlite(options)` provides it over `node:sqlite` and runs the app's Migrations.
+The SQL database service of `@sleekstack/db` (`@effect/sql`'s `SqlClient`). It runs queries and Migrations on SQLite or Postgres.
 _Avoid_: Repository, connection
+
+**Drizzle statement builder**:
+A Dialect-specific builder for SQL and bound parameters. `Db` executes the statement in the current transaction.
 
 **Migration**:
 An Effect over `Db` under a `<id>_<name>` key (`0001_init`), run once per database, in id order.
 _Avoid_: Schema file
+
+**Migration proposal**:
+A numbered Migration and a replacement baseline for Conduit's article table definitions. They stay outside the active Migrations until reviewed for both Dialects.
 
 **Dialect**:
 The SQL flavor of the app's database, SQLite (the default) or Postgres; `sql.onDialectOrElse` picks a statement where they differ.
@@ -311,7 +332,7 @@ A `route.ts` in the App Directory: HTTP handlers at its folder's path, as export
 _Avoid_: Route handler, API route
 
 **Defaults**:
-A `_defaults.ts` in the App Directory: its `wrap(next, request)` runs around every Controller in its folder and below.
+A `_defaults.ts` in the App Directory: its `wrap(next, request)` runs around every Controller in its folder and below. The server directory's `_defaults.ts` does the same for every RPC File's methods, outside each file's own `wrap`.
 _Avoid_: Middleware
 
 ## Tooling

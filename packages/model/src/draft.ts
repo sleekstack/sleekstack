@@ -1,7 +1,8 @@
 import { Atom, type AtomStore } from '@sleekstack/core'
 import { SlotMismatch } from '@sleekstack/ui'
 import { Collector, Frame, missingStore, Store, takeSlot, writeOwn } from '@sleekstack/ui/internal'
-import { Context, Effect, Equal, type Equivalence, Option, Result, Schema, SchemaIssue } from 'effect'
+import { Context, Effect, Equal, type Equivalence, Option, Result, Schema } from 'effect'
+import { fieldErrors } from './define-model'
 import type { DraftSpec } from './model'
 
 /** An editable copy of a Model, made by `useDraft` from a `DraftSpec`: atoms in the component's Store. */
@@ -72,7 +73,7 @@ interface DraftBox {
 // no change. A class instance is compared by identity: its settings may live where they cannot be compared.
 const same = (a: unknown, b: unknown): boolean =>
   Object.is(a, b) || (!Atom.isAtom(a) && !Atom.isAtom(b) && Equal.equals(a, b))
-const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1()
+
 const schemaOf = (b: DraftBasis) => (b.schema ??= b.spec.schema(b.src))
 const pristine = (b: DraftBasis, draft: unknown) => (b.equals ??= Schema.toEquivalence(schemaOf(b)))(b.seed, draft)
 const seeded = (spec: AnyDraftSpec, src: unknown): DraftState => {
@@ -139,12 +140,7 @@ const makeDraft = (spec: AnyDraftSpec, src: unknown, s: AtomStore): DraftBox => 
     const { basis, draft } = get(state)
     const decoded = Schema.decodeResult(schemaOf(basis), { errors: 'all' })(draft)
     if (Result.isSuccess(decoded)) return NO_ERRORS
-    const out: Record<string, Array<string>> = {}
-    for (const issue of issuesOf(decoded.failure.issue).issues)
-      (out[(issue.path ?? []).map((p) => String(typeof p === 'object' ? p.key : p)).join('.')] ??= []).push(
-        issue.message,
-      )
-    return out
+    return fieldErrors(decoded.failure)
   })
   const draft = {
     value,

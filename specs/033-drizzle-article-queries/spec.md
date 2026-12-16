@@ -2,7 +2,7 @@
 
 **Feature Branch**: `effect-4` (existing branch)
 **Created**: 2026-12-13
-**Status**: Conditional draft (blocked until 10.1 approves adoption)
+**Status**: Approved 2026-12-15 after the positive 032 trial and explicit adoption approval
 **Input**: [Roadmap 10.2](../../ROADMAP.md#phase-10-server-orm-and-client-collections). Keep Conduit article searches and edits accurate as the article service adopts Drizzle.
 
 ## User Scenarios & Testing *(mandatory)*

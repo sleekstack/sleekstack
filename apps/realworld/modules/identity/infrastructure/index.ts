@@ -1,7 +1,9 @@
 import { Effect, Layer } from 'effect'
 import { IdentityApi } from 'virtual:sleek/rpc'
 import { NotFound } from '../../../errors'
-import { AccountAdapter, accountWire, ProfileAdapter, profileWire } from '../domain/record'
+import { accountWire } from '../domain/model'
+import { AccountAdapter } from '../domain/ports'
+import { ProfileAdapter, profileWire } from '../domain/record'
 
 /** The Profile record's adapter over `IdentityApi`: `find` is `profile`; a follow is a service call. */
 export const ProfileAdapterLive = Layer.effect(

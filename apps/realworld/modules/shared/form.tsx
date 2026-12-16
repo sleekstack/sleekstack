@@ -4,6 +4,7 @@ import { redirect, Route } from '@sleekstack/router'
 import { formFeedback, type FormFeedback, NetworkError, UploadRefusal } from '@sleekstack/start/client'
 import { type ActionEvent, type BoundAction, type FormAction, Store } from '@sleekstack/ui'
 import { Cause, Effect, Option } from 'effect'
+import { IdentityApi } from 'virtual:sleek/rpc'
 
 type FailureKey =
   | 'session'
@@ -148,7 +149,7 @@ export const postedErrors = (text?: FailureText) =>
   })
 
 /** Adopt the server's messages for the first render only, without transferring them as Loader data. */
-export const registrationErrors = Effect.map(formFeedback('IdentityApi.register'), (feedback) => {
+export const registrationErrors = Effect.map(formFeedback(IdentityApi, 'register'), (feedback) => {
   const initial: Record<string, string> = {}
   if (feedback) {
     for (const { path, reason } of feedback.issues) {

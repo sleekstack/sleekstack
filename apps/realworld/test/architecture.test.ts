@@ -12,7 +12,7 @@ import { routes } from '../vite.config'
 // and intercepting pages (`(.)x/page.tsx`). Anything else is private: a `_` file or folder. Pages
 // import modules only through their `index`, and never `app/api/`; `app/api/` is server code.
 //
-// server/ holds only the RPC Files (`*.rpc.ts`).
+// server/ holds only the RPC Files (`*.rpc.ts`) and `_defaults.ts`, whose `wrap` runs around every RPC method.
 //
 // Layout of modules/ (modular clean architecture; dependencies point inward):
 //   <name>/           one per domain (identity, articles, comments), each with its own layers:
@@ -80,6 +80,20 @@ const isServer = (mod: string) =>
   mod === 'middleware'
 
 const ruleOf = (mod: string): Rule | undefined => {
+  if (mod === 'modules/shared/services/language') return { local: [], packages: ['@sleekstack/i18n/server', ROUTES] }
+  if (mod === 'modules/shared/services/article-schema')
+    return { local: [], packages: ['drizzle-orm', 'drizzle-orm/pg-core', 'drizzle-orm/sqlite-core'] }
+  if (mod === 'modules/shared/services/comment-schema')
+    return {
+      local: ['modules/shared/services/article-schema'],
+      packages: ['drizzle-orm/pg-core', 'drizzle-orm/sqlite-core'],
+    }
+  if (
+    mod === 'modules/articles/services/article-queries' ||
+    mod === 'modules/comments/services/comment-queries' ||
+    mod === 'modules/identity/services/identity-queries'
+  )
+    return { local: ['index', 'modules/shared/services/'], packages: ['drizzle-orm', 'effect', '@sleekstack/db'] }
   if (mod.startsWith('modules/shared/services/'))
     return { local: ['modules/shared/services/', 'modules/shared/site', 'errors'], packages: SERVER_PACKAGES }
   const m = /^modules\/(?!shared\/)([^/]+)\/(.+)$/.exec(mod)
@@ -141,8 +155,7 @@ const ruleOf = (mod: string): Rule | undefined => {
         '@sleekstack/storage',
       ],
     }
-  if (mod === 'app/language/route')
-    return { local: [], packages: ['effect', '@sleekstack/start', '@sleekstack/i18n', '@sleekstack/router', ROUTES] }
+  if (mod === 'app/language/route') return { local: ['modules/shared/services/language'], packages: [] }
   // A Controller outside /api/ (the health check) is server code too.
   if (/^app\/(.+\/)?route$/.test(mod)) return { local: ['modules/shared/services/'], packages: SERVER_PACKAGES }
   if (mod.startsWith('app/'))
@@ -169,7 +182,7 @@ const ruleOf = (mod: string): Rule | undefined => {
       ],
     }
   const exact: Record<string, Rule> = {
-    errors: { local: [], packages: ['effect'] },
+    errors: { local: [], packages: ['effect', '@sleekstack/model'] },
     layers: { local: [], packages: ['effect', '@sleekstack/query/ui'] },
     app: { local: [], packages: [UI, '@sleekstack/router', ROUTES] },
     main: {
@@ -188,8 +201,8 @@ const ruleOf = (mod: string): Rule | undefined => {
     },
     dev: { local: [], packages: ['node:http', '@sleekstack/start', '@sleekstack/start/node'] },
     middleware: {
-      local: [],
-      packages: ['effect', '@sleekstack/start', '@sleekstack/router', '@sleekstack/i18n', ROUTES],
+      local: ['modules/shared/services/language'],
+      packages: ['effect', '@sleekstack/start', '@sleekstack/router', ROUTES],
     },
   }
   return exact[mod]
@@ -291,10 +304,10 @@ it('app/ is a Next.js app directory, and routes live nowhere else', () => {
     'files under app/ that are neither a page, layout, loading, error, not-found, route nor private',
   ).toEqual([])
   expect(
-    all(serverDir).filter((f) => !f.endsWith('.rpc.ts')),
-    'server/ holds only RPC Files',
+    all(serverDir).filter((f) => !f.endsWith('.rpc.ts') && f !== path.join(serverDir, '_defaults.ts')),
+    'server/ holds only RPC Files and its _defaults.ts',
   ).toEqual([])
-  const routeLike = [...rootFiles, ...all(modulesDir), ...all(serverDir)]
+  const routeLike = [...rootFiles, ...all(modulesDir), ...all(serverDir).filter((f) => f.endsWith('.rpc.ts'))]
     .map((f) => path.relative(root, f).split(path.sep).join('/'))
     .filter((f) =>
       /(^|\/)(page|layout|loading|error|global-error|not-found|route)\.tsx?$|\.controller\.ts$|_defaults\.ts$/.test(f),
@@ -339,11 +352,13 @@ it('Record Types and their adapter Tags are domain, adapter Layers infrastructur
     ),
   ]
   expect({
+    models: placesOf(/\bdefineModel\(/),
     records: placesOf(/\bdefineRecord\(/),
     adapterTags: placesOf(/\bRecordAdapter</),
     adapterLayers: placesOf(/\bLayer\.\w+\(\s*\w+Adapter\b/),
     composedBy: placesOf(/\b\w+AdapterLive\b/),
   }).toEqual({
+    models: ['domain'],
     records: ['domain'],
     adapterTags: ['domain'],
     adapterLayers: ['infrastructure'],
@@ -445,7 +460,7 @@ it('the client chunk holds no server module', { timeout: 60_000 }, async () => {
         name: 'check-client-imports',
         enforce: 'pre',
         resolveId(id, importer) {
-          if (/^(?:node:|(?:busboy|sharp|fontkit|playwright(?:-core)?)(?:\/|$))/.test(id))
+          if (/^(?:node:|(?:@sleekstack\/db|drizzle-orm|busboy|sharp|fontkit|playwright(?:-core)?)(?:\/|$))/.test(id))
             this.error(`${importer} imports ${id} in the browser`)
         },
       },

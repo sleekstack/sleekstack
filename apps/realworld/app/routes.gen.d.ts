@@ -22,6 +22,8 @@ declare module 'virtual:sleekstack/routes' {
     readonly "/forgot-password": "/forgot-password"
     readonly "/login": "/login"
     readonly "/(guarded)/notifications": "/notifications"
+    readonly "/(guarded)/preview": "/preview"
+    readonly "/(guarded)/preview/[slug]": "/preview/:slug"
     readonly "/profile/[username]": "/profile/:username"
     readonly "/profile/[username]/favorites": "/profile/:username/favorites"
     readonly "/register": "/register"
@@ -40,6 +42,8 @@ declare module 'virtual:sleekstack/routes' {
     readonly "/forgot-password": Page<typeof import("./forgot-password/page.tsx"), [typeof import("./layout.tsx")]>
     readonly "/login": Page<typeof import("./login/page.tsx"), [typeof import("./layout.tsx")]>
     readonly "/(guarded)/notifications": Page<typeof import("./(guarded)/notifications/page.tsx"), [typeof import("./layout.tsx"), typeof import("./(guarded)/layout.tsx")]>
+    readonly "/(guarded)/preview": Page<typeof import("./(guarded)/preview/page.tsx"), [typeof import("./layout.tsx"), typeof import("./(guarded)/layout.tsx")]>
+    readonly "/(guarded)/preview/[slug]": Page<typeof import("./(guarded)/preview/[slug]/page.tsx"), [typeof import("./layout.tsx"), typeof import("./(guarded)/layout.tsx")]>
     readonly "/profile/[username]": Page<typeof import("./profile/[username]/page.tsx"), [typeof import("./layout.tsx")]>
     readonly "/profile/[username]/favorites": Page<typeof import("./profile/[username]/favorites/page.tsx"), [typeof import("./layout.tsx")]>
     readonly "/register": Page<typeof import("./register/page.tsx"), [typeof import("./layout.tsx")]>

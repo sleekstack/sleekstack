@@ -3,7 +3,8 @@ import type { AddressInfo } from 'node:net'
 import { Readable, Writable } from 'node:stream'
 import { describe, expect, it, vi } from 'vitest'
 import { bellFrames } from './bell'
-import { Deferred, Effect } from 'effect'
+import { Config, ConfigProvider, Deferred, Effect, Redacted, Result, Stream } from 'effect'
+import { Realtime } from '@sleekstack/realtime'
 import { HEAD_HEADER } from '@sleekstack/router'
 // @ts-expect-error jsdom has no bundled declarations
 import { JSDOM } from 'jsdom'
@@ -11,6 +12,19 @@ import { JSDOM } from 'jsdom'
 // One in-memory database for this file, set before `server.ts` reads it.
 vi.hoisted(() => {
   process.env.CONDUIT_DB = ':memory:'
+  delete process.env.CONDUIT_REALTIME_POSTGRES_URL
+})
+
+const broker = vi.hoisted(() => vi.fn())
+vi.mock('@sleekstack/realtime/postgres', async (original) => {
+  const api = await original<typeof import('@sleekstack/realtime/postgres')>()
+  const postgresRealtime: typeof api.postgresRealtime = (options) => {
+    broker()
+    // Only the invalid scheme fixture may reach the real driver's URL validation.
+    if (!Redacted.value(options.url).startsWith('https:')) throw new Error('Unexpected Postgres broker')
+    return api.postgresRealtime(options)
+  }
+  return { postgresRealtime }
 })
 
 const guard = vi.hoisted(() => vi.fn())
@@ -768,6 +782,82 @@ describe('uploads', () => {
 })
 
 describe('live bell', () => {
+  it('delivers locally to Ben alone and restores his count on reconnect without a broker', async () => {
+    const ada = pair((await call('IdentityApi.register', user('localada'))).setCookie)
+    const ben = pair((await call('IdentityApi.register', user('localben'))).setCookie)
+    const open = async (cookie: string) =>
+      bellFrames(await app.fetch(new Request(`${ORIGIN}/live/notifications`, { headers: { cookie } })))
+    const other = await open(ada)
+    let adaFrame: Promise<string>
+    try {
+      const recipient = await open(ben)
+      try {
+        for (const stream of [other, recipient]) {
+          expect(await stream.next()).toBe(': open')
+          expect(await stream.next()).toBe('data: 0')
+        }
+        // Keep a read pending until cancellation, rather than sleeping to check for a stray frame.
+        adaFrame = other.next().catch((error: Error) => error.message)
+        await call('IdentityApi.follow', { username: 'localben' }, ada)
+        expect(await recipient.next()).toBe('data: 1')
+      } finally {
+        await recipient.close()
+      }
+      const reconnect = await open(ben)
+      try {
+        expect(await reconnect.next()).toBe(': open')
+        expect(await reconnect.next()).toBe('data: 1')
+        await call('NotificationsApi.markAllRead', undefined, ben)
+        expect(await reconnect.next()).toBe('data: 0')
+      } finally {
+        await reconnect.close()
+      }
+      expect(broker).not.toHaveBeenCalled()
+    } finally {
+      await other.close()
+    }
+    expect(await adaFrame).toBe('Bell stream ended')
+  })
+
+  it('uses local delivery even with a Postgres inbox URL and no broker URL', async () => {
+    const { default: realtime } = await import('../modules/shared/services/realtime.layer')
+    const messages = await Effect.gen(function* () {
+      const service = yield* Realtime
+      const stream = yield* service.subscribe('notifications:1')
+      yield* service.publish('notifications:2', 9)
+      yield* service.publish('notifications:1', 1)
+      return yield* Stream.runCollect(Stream.take(stream, 1))
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(realtime),
+      Effect.provideService(
+        ConfigProvider.ConfigProvider,
+        ConfigProvider.fromUnknown({ CONDUIT_DB: 'postgres://inbox.invalid/db' }),
+      ),
+      Effect.runPromise,
+    )
+    expect(messages).toEqual(['1'])
+    expect(broker).not.toHaveBeenCalled()
+  })
+
+  it('rejects an explicit invalid broker URL without exposing credentials', async ({ onTestFinished }) => {
+    onTestFinished(() => {
+      broker.mockClear()
+    })
+    const { default: realtime } = await import('../modules/shared/services/realtime.layer')
+    const settings = ConfigProvider.fromUnknown({
+      CONDUIT_REALTIME_POSTGRES_URL: 'https://user:private-token@broker.invalid/db',
+    })
+    const result = await Effect.provide(Realtime, realtime).pipe(
+      Effect.provideService(ConfigProvider.ConfigProvider, settings),
+      Effect.result,
+      Effect.runPromise,
+    )
+    if (Result.isSuccess(result)) throw new Error('Invalid broker settings selected a working driver')
+    expect(result.failure).toBeInstanceOf(Config.ConfigError)
+    expect(`${result.failure} ${JSON.stringify(result.failure)}`).not.toMatch(/private-token|broker\.invalid/)
+  })
+
   it('parses split and combined events and skips heartbeat comments', async () => {
     const frames = bellFrames(
       new Response(

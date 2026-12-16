@@ -97,7 +97,9 @@ const isAny = (t: ts.Type) => !!(t.flags & ts.TypeFlags.Any)
  * The signature reader Controller and RPC methods share: `sig` as written, one parameter or none,
  * no `any`, returning a written `Effect.Effect<A, E, R>`, or, for a generator method of a class, a written `Gen<A, E, R>`
  * (`E` and `R` default to `never`). With `returns: 'optional'` an Effect return type may be left out: the inferred one
- * must still be an Effect, and there is no success Schema. A refusal is `Unreadable` (the method's shape) or
+ * must still be an Effect, and there is no success Schema. With `returns: 'inferred'` the success Schema is read from
+ * the inferred `A` instead: the same Schema encodes it on the server and decodes it in the client, so its structural
+ * type is the wire's. A refusal is `Unreadable` (the method's shape) or
  * `NotSerializable`.
  */
 export function readSignature(
@@ -108,16 +110,21 @@ export function readSignature(
 export function readSignature(
   ctx: SignatureContext,
   sig: ts.SignatureDeclaration,
+  accept: Accept & { readonly returns: 'inferred' },
+): MethodSignature | Unreadable | NotSerializable
+export function readSignature(
+  ctx: SignatureContext,
+  sig: ts.SignatureDeclaration,
   accept: Accept,
 ): MethodSignature | Unreadable | NotSerializable
 export function readSignature(
   ctx: SignatureContext,
   sig: ts.SignatureDeclaration,
-  accept: Accept & { readonly returns?: 'optional' },
+  accept: Accept & { readonly returns?: 'optional' | 'inferred' },
 ): MethodSignature<TypeSchema | undefined> | Unreadable | NotSerializable {
   const { checker } = ctx
   const effect = 'does not return an `Effect.Effect<A, E>`'
-  if (!sig.type && accept.returns !== 'optional')
+  if (!sig.type && !accept.returns)
     return new Unreadable(sig, 'needs an explicit function type `(input) => Effect.Effect<A, E>`')
   if (writesAny(sig)) return new Unreadable(sig, 'is typed with `any`; write out the types')
   if (sig.parameters.length > 1)
@@ -152,7 +159,13 @@ export function readSignature(
   if (refused) return new Unreadable(param, refused)
   const schema = methodSchema(
     { ...ctx, serverOnly: (file) => isServerOnly(file, ctx) },
-    { input, success, error: accept.errors === 'any' ? undefined : error, written: sig },
+    {
+      input,
+      success,
+      error: accept.errors === 'any' ? undefined : error,
+      written: sig,
+      inferSuccess: accept.returns === 'inferred',
+    },
   )
   return schema instanceof NotSerializable || schema instanceof Unreadable
     ? schema

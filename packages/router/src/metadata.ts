@@ -1,14 +1,18 @@
 import { Head, type Node } from '@sleekstack/ui'
 import { jsx } from '@sleekstack/ui/jsx-runtime'
 import { Effect } from 'effect'
+import { absoluteUrl } from './base'
 
 /** A page's document metadata: its title, description, canonical URL and Open Graph tags. */
 export interface Metadata {
   readonly title?: string
   readonly description?: string
-  /** The page's canonical URL: `<link rel="canonical">`. */
+  /** The page's canonical URL: `<link rel="canonical">`. A local path (`/article/x`) becomes absolute (`absoluteUrl`). */
   readonly canonical?: string
-  /** `og:*` tags; `title` and `description` default to the page's. */
+  /**
+   * `og:*` tags; `title` and `description` default to the page's, and `url` to the canonical URL. A local `url` or
+   * `image` becomes absolute, as `canonical` does.
+   */
   readonly openGraph?: {
     readonly title?: string
     readonly description?: string
@@ -23,6 +27,24 @@ export interface Metadata {
  * (`Effect.map(useLoader(article), (a) => ({ title: a.title }))`).
  */
 export type MetadataExport<E = never, R = never> = Metadata | Effect.Effect<Metadata, E, R>
+
+const resolved = (m: Metadata): Effect.Effect<Metadata> =>
+  Effect.gen(function* () {
+    const local = (url: string | undefined) => (url === undefined ? Effect.succeed(undefined) : absoluteUrl(url))
+    const canonical = yield* local(m.canonical)
+    const og = m.openGraph
+    return {
+      ...m,
+      ...(canonical !== undefined && { canonical }),
+      ...(og && {
+        openGraph: {
+          ...og,
+          ...((og.url ?? canonical) !== undefined && { url: og.url ? yield* local(og.url) : canonical }),
+          ...(og.image !== undefined && { image: yield* local(og.image) }),
+        },
+      }),
+    }
+  })
 
 const tags = (m: Metadata): Array<Effect.Effect<Node>> => {
   const og = m.openGraph && { title: m.title, description: m.description, ...m.openGraph }
@@ -44,6 +66,7 @@ const tags = (m: Metadata): Array<Effect.Effect<Node>> => {
  * browser.
  */
 export const MetadataHead = (props: { readonly metadata: MetadataExport<any, any> }): Effect.Effect<Node> =>
-  Effect.flatMap(Effect.isEffect(props.metadata) ? props.metadata : Effect.succeed(props.metadata), (m) =>
-    jsx(Head, { children: tags(m) }),
+  Effect.flatMap(
+    Effect.flatMap(Effect.isEffect(props.metadata) ? props.metadata : Effect.succeed(props.metadata), resolved),
+    (m) => jsx(Head, { children: tags(m) }),
   ) as Effect.Effect<Node>

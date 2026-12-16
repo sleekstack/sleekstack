@@ -213,6 +213,11 @@ type PageNeeds<P> = Exclude<
   Route
 >
 
+/** The running router: `startRouter` sets it, so a `Link` without `table` prefetches from its routes. */
+export const CurrentRouter = Context.Reference<Router | undefined>('@sleekstack/router/CurrentRouter', {
+  defaultValue: () => undefined,
+})
+
 /** Services the router provides around every page, the not-found page included; an app's layer never has to. */
 export type RouterProvided = Loaders | Transfer | Store
 

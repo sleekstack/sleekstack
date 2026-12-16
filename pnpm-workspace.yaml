@@ -5,6 +5,7 @@ packages:
 
 # Transitive versions raised past published advisories (`pnpm audit` in CI), within each dependent's major.
 overrides:
+  '@esbuild-kit/core-utils@3.3.2>esbuild': '0.25.12'
   postcss: '>=8.5.23'
   nanoid: '>=3.3.18 <4'
   fflate: '>=0.7.5 <1'

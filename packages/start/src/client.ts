@@ -23,8 +23,19 @@ export const FormReturn = Context.Reference<(method: string) => FormFeedback | u
   },
 )
 
-/** Reads the method's feedback during its private return render, or undefined otherwise. */
-export const formFeedback = (method: string) => Effect.map(FormReturn, (read) => read(method))
+/**
+ * Reads the feedback of `method` of `service` (or a method id, `'IdentityApi.register'`) during its private return
+ * render, or undefined otherwise.
+ */
+export function formFeedback<S>(
+  service: Context.Service<any, S>,
+  method: keyof S & string,
+): Effect.Effect<FormFeedback | undefined>
+export function formFeedback(id: string): Effect.Effect<FormFeedback | undefined>
+export function formFeedback(service: Context.Service<any, any> | string, method?: string) {
+  const id = typeof service === 'string' ? service : `${service.key}.${method}`
+  return Effect.map(FormReturn, (read) => read(id))
+}
 
 /** Declares each public name, its build-time fallback and the Schema used to validate an override. */
 export type PublicDeclarations = Readonly<

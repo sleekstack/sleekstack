@@ -1,5 +1,4 @@
-import { PublicOrigin, PublicValues } from '@sleekstack/start/client'
-import { Effect } from 'effect'
+import { PublicOrigin } from '@sleekstack/start/client'
 
 export const publicDeclarations = {
   PUBLIC_CONDUIT_DE_URL: {
@@ -23,13 +22,7 @@ export const siteDomains = (values: Readonly<Record<string, string | undefined>>
 
 export const pageLanguage = (values: Readonly<Record<string, string>>, url: Location) => {
   const domains = siteDomains(values)
-  if (!domains) return { base: /^\/de(\/|$)/.test(url.pathname) ? '/de' : '' }
+  if (!domains) return { base: /^\/de(\/|$)/.test(url.pathname) ? '/de' : '', origin: values.PUBLIC_CONDUIT_URL }
   if (url.origin !== domains.en && url.origin !== domains.de) throw new TypeError('Unknown locale domain')
   return { base: '', locale: url.origin === domains.de ? 'de' : 'en' }
 }
-
-export const siteUrl = (locale: string | undefined) =>
-  Effect.map(PublicValues, (values) => {
-    if (locale === 'de' && values.PUBLIC_CONDUIT_DE_URL) return values.PUBLIC_CONDUIT_DE_URL
-    return values.PUBLIC_CONDUIT_URL ?? publicDeclarations.PUBLIC_CONDUIT_URL.build
-  })

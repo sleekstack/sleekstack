@@ -1,8 +1,14 @@
 import type { AuthSecret } from '@sleekstack/auth'
 import type { TooManyRequests } from '@sleekstack/cache'
-import type { BodyTooLarge, InvalidPathEncoding, MethodNotAllowed, UnsupportedMediaType } from '@sleekstack/start'
+import {
+  type BodyTooLarge,
+  type InvalidPathEncoding,
+  type MethodNotAllowed,
+  statusOf,
+  type UnsupportedMediaType,
+} from '@sleekstack/start'
 import { Effect, type Schema, SchemaIssue } from 'effect'
-import { articleErrors, type Forbidden, type NotFound, type Unauthorized, type ValidationError } from '../../errors'
+import { restErrors, type Forbidden, type NotFound, type Unauthorized, type ValidationError } from '../../errors'
 import type { Viewer } from '../../modules/identity'
 import type { Db } from '../../modules/shared/services/db'
 import { ViewerLive } from '../../modules/identity/services/identity'
@@ -42,7 +48,7 @@ const decodeFailure = (error: Schema.SchemaError) => {
   return errors(422, out)
 }
 
-/** The one mapping of the tagged errors onto RealWorld statuses and `{errors}` bodies. */
+/** The tagged errors as RealWorld `{errors}` bodies, at the status each error declares. */
 const failure = (error: Failure, hasToken: boolean) => {
   switch (error._tag) {
     case 'SchemaError':
@@ -51,19 +57,18 @@ const failure = (error: Failure, hasToken: boolean) => {
     case 'MethodNotAllowed':
       return noRoute()
     case 'BodyTooLarge':
-      return errors(413, { body: ['is too large'] })
+      return errors(statusOf(error)!, { body: ['is too large'] })
     case 'UnsupportedMediaType':
-      return errors(415, { body: ['must be application/json'] })
+      return errors(statusOf(error)!, { body: ['must be application/json'] })
     case 'ValidationError':
-      return errors(articleErrors.ValidationError.status, error.errors)
-    case 'Unauthorized':
-      return errors(articleErrors.Unauthorized.status, articleErrors.Unauthorized.messages(hasToken))
     case 'Forbidden':
-      return errors(articleErrors.Forbidden.status, error.errors)
+      return errors(statusOf(error)!, error.errors)
+    case 'Unauthorized':
+      return errors(statusOf(error)!, restErrors.Unauthorized.messages(hasToken))
     case 'NotFound':
-      return errors(articleErrors.NotFound.status, articleErrors.NotFound.messages(error.resource))
+      return errors(statusOf(error)!, restErrors.NotFound.messages(error.resource))
     case 'TooManyRequests': {
-      const response = errors(429, { body: ['too many attempts: try again later'] })
+      const response = errors(statusOf(error)!, { body: ['too many attempts: try again later'] })
       response.headers.set('retry-after', String(error.retryAfter))
       return response
     }

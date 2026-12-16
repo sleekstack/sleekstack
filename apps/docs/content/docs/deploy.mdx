@@ -17,7 +17,7 @@ The app's scripts build it and start it:
 
 Use the same release, production dependencies, `CONDUIT_DB`, `CONDUIT_SECRET`, `SLEEK_RUNTIME_PUBLIC`, `PUBLIC_CONDUIT_URL` and Mail settings for both processes. Share a persistent SQLite file on one host or use the same Postgres database. Do not use `:memory:`.
 
-For live [Channel updates](/docs/realtime#share-channels-across-processes) from the Worker, set `CONDUIT_REALTIME_POSTGRES_URL` on web and Worker to the same session-capable Postgres database. Without it, the bell picks up changes from other processes on reconnect or at the next snapshot check (every 30 seconds by default).
+For live [Channel updates](/docs/realtime#share-channels-across-processes) from the Worker, set `CONDUIT_REALTIME_POSTGRES_URL` on web and Worker to the same trusted Postgres database. Use a direct or session-pooled connection, not transaction pooling. Keep the URL server-only and unset it on both processes to disable the broker. Without it, the bell picks up changes from other processes on reconnect or at the next snapshot check (every 30 seconds by default).
 
 1. Start web with `SLEEK_JOBS_WORKER=false node dist/server/index.js`. Web can queue Jobs while the Worker is down. On a new database, wait for `/healthz` to succeed before you start Workers.
 2. Start `node dist/server/worker.js` and wait for `Worker ready`. It opens no HTTP port. With Docker, use the same `/data` volume for SQLite and pass `--no-healthcheck` to `docker run` for the Worker only. Keep the web health check.

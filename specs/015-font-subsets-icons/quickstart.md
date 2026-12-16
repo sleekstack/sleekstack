@@ -1,6 +1,8 @@
 # Verify font subsets and touch icons
 
-Run from repository root after implementation. Use Node 24, pnpm 11.1.3, supplied licensed subsets for both weights, installed Arial (including German glyphs) and the proposed test-only `playwright` dependency. The Chromium installation downloads a browser. Use the same browser build and stable page styles throughout.
+Run from the repository root with Node 24, pnpm 11.1.3, local Arial (including German glyphs) and Playwright. The Chromium installation downloads a browser. Set `PLAYWRIGHT_CHANNEL=chrome` to test installed Google Chrome. Use the same browser build and stable page styles throughout. The app loads the pinned RealWorld theme and Ionicons over HTTPS.
+
+The four Conduit Sans files are checked in. Only to regenerate them, run `uv run --no-project --with 'fonttools[woff]==4.69.1' python specs/015-font-subsets-icons/generate-fonts.py`. This reads the two original WOFF2 files and `OFL.txt` in `apps/realworld/public/fonts/`. Check the printed ranges against `vite.config.ts`. Do not run generation in the app build.
 
 ```sh
 pnpm install --frozen-lockfile

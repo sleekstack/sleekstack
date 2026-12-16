@@ -85,7 +85,12 @@ const snapshots = (
     return Stream.concat(
       Stream.fromEffect(read),
       Stream.fromEffectRepeat(Effect.andThen(Queue.take(pending), read)),
-    ).pipe(Stream.changes, Stream.map(String))
+    ).pipe(
+      // End the response so EventSource reconnects through the Session check. A failed read is not zero.
+      Stream.catchDefect(() => Stream.empty),
+      Stream.changes,
+      Stream.map(String),
+    )
   })
 
 /**

@@ -153,16 +153,34 @@ const encode = (method: ControllerMethodEntry, value: unknown, set: number | und
       : Response.json(body, { status })
   })
 
-/** The answer to a routing or decode failure that no `wrap` handled; any other failure stays one. */
+/**
+ * The HTTP status an error, or its class, declares: the Schema class's `httpApiStatus` annotation (Effect's HttpApi key, as in
+ * `Schema.TaggedError<E>()('E', fields, { httpApiStatus: 404 })`), or `start`'s own routing and body errors. `undefined`
+ * for anything else.
+ */
+export const statusOf = (error: unknown): number | undefined => {
+  if (error instanceof InvalidPathEncoding) return 404
+  if (error instanceof MethodNotAllowed) return 405
+  if (error instanceof BodyTooLarge) return 413
+  if (error instanceof UnsupportedMediaType) return 415
+  const type = Schema.isSchema(error)
+    ? error
+    : error !== null && typeof error === 'object'
+      ? error.constructor
+      : undefined
+  if (!Schema.isSchema(type)) return undefined
+  const status = Schema.resolveAnnotations(type)?.['httpApiStatus']
+  return typeof status === 'number' && status >= 400 && status <= 599 ? status : undefined
+}
+
+/** The answer to a failure no `wrap` handled: a decode failure 400, an error with a `statusOf` that status, empty. */
 const unhandled = (e: unknown): Effect.Effect<Response, unknown> => {
   if (Schema.isSchemaError(e))
     return Effect.succeed(Response.json(Schema.encodeSync(DecodeError)(decodeError(e)), { status: 400 }))
-  if (e instanceof InvalidPathEncoding) return Effect.succeed(new Response(null, { status: 404 }))
   if (e instanceof MethodNotAllowed)
     return Effect.succeed(new Response(null, { status: 405, headers: { allow: e.allowed.join(', ') } }))
-  if (e instanceof BodyTooLarge) return Effect.succeed(new Response(null, { status: 413 }))
-  if (e instanceof UnsupportedMediaType) return Effect.succeed(new Response(null, { status: 415 }))
-  return Effect.fail(e)
+  const status = statusOf(e)
+  return status ? Effect.succeed(new Response(null, { status })) : Effect.fail(e)
 }
 
 /** A `HEAD` answer: `response` without its body, a streaming one cancelled. */

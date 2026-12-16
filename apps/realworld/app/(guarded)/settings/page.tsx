@@ -5,7 +5,7 @@ import { formFeedback, formPost, multipartPost } from '@sleekstack/start/client'
 import { useAction, useAtomValue, useFormStatus, useSetAtom } from '@sleekstack/ui'
 import { Effect, Option, Schema } from 'effect'
 import { IdentityApi } from 'virtual:sleek/rpc'
-import { type Account, AccountRecord, enterAccount, pushAccount } from '../../../modules/identity'
+import { type Account, AccountModel, enterAccount, pushAccount } from '../../../modules/identity'
 import { Field } from '../../../modules/shared/field'
 import { ErrorList, errorsOf, settingsErrors, toHome } from '../../../modules/shared/form'
 import { myArticles, signedIn } from '../../../modules/shared/loaders'
@@ -15,9 +15,9 @@ import { MyArticles } from './_my-articles'
 
 const SettingsForm = Schema.Struct({
   imageUrl: Schema.String,
-  username: Schema.String,
+  username: AccountModel.draftSchema.fields.username,
   bio: Schema.String,
-  email: Schema.String,
+  email: AccountModel.draftSchema.fields.email,
   password: Schema.String,
 })
 type SettingsForm = typeof SettingsForm.Type
@@ -44,20 +44,20 @@ const Settings = function* ({ user }: { user: Account }) {
   const mine = yield* Effect.result(useLoader(myArticles))
   yield* enterAccount(user)
   const api = yield* IdentityApi
-  const draft = yield* useDraft(SettingsDraft, AccountRecord.atom(user.username))
+  const draft = yield* useDraft(SettingsDraft, AccountModel.atom(user.username))
   const setBio = yield* useSetAtom(draft.field('bio'))
   const [saved, save] = yield* useAction((event) =>
     Effect.tap(multipartPost(IdentityApi, 'settings', event.formData), (account) =>
       Effect.andThen(
         pushAccount(account),
-        account.username === user.username ? Effect.void : AccountRecord.evict(user.username),
+        account.username === user.username ? Effect.void : AccountModel.evict(user.username),
       ),
     ),
   )
   const saving = (yield* useFormStatus(saved)).pending
   const [loggedOut, logout] = yield* useAction(() => api.logout())
   const loggingOut = (yield* useFormStatus(loggedOut)).pending
-  const feedback = yield* formFeedback('IdentityApi.settings')
+  const feedback = yield* formFeedback(IdentityApi, 'settings')
   const { image, messages } = settingsErrors(yield* useAtomValue(saved), feedback, { t, failure })
   const errors = [...messages, ...errorsOf(yield* useAtomValue(loggedOut), failure)]
   return (

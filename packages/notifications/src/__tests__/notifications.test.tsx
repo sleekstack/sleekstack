@@ -2,17 +2,19 @@ import { sqlite } from '@sleekstack/db'
 import { memoryMailer, SentMail } from '@sleekstack/mail'
 import { memoryRealtime, Realtime } from '@sleekstack/realtime'
 import { Effect, Fiber, Layer, Stream } from 'effect'
+import { ConnectionError, SqlError } from 'effect/sql/SqlError'
 import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
+import { makeBroker } from '../../../realtime/dist/broker.js'
 import { Notifications, notificationsChannel, notificationsLayer, notify } from '../index'
 
-const run = <A,>(body: Effect.Effect<A, never, Notifications | SentMail | Realtime>) =>
+const run = <A,>(body: Effect.Effect<A, never, Notifications | SentMail | Realtime>, realtime = memoryRealtime) =>
   Effect.runPromise(
     Effect.provide(
       body,
       notificationsLayer.pipe(
         Layer.provideMerge(
-          Layer.mergeAll(sqlite({ filename: ':memory:' }), memoryMailer({ from: 'app@x.io' }), memoryRealtime),
+          Layer.mergeAll(sqlite({ filename: ':memory:' }), memoryMailer({ from: 'app@x.io' }), realtime),
         ),
         Layer.merge(TestClock.layer()),
         Layer.orDie,
@@ -86,6 +88,36 @@ describe('notifications', () => {
           expect(yield* Stream.runCollect(Stream.take(messages, 2))).toEqual(['21', '0'])
         }),
       ),
+    )
+  })
+
+  it('keeps one inbox item and one Mail when both unread publications fail', async () => {
+    const attempts: string[] = []
+    const offline = Layer.effect(
+      Realtime,
+      makeBroker({
+        listen: () => Effect.die('unexpected listener'),
+        notify: (_, payload) =>
+          Effect.suspend(() => {
+            attempts.push(JSON.parse(payload).json)
+            return Effect.fail(new SqlError({ reason: new ConnectionError({ cause: 'offline' }) }))
+          }),
+      }),
+    )
+    await run(
+      Effect.gen(function* () {
+        const n = yield* Notifications
+        yield* notify(1, followed, { mail: { to: 'ann@x.io', subject: 'New follower', body: <p>bob followed you</p> } })
+        const inbox = yield* n.inbox(1)
+        expect(inbox).toEqual([expect.objectContaining({ ...followed, read: false })])
+        expect(yield* n.unread(1)).toBe(1)
+        yield* n.markAllRead(1)
+        expect(yield* n.inbox(1)).toEqual([{ ...inbox[0], read: true }])
+        expect(yield* n.unread(1)).toBe(0)
+        expect((yield* SentMail).map((m) => m.to)).toEqual([['ann@x.io']])
+        expect(attempts).toEqual(['1', '0'])
+      }),
+      offline,
     )
   })
 

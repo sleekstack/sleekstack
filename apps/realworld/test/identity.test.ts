@@ -12,6 +12,7 @@ import {
   follow,
   login,
   profile,
+  publicPicture,
   register,
   revokeSessions,
   unfollow,
@@ -206,6 +207,22 @@ describe('updateUser', () => {
     )
     expect(updated).toMatchObject({ username: 'alice', email: 'alice@x.io', bio: 'hi', image: null })
     expect(oldPassword.username).toBe('alice')
+  })
+
+  it('keeps the public picture across a rename and clears it on explicit null', async () => {
+    const image = 'https://example.org/a.png'
+    const pictures = await run(
+      Effect.gen(function* () {
+        const { token } = yield* register(alice)
+        const me = actingAs(token)
+        yield* me(updateUser({ image }))
+        yield* me(updateUser({ username: "  O'Neil  " }))
+        const before = yield* publicPicture("o'neil")
+        yield* me(updateUser({ image: null }))
+        return [before, yield* publicPicture("o'neil")]
+      }),
+    )
+    expect(pictures).toEqual([image, null])
   })
 
   it('sets a new password and lets a user change the case of their own username', async () => {

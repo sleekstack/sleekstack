@@ -43,8 +43,10 @@ Paths start at the repository root. `data-model.md` citations use the state tabl
 
 ### Implementation for User Story 1
 
-- [ ] T011 [US1] Resolve row values in `apps/realworld/test/my-articles-trial.tsx` from `ArticleRecord` atoms. Exercise `ArticleRecord.find` through the existing `ArticleAdapter` on a miss, handling typed failure and stale completion. Follow `data-model.md` fields `Article.id`, `Article.slug`, `Article.title`, `Article.createdAt`, `Article.favoritesCount`.
-- [ ] T012 [US1] Connect the trial to existing editor service acknowledgments in `apps/realworld/test/my-articles-trial.tsx`. Replace the old slug in membership and retire its record slot. If selected, replace only that slug in the selection with the returned slug. Preserve unrelated selections and reject older responses without a second field store. Use `data-model.md` fields `Article.slug`, `Membership.slugs`, `Membership.source order`, `Table.selected slug set`.
+T011 and T012 passed in the [disposable trial](decision.md#guarded-read-rerun). These marks do not indicate a production fix or adoption.
+
+- [X] T011 [US1] Resolve row values in `apps/realworld/test/my-articles-trial.tsx` from `ArticleRecord` atoms. Exercise `ArticleRecord.find` through the existing `ArticleAdapter` on a miss, handling typed failure and stale completion. Follow `data-model.md` fields `Article.id`, `Article.slug`, `Article.title`, `Article.createdAt`, `Article.favoritesCount`.
+- [X] T012 [US1] Connect the trial to existing editor service acknowledgments in `apps/realworld/test/my-articles-trial.tsx`. Replace the old slug in membership and retire its record slot. If selected, replace only that slug in the selection with the returned slug. Preserve unrelated selections and reject older responses without a second field store. Use `data-model.md` fields `Article.slug`, `Membership.slugs`, `Membership.source order`, `Table.selected slug set`.
 - [X] T013 [US1] Drive the existing Table from current records in `apps/realworld/test/my-articles-trial.tsx` per `data-model.md` fields `Table.title filter`, `Table.column`, `Table.direction`, `Table.selected slug set`. Reapply the active rules after each emission.
 - [X] T014 [US1] Run the focused adapter and paired edit cases from `apps/realworld/test/my-articles-trial.test.ts`. Record both variants, stale or duplicate counts, slot ownership, hydration requests and any regression in `specs/036-evaluate-tanstack-db/decision.md`.
 

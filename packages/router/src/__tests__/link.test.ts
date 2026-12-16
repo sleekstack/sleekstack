@@ -2,9 +2,9 @@
 import { Effect, Layer, Option, Schema } from 'effect'
 const act = async <T>(f: () => T | Promise<T>): Promise<T> => await f()
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { hydrateMount, mount, type Mounted, renderToString } from '@sleekstack/ui'
+import { el, hydrateMount, mount, type Mounted, renderToString } from '@sleekstack/ui'
 import { jsx as rawJsx } from '@sleekstack/ui/jsx-runtime'
-import { Link, type Loader, loader, Loaders, match, routeLayer, routes, useLoader } from '../index'
+import { Link, type Loader, loader, Loaders, match, routeLayer, router, routes, startRouter, useLoader } from '../index'
 
 const jsx = (type: any, props: any) => rawJsx(type, props)
 const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))))
@@ -167,5 +167,77 @@ describe('Link', () => {
     await flush()
     expect(onError).not.toHaveBeenCalled()
     expect(all.size).toBe(0)
+  })
+
+  it('without table, loads the hovered page from the running router and prefetches its loaders', async () => {
+    const { state, l } = counted()
+    const r = router({
+      table: routes({ ...table, home: '/' }),
+      pages: {
+        home: { render: () => Link({ href: '/users/7', children: 'Ada' }) },
+        user: {
+          load: async () => (
+            state.imports++,
+            { loaders: [l], render: () => Effect.map(useLoader(l), (v) => el('p', {}, v)) }
+          ),
+        },
+      },
+      notFound: () => Effect.succeed(el('p', {})),
+    })
+    history.replaceState(null, '', '/')
+    const container = document.createElement('div')
+    document.body.append(container)
+    const nav = await startRouter(r, { container })
+    try {
+      container.querySelector('a')!.dispatchEvent(new MouseEvent('mouseenter'))
+      await flush()
+      expect(state).toEqual({ calls: 1, imports: 1 })
+      await nav.navigate('/users/7')
+      expect([state.calls, container.textContent]).toEqual([1, 'u1'])
+    } finally {
+      await nav.dispose()
+    }
+  })
+
+  it("warms a loader's prefetch in its place, and skips one with prefetch false", async () => {
+    const runs: string[] = []
+    const cheap = loader(
+      'cheap',
+      Schema.String,
+      Effect.sync(() => (runs.push('cheap'), 'c')),
+    )
+    const viewed = loader(
+      'viewed',
+      Schema.String,
+      Effect.sync(() => (runs.push('viewed'), 'v')),
+      { prefetch: cheap },
+    )
+    const counted = loader(
+      'counted',
+      Schema.String,
+      Effect.sync(() => (runs.push('counted'), 'n')),
+      {
+        prefetch: false,
+      },
+    )
+    const r = router({
+      table: routes({ ...table, home: '/' }),
+      pages: {
+        home: { render: () => Link({ href: '/users/7', children: 'Ada' }) },
+        user: { loaders: [viewed, counted], render: () => Effect.succeed(el('p', {})) },
+      },
+      notFound: () => Effect.succeed(el('p', {})),
+    })
+    history.replaceState(null, '', '/')
+    const container = document.createElement('div')
+    document.body.append(container)
+    const nav = await startRouter(r, { container })
+    try {
+      container.querySelector('a')!.dispatchEvent(new MouseEvent('mouseenter'))
+      await flush()
+      expect(runs).toEqual(['cheap'])
+    } finally {
+      await nav.dispose()
+    }
   })
 })

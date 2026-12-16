@@ -1,11 +1,12 @@
 /** @jsxImportSource @sleekstack/ui */
-import { Route, useLoader } from '@sleekstack/router'
+import { useLoader } from '@sleekstack/router'
 import { Atom } from '@sleekstack/core'
 import { type Store, useAtomValue, useEffect, useLocal, useRef, useSetAtom } from '@sleekstack/ui'
 import { useWindowVirtualizer } from '@sleekstack/virtual'
 import { Effect } from 'effect'
 import {
-  type Article,
+  Article,
+  type ArticleAdapter,
   ArticlePreview,
   ArticlePreviews,
   enter,
@@ -14,9 +15,7 @@ import {
   useStaleArticleLists,
 } from '../modules/articles'
 import { ArticlesApi } from 'virtual:sleek/rpc'
-import { table } from 'virtual:sleekstack/routes'
 import { type ArticleSource, PAGE_SIZE, viewer } from '../modules/shared/loaders'
-import { previewTargets } from './_links'
 import { shell } from './_messages'
 import type { Published } from './_published'
 
@@ -47,7 +46,7 @@ const loadedAtom = Atom.keepAlive(Atom.make<Loaded>({ key: OPEN, more: [], total
  */
 export const InfiniteFeed = function* ({ source, published }: { source: ArticleSource; published: Published }) {
   const api = yield* ArticlesApi
-  const services = yield* Effect.context<ArticlesApi | Route>()
+  const services = yield* Effect.context<ArticleAdapter>()
   const runtime = yield* Effect.context<Store>()
   const user = yield* Effect.orElseSucceed(useLoader(viewer), () => null)
   const first = yield* Effect.result(useLoader(source.first))
@@ -92,7 +91,7 @@ export const InfiniteFeed = function* ({ source, published }: { source: ArticleS
       return
     setStatus('loading')
     const paging = { ...published, limit: PAGE_SIZE, offset: articles.length }
-    const page = loadArticles(Effect.provide(source.query(paging), services))
+    const page = loadArticles(Effect.provide(Article.where(paging), services))
     Effect.runForkWith(runtime)(
       Effect.match(page, {
         onFailure: () => {
@@ -122,7 +121,6 @@ export const InfiniteFeed = function* ({ source, published }: { source: ArticleS
           Effect.tap(() => Effect.sync(stale)),
         )
     : null
-  const links = { table, ...previewTargets }
   const retry = (
     <div class="article-preview">
       {t('articlesFailed')}{' '}
@@ -136,7 +134,7 @@ export const InfiniteFeed = function* ({ source, published }: { source: ArticleS
     return total === null || status === 'loading' ? (
       <div class="article-preview">{t('loadingArticles')}</div>
     ) : (
-      <ArticlePreviews articles={[]} toggle={toggle} links={links} />
+      <ArticlePreviews articles={[]} toggle={toggle} />
     )
   }
   const margin = virtualizer.options.scrollMargin
@@ -147,7 +145,7 @@ export const InfiniteFeed = function* ({ source, published }: { source: ArticleS
       <div ref={list} class="infinite-feed" style={`padding-top: ${top}px; padding-bottom: ${bottom}px`}>
         {rows.map((row) => (
           <div key={String(row.key)} data-index={String(row.index)}>
-            <ArticlePreview article={articles[row.index]!} toggle={toggle} links={links} />
+            <ArticlePreview article={articles[row.index]!} toggle={toggle} />
           </div>
         ))}
       </div>

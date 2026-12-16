@@ -19,7 +19,8 @@ export const wrap = <A, E, R>(next: Effect.Effect<A, E, R>): Effect.Effect<A, E,
 export const generic = <T extends string>(x: T): Effect.Effect<T> => Effect.succeed(x) // @error RpcMethodShape
 export const later = async (x: string): Promise<string> => x // @error RpcMethodShape
 export const traced = Effect.fn('traced')(function* (x: string) { return x }) // @error RpcMethodShape
-export const untyped = (x: string) => Effect.succeed(x) // @error RpcMethodShape
+// Its return type is inferred: the success Schema comes from `A`.
+export const untyped = (x: string) => Effect.succeed(x)
 export const loose = (x: any): Effect.Effect<void> => Effect.log(x) // @error RpcMethodShape
 export const two = (a: string, b: string): Effect.Effect<void> => Effect.log(a, b) // @error RpcMethodShape
 export const date = (): Effect.Effect<Date> => Effect.succeed(new Date()) // @error ServerServiceTypeNotSerializable

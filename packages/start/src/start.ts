@@ -3,6 +3,7 @@ import {
   handle,
   type Loaders,
   Locale,
+  SiteOrigin,
   match,
   NotFound,
   Redirect,
@@ -18,7 +19,7 @@ import { configureRuntime, runEffect } from '@sleekstack/runtime'
 import { Cause, Config, Context, Effect, Exit, Layer, LogLevel, Option, References, Schema } from 'effect'
 import { createHash, randomUUID } from 'node:crypto'
 import { type FormFeedback, PublicOrigin, PublicValues } from './client'
-import type { DiscoveredApp } from './app'
+import type { DiscoveredApp, FormFeedbackRule } from './app'
 import { matchController, serveController } from './controller'
 import { type LocaleDomains, localeRedirect, resolveDomains } from './localeDomains'
 import { type Middleware, type MiddlewareResult, withHeaders } from './middleware'
@@ -62,20 +63,13 @@ export interface StartOptions<T extends RouteTable = RouteTable, RP = any> {
    * the discovered app also carries registers once.
    */
   readonly services?: ReadonlyArray<ServerServiceEntry>
-  /** Multipart-only methods, keyed by registered Server Service method id. */
+  /** Multipart-only methods, keyed by registered Server Service method id. An RPC File's `options` export sets them by method name instead. */
   readonly multipart?: Readonly<Record<string, MultipartMethod>>
-  /** Private, single-use returns keyed by registered Server Service method id. */
-  readonly formFeedback?: Readonly<
-    Record<
-      string,
-      {
-        readonly path: string
-        readonly next: string
-        readonly fields: readonly (readonly string[])[]
-        readonly project: (failure: unknown) => FormFeedback
-      }
-    >
-  >
+  /**
+   * Private, single-use returns keyed by registered Server Service method id. An RPC File's `options` export sets them
+   * by method name instead.
+   */
+  readonly formFeedback?: Readonly<Record<string, FormFeedbackRule>>
   /**
    * Cross-origin access (CORS) to the paths under each prefix, for a public API called from other sites. Those paths
    * skip the cross-site write check, so they must not authenticate by cookie.
@@ -108,6 +102,11 @@ export interface StartOptions<T extends RouteTable = RouteTable, RP = any> {
   readonly bases?: ReadonlyArray<string>
   /** HTTPS origins by locale. Mapped pages have no Base. */
   readonly localeDomains?: LocaleDomains
+  /**
+   * The site's public origin (`https://conduit.example`), read by pages as the router's `SiteOrigin` to make Metadata
+   * URLs absolute. With `localeDomains` each page uses its locale's domain instead. Default the request's origin.
+   */
+  readonly origin?: string
 }
 
 /** Whether a localized path was stored, or why preparation or commit failed. */
@@ -160,7 +159,10 @@ export const discover = (): Promise<DiscoveredApp> =>
 
 const digest = (proof: string) => createHash('sha256').update(proof).digest('hex')
 
-const formReturns = (rules: StartOptions['formFeedback'] = {}, bases: readonly string[] = []) => {
+type FeedbackRule = FormFeedbackRule & { readonly fields: readonly (readonly string[])[] }
+
+const formReturns = (bases: readonly string[] = []) => {
+  const rules: Record<string, FeedbackRule> = Object.create(null)
   const attempts = new Map<
     string,
     { method: string; path: string; proof: string; expires: number; value: FormFeedback }
@@ -173,12 +175,17 @@ const formReturns = (rules: StartOptions['formFeedback'] = {}, bases: readonly s
     secure: url.protocol === 'https:',
     sameSite: 'Lax' as const,
   })
-  for (const rule of Object.values(rules))
+  /** Registers `method`'s rule; `fields` defaults to `input`'s top-level fields and the multipart `file` field. */
+  const add = (method: string, rule: FormFeedbackRule, input?: Schema.Top, file?: string) => {
     for (const base of ['', ...bases])
       for (const path of [withBase(base, rule.path), withBase(base, rule.next)]) {
         if (!/^\/(?!\/)[^?#;\\\s]*$/.test(path) || new URL(path, 'https://local').pathname !== path)
           throw new TypeError('Expected a local form path')
       }
+    const keys = input && 'fields' in input ? Object.keys(input.fields as object) : []
+    rules[method] = { ...rule, fields: rule.fields ?? [...(file ? [file] : []), ...keys].map((k) => [k]) }
+  }
+  const has = (method: string) => Object.hasOwn(rules, method)
   // A cookie scoped to the return page is not sent to the POST endpoint.
   const writeProof = (jar: CookieJar, url: URL, method: string, path: string, proof: string) =>
     Effect.forEach(
@@ -265,7 +272,7 @@ const formReturns = (rules: StartOptions['formFeedback'] = {}, bases: readonly s
       services.setFeedback(attempt.method, attempt.value)
       yield* writeProof(services.jar, url, attempt.method, attempt.path, '')
     })
-  return { bind, take }
+  return { add, has, bind, take }
 }
 
 const sink = (cause: Cause.Cause<unknown>) => console.error(Cause.pretty(cause))
@@ -336,10 +343,11 @@ const observed = <R>(program: Effect.Effect<Response, unknown, R>, request: glob
  */
 export const start = <const T extends RouteTable, RP = never>(options: StartOptions<T, RP> = {}): Start => {
   const domains = options.localeDomains && resolveDomains(options.localeDomains, options.bases)
-  const returns = formReturns(options.formFeedback, domains ? [] : options.bases)
+  const returns = formReturns(domains ? [] : options.bases)
+  for (const [method, rule] of Object.entries(options.formFeedback ?? {})) returns.add(method, rule)
   const stale = options.pageCache?.stale ?? 0
-  const pageOrigin =
-    domains || options.pageCache?.origin === undefined ? undefined : new URL(options.pageCache.origin).origin
+  const configuredOrigin = options.pageCache?.origin ?? options.origin
+  const pageOrigin = domains || configuredOrigin === undefined ? undefined : new URL(configuredOrigin).origin
   if (stale < 0 || !Number.isSafeInteger(stale * 1000))
     throw new RangeError('pageCache.stale must be nonnegative seconds representable in whole, safe milliseconds')
   let loaded:
@@ -349,9 +357,21 @@ export const start = <const T extends RouteTable, RP = never>(options: StartOpti
     discover().then((app) => {
       const generated = (app.services ?? []).map((s) => s.entry)
       const listed = options.services ?? []
+      const multipart = { ...options.multipart }
+      for (const { entry, wrap, options: own } of app.services ?? [])
+        for (const [name, method] of Object.entries(own ?? {})) {
+          const schemas = Object.hasOwn(entry.methods, name) ? entry.methods[name] : undefined
+          if (!schemas) throw new Error(`sleekstack: options name "${name}", which ${entry.tag.key} does not export.`)
+          const id = `${entry.tag.key}.${name}`
+          if (method.multipart && !Object.hasOwn(multipart, id)) {
+            const { read } = method.multipart
+            multipart[id] = { ...method.multipart, read: wrap ? (request) => wrap(read(request), request) : read }
+          }
+          if (method.formFeedback && !returns.has(id)) returns.add(id, method.formFeedback, schemas.input, method.multipart?.field)
+        }
       const functions = registry(
         [...listed, ...generated.filter((e) => !listed.some((o) => o.tag === e.tag))],
-        options.multipart,
+        multipart,
       )
       const limit = options.bodyLimit ?? BODY_LIMIT
       const call = endpoint(functions, limit)
@@ -408,6 +428,7 @@ export const start = <const T extends RouteTable, RP = never>(options: StartOpti
           ...observer,
           base: based(address.pathname).base,
           locale: domains?.byOrigin.get(address.origin),
+          ...(pageOrigin && { origin: pageOrigin }),
         })
         if (!response.body) {
           if (!observer && response.status >= 500 && failure) return devErrorPage(Cause.squash(failure)) ?? response
@@ -689,7 +710,7 @@ export const start = <const T extends RouteTable, RP = never>(options: StartOpti
     const session = !!options.pageCache && signedIn(request, options.pageCache.sessions)
     let privatePage =
       url.searchParams.has('attempt') ||
-      (pathname.startsWith(formPrefix) && Object.hasOwn(options.formFeedback ?? {}, pathname.slice(formPrefix.length)))
+      (pathname.startsWith(formPrefix) && returns.has(pathname.slice(formPrefix.length)))
     // A redirect or Middleware response can end routing before the Page guard runs.
     let privateResponse = session
     const answer = (response: Response) => {
@@ -698,6 +719,8 @@ export const start = <const T extends RouteTable, RP = never>(options: StartOpti
       return final
     }
     const { app, calls } = await (loaded ??= load())
+    // An RPC File's Form feedback is known only once the app is loaded.
+    privatePage ||= pathname.startsWith(formPrefix) && returns.has(pathname.slice(formPrefix.length))
     const router = (options.router as Router | undefined) ?? app.router
     const services = requestServices(request)
     const middleware = options.middleware ?? app.middleware
@@ -726,7 +749,9 @@ export const start = <const T extends RouteTable, RP = never>(options: StartOpti
         const target = new URL(routed.url)
         const controller = matchController(app.controllers, target.pathname)
         if (controller)
-          return yield* serveController(controller, routed, services.status, options.bodyLimit ?? BODY_LIMIT)
+          return yield* serveController(controller, routed, services.status, options.bodyLimit ?? BODY_LIMIT).pipe(
+            Effect.provideService(SiteOrigin, pageOrigin ?? target.origin),
+          )
         privatePage ||=
           session ||
           target.searchParams.has('attempt') ||

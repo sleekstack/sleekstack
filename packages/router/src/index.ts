@@ -125,7 +125,7 @@ export { NotFound, notFound, onPageShown, Redirect, redirect, router } from './r
 export type { Router } from './resolve'
 export { ErrorBoundary, Retry } from './boundary'
 export { MetadataHead } from './metadata'
-export { Base, Locale, stripBase, withBase } from './base'
+export { absoluteUrl, Base, Locale, SiteOrigin, stripBase, withBase } from './base'
 export { Slot, Slots } from './slots'
 export type { Intercept } from './slots'
 export type { Metadata, MetadataExport } from './metadata'

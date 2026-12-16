@@ -87,7 +87,7 @@ Fix: remove one, or have one provide another Tag.
 
 ### ServerFileShape
 
-A `*.layer.ts` file's default export is not a Layer, or is typed `any`. Or an RPC File's name does not give a valid service name (`[A-Za-z][A-Za-z0-9]*` once the dashes are dropped). Or `server/` holds a file that is not an RPC File.
+A `*.layer.ts` file's default export is not a Layer, or is typed `any`. Or an RPC File's name does not give a valid service name (`[A-Za-z][A-Za-z0-9]*` once the dashes are dropped). Or `server/` holds a file that is neither an RPC File nor its `_defaults.ts`.
 
 Fix: export the Layer as the default export with its type written out, or rename the RPC File. Move any other file out of `server/`, into a module's `services/` folder; see [Folder structure](/docs/folder-structure).
 
@@ -97,7 +97,7 @@ Fix: export the Layer as the default export with its type written out, or rename
 
 An RPC method is not `(input?: T) => Effect.Effect<A, E, R>`: it takes more than one parameter, is generic or `async`, uses `Effect.fn`, returns a `Response`, or requires a generated Tag.
 
-Fix: write out the parameter and return types, and return the value. For another shape, use a Controller.
+Fix: write out the parameter type and return the value; the return type may be written or inferred. For another shape, use a Controller.
 
 ### ServerServiceTypeNotSerializable
 

@@ -16,6 +16,8 @@ vi.hoisted(() => {
 const { app } = await import('../server')
 
 const ORIGIN = 'http://conduit.test'
+// Site files name the public origin, as canonical URLs do, not the address the request reached.
+const PUBLIC = 'https://east.example'
 const get = (path: string) => app.fetch(new Request(`${ORIGIN}${path}`))
 
 /** Registers `name` and publishes an article titled `title` as them. */
@@ -50,13 +52,13 @@ describe('site files', () => {
     await publish('mapper', 'Mapped & listed')
     const index = await get('/sitemap.xml')
     expect(index.headers.get('content-type')).toBe('application/xml; charset=utf-8')
-    expect(await index.text()).toContain(`<sitemap><loc>${ORIGIN}/sitemap/0.xml</loc></sitemap>\n</sitemapindex>`)
+    expect(await index.text()).toContain(`<sitemap><loc>${PUBLIC}/sitemap/0.xml</loc></sitemap>\n</sitemapindex>`)
     const res = await get('/sitemap/0.xml')
     const xml = await res.text()
-    expect(xml).toContain(`<url><loc>${ORIGIN}/</loc><changefreq>hourly</changefreq></url>`)
+    expect(xml).toContain(`<url><loc>${PUBLIC}/</loc><changefreq>hourly</changefreq></url>`)
     expect(xml).toMatch(
       new RegExp(
-        `<url><loc>${ORIGIN}/article/mapped-listed</loc><lastmod>\\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z</lastmod></url>`,
+        `<url><loc>${PUBLIC}/article/mapped-listed</loc><lastmod>\\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z</lastmod></url>`,
       ),
     )
     expect([(await get('/sitemap/1.xml')).status, (await get('/sitemap/x.xml')).status]).toEqual([404, 404])
@@ -65,7 +67,7 @@ describe('site files', () => {
   it("robots.txt keeps crawlers off a viewer's own pages and points them at the sitemap", async () => {
     expect(await (await get('/robots.txt')).text()).toBe(
       'User-agent: *\nAllow: /\nDisallow: /settings\nDisallow: /editor\nDisallow: /feed\nDisallow: /notifications\n\n' +
-        `Sitemap: ${ORIGIN}/sitemap.xml\n`,
+        `Sitemap: ${PUBLIC}/sitemap.xml\n`,
     )
   })
 

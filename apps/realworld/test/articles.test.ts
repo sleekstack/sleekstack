@@ -65,9 +65,11 @@ it('decodes an opening separately from the public Article and accepts only a uni
   const article = await run(Effect.flatMap(people, ({ alice }) => alice(articles.create(draft('Read')))))
   const snapshot = { article, id: 1, views: 0 }
   const covered = { ...article, coverUrl: '/covers/version.png' }
-  expect(Schema.decodeUnknownSync(Article)({ ...covered, revision: 'private', cover_key: 'secret' })).toEqual(covered)
+  expect(Schema.decodeUnknownSync(Article.schema)({ ...covered, revision: 'private', cover_key: 'secret' })).toEqual(
+    covered,
+  )
   expect(Schema.decodeUnknownSync(ReadingSnapshot)(snapshot)).toEqual(snapshot)
-  expect(Schema.decodeUnknownSync(Article)({ ...article, id: 1, views: 10 })).toEqual(article)
+  expect(Schema.decodeUnknownSync(Article.schema)({ ...article, id: 1, views: 10 })).toEqual(article)
   expect(Schema.is(ReadingRequest)({ slug: '' })).toBe(false)
   expect(Schema.is(ReadingRequest)({ slug: 'read' })).toBe(true)
   for (const patch of [{ views: -1 }, { views: 0.1 }, { id: 0 }, { id: 0.2 }, { article: { ...article, author: {} } }])

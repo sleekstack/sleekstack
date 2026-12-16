@@ -7,6 +7,7 @@ import { Retry } from './boundary'
 import {
   type AppLayer,
   controlOf,
+  CurrentRouter,
   loadPage,
   NotFound,
   type PageCode,
@@ -18,7 +19,7 @@ import {
   type Router,
   view,
 } from './resolve'
-import { Base, Locale, stripBase, withBase } from './base'
+import { Base, Locale, SiteOrigin, stripBase, withBase } from './base'
 import { slotKey, Slots } from './slots'
 
 /** `layer` is the app services for loaders and pages: required when the router's pages need any (`AppLayer`). */
@@ -42,6 +43,8 @@ export type StartOptions<R = never> = AppLayer<R> & {
    */
   readonly base?: string
   readonly locale?: string
+  /** The site's public origin, read as `SiteOrigin`. Default the page's. */
+  readonly origin?: string
 }
 
 /** A started router: `navigate` pushes once, on pending display or completion. The latest visit wins. */
@@ -76,7 +79,13 @@ export const startRouter = async <T extends RouteTable, R>(
   const prefix = marker ? decodeURIComponent(marker.dataset.sleekBase!) : (opts.base ?? '')
   marker?.remove()
   notFound?.remove()
-  const base = Layer.mergeAll(opts.layer ?? Layer.empty, Layer.succeed(Base, prefix), Layer.succeed(Locale, opts.locale))
+  const base = Layer.mergeAll(
+    opts.layer ?? Layer.empty,
+    Layer.succeed(Base, prefix),
+    Layer.succeed(Locale, opts.locale),
+    Layer.succeed(SiteOrigin, opts.origin ?? location.origin),
+    Layer.succeed(CurrentRouter, r),
+  )
   const previews = new Map<string, Held>()
   const initial = new VisitLoaders(previews)
   const retry = (visit?: Visit) => {

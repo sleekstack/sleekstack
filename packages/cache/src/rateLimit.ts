@@ -2,9 +2,11 @@ import { Clock, Duration, Effect, Schema } from 'effect'
 import { Cache, type CacheStore } from './cache.js'
 
 /** Too many hits on a rate limit: `retryAfter` is the seconds until its window ends (HTTP 429, `Retry-After`). */
-export class TooManyRequests extends Schema.TaggedError<TooManyRequests>()('TooManyRequests', {
-  retryAfter: Schema.Number,
-}) {}
+export class TooManyRequests extends Schema.TaggedError<TooManyRequests>()(
+  'TooManyRequests',
+  { retryAfter: Schema.Number },
+  { httpApiStatus: 429 },
+) {}
 
 /** The options of `rateLimit`. */
 export interface RateLimitOptions {

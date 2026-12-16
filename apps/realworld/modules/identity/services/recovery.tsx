@@ -3,11 +3,12 @@ import { hashPassword, signOneTime, verifyOneTime } from '@sleekstack/auth'
 import { dispatch } from '@sleekstack/jobs'
 import { send } from '@sleekstack/mail'
 import { Clock, Effect, Option, Schema } from 'effect'
-import { requireFields, ValidationError } from '../../../errors'
+import { requiredText, validateFields, ValidationError } from '../../../errors'
 import { conduitConfig } from '../../shared/services/config'
 import { Db } from '../../shared/services/db'
 import { byField, throttle } from './identity'
 
+const validatePassword = validateFields(Schema.Struct({ password: requiredText }))
 const RESET = 'reset-password'
 const VERIFY = 'verify-email'
 
@@ -83,7 +84,7 @@ export const sendPasswordReset = (job: SendPasswordReset) =>
 /** Sets the password of the user a reset link names; the link is spent. */
 export const resetPassword = (input: { readonly token: string; readonly password: string }) =>
   Effect.gen(function* () {
-    yield* requireFields({ password: input.password })
+    const { password } = yield* validatePassword(input)
     let verifiedHash: string | undefined
     const id = yield* verifyOneTime(input.token, {
       purpose: RESET,
@@ -95,7 +96,7 @@ export const resetPassword = (input: { readonly token: string; readonly password
         }),
     }).pipe(Effect.catchTag('InvalidToken', () => Effect.fail(invalidLink())))
     if (verifiedHash === undefined) return yield* invalidLink()
-    const hash = yield* hashPassword(input.password)
+    const hash = yield* hashPassword(password)
     const sql = yield* Db
     const updated = yield* sql`
       UPDATE users SET password_hash = ${hash}, session_epoch = session_epoch + 1

@@ -1,18 +1,10 @@
-import {
-  type LinkProps,
-  type Loader,
-  type Loaders,
-  loader,
-  notFound,
-  redirect,
-  Route,
-  useLoader,
-} from '@sleekstack/router'
-import { type Context, Effect, Schema } from 'effect'
+import { type Loader, loader, notFound, redirect, Route, useLoader } from '@sleekstack/router'
+import { stampLoad } from '@sleekstack/model'
+import { Effect, Schema } from 'effect'
 import { ArticlesApi, CommentsApi, DraftsApi, IdentityApi, NotificationsApi } from 'virtual:sleek/rpc'
 import { Article, EditorState, ArticleList, ReadingSnapshot } from '../articles'
-import { Comment } from '../comments'
-import { Account, avatarMode, Profile, stampLoad } from '../identity'
+import { CommentModel } from '../comments'
+import { Account, Profile } from '../identity'
 
 // The loaders that a link on another page names, apart from the pages so any page imports them without a cycle.
 // The ones whose result fills records (`first`, `article`, `reading`, `profile`) carry their start time, so a
@@ -65,11 +57,6 @@ export const myArticles = loader(
   }),
 )
 
-/** A target route's loaders (its layouts' and its own) for a page-body `Link`, so hover and focus prefetch them. */
-export type RouteLoaders = LinkProps<
-  IdentityApi | ArticlesApi | CommentsApi | DraftsApi | NotificationsApi | Route | Loaders
->['loaders']
-
 export const PAGE_SIZE = 10
 
 /** A page of a list; `since` and `until` narrow it to the days published between (only the global list reads them). */
@@ -101,7 +88,7 @@ const slug = Effect.map(Route, (m) => m.params['slug']!)
 /** Read-only preparation and editor data. */
 export const article = loader(
   'article',
-  Article,
+  Article.schema,
   stampLoad(
     Effect.flatMap(Effect.zip(ArticlesApi, slug), ([api, slug]) => api.get({ slug })).pipe(
       Effect.catchTag('NotFound', notFound),
@@ -109,7 +96,7 @@ export const article = loader(
   ),
 )
 
-/** Only reading Pages declare this Loader. Never include it in a Link's preparation list. */
+/** Only reading Pages declare this Loader. Reading counts a view, so a Link's hover warms `article` instead. */
 export const reading = loader(
   'reading',
   ReadingSnapshot,
@@ -118,12 +105,13 @@ export const reading = loader(
       Effect.catchTag('NotFound', notFound),
     ),
   ),
+  { prefetch: article },
 )
 
 /** The article's comments, newest first. */
 export const comments = loader(
   'comments',
-  Schema.Array(Comment),
+  CommentModel.listSchema,
   Effect.flatMap(Effect.zip(CommentsApi, slug), ([api, s]) => api.list({ slug: s })).pipe(
     Effect.catchTag('NotFound', notFound),
   ),
@@ -155,7 +143,7 @@ const articleHref = (slug: string) => `/article/${encodeURIComponent(slug)}`
 /** The article to edit: only its author may; anyone else is sent to the article. */
 export const editable = loader(
   'editable',
-  Article,
+  Article.schema,
   Effect.flatMap(Effect.zip(useLoader(signedIn), useLoader(article)), ([user, a]) =>
     a.author.username === user.username ? Effect.succeed(a) : redirect(articleHref(a.slug)),
   ),
@@ -167,12 +155,3 @@ export const savedDraft = loader(
   EditorState,
   Effect.flatMap(Effect.zip(DraftsApi, Route), ([api, m]) => api.get({ target: m.params['slug'] ?? '' })),
 )
-
-// Each linked route's loaders as its route file and layouts declare them, for hover and focus prefetch.
-export const rootLoaders = [viewer, unread, avatarMode] as const
-export const articleLoaders: RouteLoaders = [...rootLoaders, article, comments]
-export const profileLoaders: RouteLoaders = [...rootLoaders, profile, authoredArticles.first]
-export const favoritesLoaders: RouteLoaders = [...rootLoaders, profile, favoritedArticles.first]
-export const editLoaders: RouteLoaders = [...rootLoaders, signedIn, article, editable, savedDraft]
-export const authLoaders: RouteLoaders = rootLoaders
-export const settingsLoaders: RouteLoaders = [...rootLoaders, signedIn, myArticles]

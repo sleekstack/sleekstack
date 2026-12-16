@@ -151,7 +151,11 @@ it('matches missing reads and refused edits to public responses without changing
         )
     }
   }
-  expect(section('GET')).toContain('<h3>404</h3><p>errors.article lists not found. Stop the lookup for this slug.</p>')
+  expect(section('GET')).toContain(
+    '<h3>404</h3><p>errors maps the missing resource to not found, for example article. Stop the lookup.</p>',
+  )
+  // Every Controller documents its declared errors, not only the article's.
+  expect(Object.keys(doc.paths['/api/profiles/{username}'].get.responses)).toContain('404')
   expect(section('PUT')).toContain(
     '<h3>422</h3><p>errors maps field names to message lists. Correct the named field, for example title, and retry.</p>',
   )
@@ -178,10 +182,10 @@ it('matches missing reads and refused edits to public responses without changing
     operations[method].responses[status].content['application/json'].schema.properties.errors
   const messages = { type: 'array', items: { type: 'string' } }
   for (const method of ['get', 'put', 'delete'])
-    expect(fields(method, 404)).toMatchObject({ required: ['article'], properties: { article: messages } })
+    expect(fields(method, 404)).toMatchObject({ additionalProperties: messages })
   for (const method of ['put', 'delete']) {
     expect(fields(method, 401)).toMatchObject({ required: ['token'], properties: { token: messages } })
-    expect(fields(method, 403)).toMatchObject({ required: ['article'], properties: { article: messages } })
+    expect(fields(method, 403)).toMatchObject({ additionalProperties: messages })
   }
   expect(fields('put', 422)).toMatchObject({ additionalProperties: messages })
 })

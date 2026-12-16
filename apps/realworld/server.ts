@@ -1,12 +1,9 @@
-import { readCover } from './modules/articles/services/drafts'
 import { Cache } from '@sleekstack/cache'
 import { start } from '@sleekstack/start'
 import { streamScriptHash } from '@sleekstack/ui'
 import services from 'virtual:sleek/server-registry'
 import { pages } from './app'
-import { registrationFeedback } from './modules/identity/services/identity'
-import { asViewer, SESSION } from './modules/identity/services/session'
-import { AVATAR, readSettings } from './modules/identity/services/avatar'
+import { SESSION } from './modules/identity/services/session'
 import { deployment } from './modules/shared/services/config'
 
 export { SESSION } from './modules/identity/services/session'
@@ -42,28 +39,9 @@ export const app = start({
   router: pages,
   publicValues: deployment,
   localeDomains: deployment.localeDomains,
+  // Metadata URLs and shared renders use the public origin; with locale domains each page uses its own domain.
+  origin: deployment.values.PUBLIC_CONDUIT_URL,
   services,
-  multipart: {
-    'DraftsApi.replaceCover': {
-      field: 'cover',
-      read: (request) => asViewer(readCover(request)),
-    },
-    'IdentityApi.settings': { field: AVATAR.field, read: (request) => asViewer(readSettings(request)) },
-  },
-  formFeedback: {
-    'IdentityApi.settings': {
-      path: '/settings',
-      next: '/',
-      fields: [['image'], ['imageUrl'], ['username'], ['email'], ['bio'], ['password']],
-      project: registrationFeedback,
-    },
-    'IdentityApi.register': {
-      path: '/register',
-      next: '/',
-      fields: [['username'], ['email'], ['password']],
-      project: registrationFeedback,
-    },
-  },
   cors: [{ path: '/api/', origin: '*' }],
   contentSecurityPolicy,
   redirects: [
@@ -95,7 +73,6 @@ export const app = start({
     cache: Cache,
     sessions: [SESSION],
     stale: 30,
-    origin: deployment.localeDomains ? undefined : deployment.values.PUBLIC_CONDUIT_URL,
     ...(!deployment.localeDomains && { prerenderLocales: { en: '', de: '/de' } }),
   },
   // In domain mode these are legacy addresses only.

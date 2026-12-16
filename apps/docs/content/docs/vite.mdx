@@ -30,7 +30,7 @@ It loads the `.env` files of the mode into `process.env` for the server code (se
 
 Set `unicodeRange` on each font subset to list its Unicode points, intervals or trailing wildcards. The browser uses that range only for that file. Omit it for an unrestricted face. Vite does not split fonts. Set `metricsSrc` to the complete face so that changing the subset order cannot change the fallback measurements. This setting does not preload the file.
 
-Conduit's `vite.config.ts` above uses the full Source Sans Pro faces until you supply both the basic and German files for weights 400 and 700. With all four files present, the browser preloads the regular basic subset and the brand face. The test checks the stylesheet and character coverage:
+Conduit ships basic and German subsets of Conduit Sans for weights 400 and 700. The browser preloads the regular basic subset and the brand face. It requests the German subset for the matching weight when the text contains `Ä Ö Ü ä ö ü ß`. The original regular Source Sans Pro file supplies fallback metrics. The test checks the stylesheet and character coverage:
 
 <include>../../../realworld/test/fonts.test.ts</include>
 

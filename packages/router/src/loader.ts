@@ -7,14 +7,22 @@ export interface Loader<A, I, E = never, R = never> {
   readonly key: string
   readonly schema: Schema.Codec<A, I>
   readonly load: Effect.Effect<A, E, R>
+  /** What a `Link` to its page warms on hover instead: another loader, or nothing (`false`). */
+  readonly prefetch?: Loader<any, any, any, R> | false
 }
 
-/** Declares a loader. `key` names it in the transfer payload; `schema` encodes its result for the client (R12). */
+/**
+ * Declares a loader. `key` names it in the transfer payload; `schema` encodes its result for the client (R12).
+ * `prefetch` is what a `Link` warms in its place: `false` for a load with an effect a hover must not cause (counting
+ * a view), or a loader without one.
+ */
 export const loader = <A, I, E = never, R = never>(
   key: string,
   schema: Schema.Codec<A, I>,
   load: Effect.Effect<A, E, R>,
-): Loader<A, I, E, R> => ({ key, schema, load })
+  options?: { readonly prefetch?: Loader<any, any, any, R> | false },
+): Loader<A, I, E, R> =>
+  options?.prefetch === undefined ? { key, schema, load } : { key, schema, load, prefetch: options.prefetch }
 
 // A held result: `value` once decoded or loaded, `encoded` once encoded or sent by the server; `load` while loading,
 // shared by `readers` reads.

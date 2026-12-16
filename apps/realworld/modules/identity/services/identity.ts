@@ -1,4 +1,4 @@
-import type { SqlError } from '@sleekstack/db'
+import { type SqlError, transaction, unique } from '@sleekstack/db'
 import { type AuthSecret, hashPassword, signToken, verifyPassword, verifyToken } from '@sleekstack/auth'
 import { rateLimit, TooManyRequests } from '@sleekstack/cache'
 import { publish } from '@sleekstack/events'
@@ -6,7 +6,7 @@ import { clientAddress, type FormFeedback } from '@sleekstack/start'
 import { Storage, type Upload } from '@sleekstack/storage'
 import { removeAvatar, withAvatar } from './avatar'
 import { Effect, Layer, Option } from 'effect'
-import { Forbidden, NotFound, requireFields, Unauthorized, ValidationError } from '../../../errors'
+import { Forbidden, NotFound, Unauthorized, ValidationError } from '../../../errors'
 import {
   type LoginUser,
   type NewUser,
@@ -15,28 +15,34 @@ import {
   type User,
   UserFollowed,
   UserRegistered,
+  validateLoginUser,
+  validateNewUser,
+  validateUpdateUser,
   Viewer,
 } from '..'
 import { Db } from '../../shared/services/db'
-
-interface Row {
-  readonly id: number
-  readonly email: string
-  readonly username: string
-  readonly password_hash: string
-  readonly session_epoch: number
-  readonly bio: string | null
-  readonly image: string | null
-}
+import {
+  deleteFollow,
+  insertFollow,
+  insertUser,
+  selectFollow,
+  selectPicture,
+  selectUserByField,
+  selectUserById,
+  updateUserRow,
+  type UserChanges,
+  type UserField,
+  type UserRow as Row,
+} from './identity-queries'
 
 /** The first row of `query`, a SQL failure being a defect. */
 const one = <A>(query: Effect.Effect<ReadonlyArray<A>, SqlError>) =>
   Effect.map(Effect.orDie(query), (rows): A | undefined => rows[0])
 
-const byId = (id: number) => Effect.flatMap(Db, (sql) => one(sql<Row>`SELECT * FROM users WHERE id = ${id}`))
-// Email and username columns are NOCASE, so every lookup is case-insensitive.
-export const byField = (field: 'email' | 'username', value: string) =>
-  Effect.flatMap(Db, (sql) => one(sql<Row>`SELECT * FROM users WHERE ${sql(field)} = ${value}`))
+const byId = (id: number) => Effect.flatMap(Db, (sql) => one(selectUserById(sql, id)))
+// NOCASE on SQLite and citext on Postgres make both lookups case-insensitive.
+export const byField = (field: UserField, value: string) =>
+  Effect.flatMap(Db, (sql) => one(selectUserByField(sql, field, value)))
 
 const toUser = (row: Row, token: string): User => ({
   email: row.email,
@@ -49,10 +55,12 @@ const toUser = (row: Row, token: string): User => ({
 const TAKEN = ['has already been taken']
 
 /** `has already been taken` for each of `fields` another user (not `self`) holds. */
-const requireFree = (fields: Partial<Record<'email' | 'username', string>>, self?: number) =>
+const requireFree = (fields: Pick<UpdateUser, UserField>, self?: number) =>
   Effect.gen(function* () {
     const errors: Record<string, ReadonlyArray<string>> = {}
-    for (const [field, value] of Object.entries(fields) as Array<['email' | 'username', string]>) {
+    for (const field of ['email', 'username'] as const) {
+      const value = fields[field]
+      if (value === undefined) continue
       const row = yield* byField(field, value)
       if (row && row.id !== self) errors[field] = TAKEN
     }
@@ -63,14 +71,13 @@ const requireFree = (fields: Partial<Record<'email' | 'username', string>>, self
       })
   })
 
-// A concurrent write can take the email or username between the check and the write; the UNIQUE index catches it.
+// A concurrent write can take the email or username between the check and the write; the unique index catches it.
 const write = <A>(query: Effect.Effect<A, SqlError>) =>
-  Effect.catch(query, (error) => {
-    const field = /UNIQUE constraint failed: users\.(email|username)/.exec(String(error.reason.cause))?.[1]
-    return field
-      ? Effect.fail(new ValidationError({ errors: { [field]: TAKEN }, reasons: { [field]: 'taken' } }))
-      : Effect.die(error)
-  })
+  Effect.catchTag(unique(query), 'UniqueViolation', (taken) =>
+    taken.table === 'users' && (taken.column === 'email' || taken.column === 'username')
+      ? Effect.fail(new ValidationError({ errors: { [taken.column]: TAKEN }, reasons: { [taken.column]: 'taken' } }))
+      : Effect.die(taken),
+  )
 
 /** A token naming the user and their session epoch: it stops working once the epoch moves on. */
 const signed = (row: Row): Effect.Effect<string, never, AuthSecret> => signToken(`${row.id}.${row.session_epoch}`)
@@ -112,18 +119,16 @@ export const registrationFeedback = (error: unknown): FormFeedback => {
 }
 
 /** Registers a user and signs them in. */
-export const register = (input: NewUser) =>
+export const register = (fields: NewUser) =>
   Effect.gen(function* () {
-    yield* throttle('register', input.email ?? '')
-    yield* requireFields({ username: input.username, email: input.email, password: input.password })
+    yield* throttle('register', fields.email ?? '')
+    const input = yield* validateNewUser(fields)
     const email = input.email.trim()
     const username = input.username.trim()
     yield* requireFree({ email, username })
     const hash = yield* hashPassword(input.password)
     const sql = yield* Db
-    const [inserted] = yield* write(
-      sql<{ id: number }>`INSERT INTO users ${sql.insert({ email, username, password_hash: hash })} RETURNING id`,
-    )
+    const [inserted] = yield* write(insertUser(sql, { email, username, password_hash: hash }))
     const row = (yield* byId(inserted!.id))!
     yield* publish(new UserRegistered({ userId: row.id, username: row.username, email: row.email }))
     return toUser(row, yield* signed(row))
@@ -132,10 +137,10 @@ export const register = (input: NewUser) =>
 const WRONG_LOGIN = new Forbidden({ errors: { 'email or password': ['is invalid'] } })
 
 /** Signs a user in; an unknown email and a wrong password fail alike. */
-export const login = (input: LoginUser) =>
+export const login = (fields: LoginUser) =>
   Effect.gen(function* () {
-    yield* throttle('login', input.email ?? '')
-    yield* requireFields({ email: input.email, password: input.password })
+    yield* throttle('login', fields.email ?? '')
+    const input = yield* validateLoginUser(fields)
     const row = yield* byField('email', input.email.trim())
     // An unknown email still pays for a hash, so timing does not tell which emails exist.
     const ok = row
@@ -168,38 +173,33 @@ const dropAvatar = (id: number, previous: string | null) =>
   })
 
 export const updateUser = <R = never>(
-  input: UpdateUser,
+  fields: UpdateUser,
   file?: Upload,
   refresh?: (user: User) => Effect.Effect<void, never, R>,
 ) =>
   Effect.gen(function* () {
     const { row, token } = yield* viewerRow
+    const input = yield* validateUpdateUser(fields)
     const email = input.email?.trim()
     const username = input.username?.trim()
-    yield* requireFields({
-      ...(input.email !== undefined && { email }),
-      ...(input.username !== undefined && { username }),
-      ...(input.password && { password: input.password }),
-    })
-    yield* requireFree({ ...(email && { email }), ...(username && { username }) }, row.id)
+    yield* requireFree({ email, username }, row.id)
     const hash = input.password ? yield* hashPassword(input.password) : undefined
     const sql = yield* Db
     const commit = (image: string | null | undefined) =>
       Effect.gen(function* () {
-        const lock = sql.onDialectOrElse({ pg: () => sql`FOR UPDATE`, orElse: () => sql`` })
-        const previous = yield* one(sql<Row>`SELECT * FROM users WHERE id = ${row.id} ${lock}`)
+        const previous = yield* one(selectUserById(sql, row.id, 'update'))
         if (!previous || previous.session_epoch !== row.session_epoch) return yield* new Unauthorized()
-        const changes: Record<string, string | number | null> = {
+        const changes: UserChanges = {
           ...(email && { email }),
           ...(username && { username }),
           ...(hash && { password_hash: hash, session_epoch: previous.session_epoch + 1 }),
           ...(input.bio !== undefined && { bio: input.bio }),
           ...(image !== undefined && { image }),
         }
-        if (Object.keys(changes).length) yield* write(sql`UPDATE users SET ${sql.update(changes)} WHERE id = ${row.id}`)
+        if (Object.keys(changes).length) yield* write(updateUserRow(sql, row.id, changes))
         const updated = (yield* byId(row.id))!
         return { account: toUser(updated, hash ? yield* signed(updated) : token), previous: previous.image }
-      }).pipe(sql.withTransaction, Effect.catchTag('SqlError', Effect.die))
+      }).pipe(transaction(sql))
     const finish = ({ account, previous }: { account: User; previous: string | null }) =>
       Effect.gen(function* () {
         if (refresh) yield* refresh(account)
@@ -212,12 +212,7 @@ export const updateUser = <R = never>(
   })
 
 export const publicPicture = (username: string) =>
-  Effect.flatMap(Db, (sql) =>
-    Effect.map(
-      one(sql<Pick<Row, 'image'>>`SELECT image FROM users WHERE username = ${username}`),
-      (row) => row?.image ?? null,
-    ),
-  )
+  Effect.flatMap(Db, (sql) => Effect.map(one(selectPicture(sql, username)), (row) => row?.image ?? null))
 
 const profileRow = (username: string) =>
   Effect.flatMap(byField('username', username), (row) =>
@@ -230,8 +225,7 @@ const toProfile = (row: Row) =>
     const sql = yield* Db
     const following =
       Option.isSome(viewer) &&
-      (yield* one(sql`SELECT 1 FROM follows WHERE follower_id = ${viewer.value.id} AND followed_id = ${row.id}`)) !==
-        undefined
+      (yield* one(selectFollow(sql, { follower_id: viewer.value.id, followed_id: row.id }))) !== undefined
     return { username: row.username, bio: row.bio, image: row.image, following } satisfies Profile
   })
 
@@ -245,10 +239,7 @@ export const follow = (username: string) =>
     const row = yield* profileRow(username)
     if (row.id === viewer.id) return yield* new ValidationError({ errors: { username: ['cannot follow yourself'] } })
     const sql = yield* Db
-    const inserted = yield* sql`
-      INSERT INTO follows (follower_id, followed_id) VALUES (${viewer.id}, ${row.id}) ON CONFLICT DO NOTHING RETURNING follower_id`.pipe(
-      Effect.orDie,
-    )
+    const inserted = yield* insertFollow(sql, { follower_id: viewer.id, followed_id: row.id }).pipe(Effect.orDie)
     if (inserted.length) yield* publish(new UserFollowed({ followerId: viewer.id, followedId: row.id }))
     return yield* toProfile(row)
   })
@@ -259,7 +250,7 @@ export const unfollow = (username: string) =>
     const viewer = yield* requireViewer
     const row = yield* profileRow(username)
     const sql = yield* Db
-    yield* sql`DELETE FROM follows WHERE follower_id = ${viewer.id} AND followed_id = ${row.id}`.pipe(Effect.orDie)
+    yield* deleteFollow(sql, { follower_id: viewer.id, followed_id: row.id }).pipe(Effect.orDie)
     return yield* toProfile(row)
   })
 

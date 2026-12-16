@@ -64,7 +64,11 @@ With Locale segments, the footer submits a native Form. Its `returnTo` is the cu
 
 <include>../../../realworld/app/_footer.tsx</include>
 
-Only `POST /language` saves the Language choice. The Controller checks the locale and local Page against a Schema, then applies `withBase` once. The private 303 sets `conduit_lang` for 365 days on this host. The cookie belongs to the browser, not the signed-in account. It is HttpOnly, SameSite=Lax and Secure on HTTPS.
+Only `POST /language` saves the Language choice. `languages` from `@sleekstack/i18n/server` gives the switch Controller and the Middleware step below, from one list of locales, their Locale segments, the cookie and the route table:
+
+<include>../../../realworld/modules/shared/services/language.ts</include>
+
+The Controller checks the locale and local Page against a Schema, then applies `withBase` once. The private 303 sets `conduit_lang` for 365 days on this host. The cookie belongs to the browser, not the signed-in account. It is HttpOnly, SameSite=Lax and Secure on HTTPS.
 
 <include>../../../realworld/app/language/route.ts</include>
 

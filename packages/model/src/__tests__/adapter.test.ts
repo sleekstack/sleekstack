@@ -88,6 +88,114 @@ describe('find through the adapter', () => {
     expect(await three).toEqual(Exit.succeed({ id: '1', title: 'a', likes: 2 }))
   })
 
+  it('a pushed save supersedes all waiters without emitting the late record', async () => {
+    const s = makeAtomStore()
+    const api = gated()
+    const one = start(s, api.layer, Post.find('1'))
+    const two = start(s, api.layer, Post.find('1'))
+    await tick()
+    const saved = { id: '1', title: 'saved', likes: 2 }
+    expect(await start(s, api.layer, Post.push(post('saved')))).toEqual(Exit.succeed(saved))
+    let notifications = 0
+    const unsubscribe = s.subscribe(Post.atom('1'), () => {
+      notifications++
+    })
+    api.answer(0, post('old'))
+    expect(Exit.hasInterrupts(await one)).toBe(true)
+    expect(Exit.hasInterrupts(await two)).toBe(true)
+    expect(notifications).toBe(0)
+    expect(s.get(Post.atom('1'))).toEqual(Option.some(saved))
+    unsubscribe()
+  })
+
+  it('a rename cannot revive the evicted id', async () => {
+    const s = makeAtomStore()
+    const api = gated()
+    await start(s, api.layer, Post.push(post('old')))
+    const pending = start(s, api.layer, Post.find('1'))
+    await tick()
+    await start(s, api.layer, Post.push({ ...post('saved'), id: '2' }))
+    await start(s, api.layer, Post.evict('1'))
+    api.answer(0, post('old'))
+    expect(Exit.hasInterrupts(await pending)).toBe(true)
+    expect(s.get(Post.atom('1'))).toEqual(Option.none())
+    expect(s.get(Post.atom('2'))).toEqual(Option.some({ id: '2', title: 'saved', likes: 2 }))
+  })
+
+  it('evicting an empty slot allows a fresh find that survives old request cleanup', async () => {
+    const s = makeAtomStore()
+    const api = gated()
+    const old = start(s, api.layer, Post.find('1'))
+    await tick()
+    await start(s, api.layer, Post.evict('1'))
+    const fresh = start(s, api.layer, Post.find('1'))
+    await tick()
+    expect(api.calls).toHaveLength(2)
+    api.answer(0, post('old'))
+    expect(Exit.hasInterrupts(await old)).toBe(true)
+    expect(s.get(Post.atom('1'))).toEqual(Option.none())
+    const shared = start(s, api.layer, Post.find('1'))
+    await tick()
+    expect(api.calls).toHaveLength(2)
+    api.answer(1, post('fresh'))
+    expect(await fresh).toEqual(Exit.succeed({ id: '1', title: 'fresh', likes: 2 }))
+    expect(await shared).toEqual(await fresh)
+  })
+
+  it('a fresh find after push can finish first without superseding another Store', async () => {
+    const a = makeAtomStore()
+    const b = makeAtomStore()
+    const api = gated()
+    const old = start(a, api.layer, Post.find('1'))
+    await tick()
+    const other = start(b, api.layer, Post.find('1'))
+    await tick()
+    await start(a, api.layer, Post.push(post('saved')))
+    const fresh = start(a, api.layer, Post.find('1'))
+    await tick()
+    expect(api.calls).toHaveLength(3)
+    api.answer(2, post('fresh'))
+    expect(await fresh).toEqual(Exit.succeed({ id: '1', title: 'fresh', likes: 2 }))
+    api.answer(0, post('old'))
+    api.answer(1, post('other'))
+    expect(Exit.hasInterrupts(await old)).toBe(true)
+    expect(await other).toEqual(Exit.succeed({ id: '1', title: 'other', likes: 2 }))
+    expect(a.get(Post.atom('1'))).toEqual(Option.some({ id: '1', title: 'fresh', likes: 2 }))
+  })
+
+  it('preserves adapter and Schema failures even after eviction', async () => {
+    const s = makeAtomStore()
+    const api = gated()
+    const missing = start(s, api.layer, Post.find('1'))
+    await tick()
+    await start(s, api.layer, Post.evict('1'))
+    api.fail(0)
+    const first = await missing
+    expect(Exit.isFailure(first) && Cause.findErrorOption(first.cause)).toEqual(Option.some(new NotFound({ id: '1' })))
+
+    const invalid = start(s, api.layer, Post.find('1'))
+    await tick()
+    await start(s, api.layer, Post.evict('1'))
+    api.answer(1, { ...post('invalid'), likes: 'bad' })
+    const second = await invalid
+    expect(Exit.isFailure(second) && Cause.findErrorOption(second.cause)).toEqual(
+      Option.some(expect.any(Schema.SchemaError)),
+    )
+    expect(s.get(Post.atom('1'))).toEqual(Option.none())
+  })
+
+  it('interrupts a different decoded id without writing either slot', async () => {
+    const s = makeAtomStore()
+    const api = gated()
+    await start(s, api.layer, Post.push(post('saved')))
+    const pending = start(s, api.layer, Post.find('2'))
+    await tick()
+    api.answer(0, post('wrong'))
+    expect(Exit.hasInterrupts(await pending)).toBe(true)
+    expect(s.get(Post.atom('2'))).toEqual(Option.none())
+    expect(s.get(Post.atom('1'))).toEqual(Option.some({ id: '1', title: 'saved', likes: 2 }))
+  })
+
   it('disposing the Store during a find interrupts it and writes nothing', async () => {
     const s = makeAtomStore()
     const api = gated()

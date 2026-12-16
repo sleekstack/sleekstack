@@ -113,7 +113,7 @@ it.each([false, true])(
     const pending = page(`/article/${slug}`)
     await vi.waitFor(() => expect(selected).toHaveBeenCalledOnce())
     const reads = sql.mock.contexts.filter(
-      (s): s is StatementSync => s instanceof StatementSync && /FROM articles a JOIN users/i.test(s.sourceSQL),
+      (s): s is StatementSync => s instanceof StatementSync && /from "articles" inner join "users"/i.test(s.sourceSQL),
     )
     expect(reads).toHaveLength(1)
     expect(reads[0]!.columns().map((column) => column.name)).toEqual(expect.arrayContaining(['body', 'id', 'views']))

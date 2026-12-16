@@ -2,6 +2,8 @@ import type { Middleware } from './middleware'
 import type { Router } from '@sleekstack/router'
 import type { Effect, Layer, Schema } from 'effect'
 import type { Method } from './controller'
+import type { FormFeedback } from './client'
+import type { MultipartMethod } from './serverFn'
 import type { ServerServiceEntry } from './service'
 
 type AnySchema = Schema.Codec<any, any, never>
@@ -78,12 +80,37 @@ export interface ControllerEntry {
   readonly options: ReadonlyArray<ControllerOptions>
 }
 
+/** One method's Form fallback: where a failed post returns with its Form feedback, and where a success goes. */
+export interface FormFeedbackRule {
+  readonly path: string
+  readonly next: string
+  /** The field paths feedback may name. Default each top-level field of the method's input, and its multipart file field. */
+  readonly fields?: readonly (readonly string[])[]
+  /** The feedback a failure shows. */
+  readonly project: (failure: unknown) => FormFeedback
+}
+
+/** One method's entry in an RPC File's `options` export. */
+export interface RpcMethodOptions {
+  /** The method takes a multipart form, read by `read`. The file's `wrap` runs around `read` too. */
+  readonly multipart?: MultipartMethod
+  /** The method's Form fallback with JavaScript off. */
+  readonly formFeedback?: FormFeedbackRule
+}
+
+/** The type of an RPC File's `options` export: each method's options, by method name. */
+export type RpcOptions = Readonly<Record<string, RpcMethodOptions>>
+
 /** One generated Server Service (an RPC File) as the discovered app carries it. */
 export interface DiscoveredService {
   /** The registry entry: its Tag and one set of Schemas per method. */
   readonly entry: ServerServiceEntry
   /** The implementation Layer, built over the app's Layer. */
   readonly layer: Layer.Layer<any, unknown, any>
+  /** The RPC File's `wrap` export. */
+  readonly wrap?: RpcWrap
+  /** The RPC File's `options` export. */
+  readonly options?: RpcOptions
 }
 
 /**

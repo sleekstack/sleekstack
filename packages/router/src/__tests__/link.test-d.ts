@@ -22,7 +22,6 @@ export const checks = () => [
   Link({ href: '/', table, class: 'a', className: 'b' }),
   // @ts-expect-error `href` is required
   Link({ table }),
-  // @ts-expect-error `table` is required
   Link({ href: '/' }),
   // @ts-expect-error `href` is a plain string, not an atom
   Link({ href: Atom.make('/'), table }),

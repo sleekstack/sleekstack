@@ -32,7 +32,7 @@ A test file imports `run` and `actingAs`:
 
 ## Pages
 
-A page test installs a jsdom window, sends the browser's `fetch` to `app.fetch`, and runs `startRouter` on a page the app rendered. `flush` from `@sleekstack/testing` waits until rendering settles.
+A page test calls `browser` from `@sleekstack/testing/browser` once per file. It installs a jsdom window, sends the browser's `fetch` to `app.fetch` with the window's origin and the cookies the app set, and `open` hydrates a page the app rendered with the `hydrate` it is given. `intercept` and `answered` see each browser call, to count, hold or fail it. Pages, cookies and the router are reset after each test. `flush` from `@sleekstack/testing` waits until rendering settles.
 
 <include>../../../realworld/test/article.test.ts</include>
 

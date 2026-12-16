@@ -11,7 +11,6 @@ export default function* Page() {
 
 export const loaders = [tagArticles.first]
 
-
 /** Signed-out visitors share each tag page, rendered again at most once a minute. */
 export const revalidate = 60
 

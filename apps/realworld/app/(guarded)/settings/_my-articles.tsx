@@ -16,12 +16,10 @@ import {
   tableFeatures,
 } from '@tanstack/table-core'
 import { Effect } from 'effect'
-import { ArticlesApi } from 'virtual:sleek/rpc'
-import { table as routes } from 'virtual:sleekstack/routes'
+
 import { useTask } from '../../_messages'
-import { type Article, useStaleArticleLists } from '../../../modules/articles'
+import { Article, pushDeleted, useStaleArticleLists } from '../../../modules/articles'
 import { ErrorList, errorsOf } from '../../../modules/shared/form'
-import { articleLoaders } from '../../../modules/shared/loaders'
 
 // Sorting, a title filter and row selection, each with its row model; nothing else is bundled.
 const features = tableFeatures({
@@ -57,9 +55,7 @@ const sortButton = ({ label, direction, onSort }: SortProps) => (
 
 const TitleHeader = (props: SortProps) => sortButton(props)
 const TitleLink = ({ slug, title }: Pick<Article, 'slug' | 'title'>) => (
-  <Link table={routes} loaders={articleLoaders} href={`/article/${encodeURIComponent(slug)}`}>
-    {title}
-  </Link>
+  <Link href={`/article/${encodeURIComponent(slug)}`}>{title}</Link>
 )
 
 // A Component host belongs inside the cell, never between the row and its cells.
@@ -75,7 +71,7 @@ const sortHeader = (col: Column<typeof features, Article>, label: string) => {
 
 const ArticleTable = function* ({ loaded }: { loaded: ReadonlyArray<Article> }) {
   const { t, failure, date, number } = yield* useTask
-  const api = yield* ArticlesApi
+
   const stale = yield* useStaleArticleLists()
   const [articles, setArticles] = yield* useLocal(loaded)
   const table = yield* useTable({
@@ -92,7 +88,9 @@ const ArticleTable = function* ({ loaded }: { loaded: ReadonlyArray<Article> }) 
   const title = table.getColumn('title')!
   const selected = table.getSelectedRowIds()
   const [deleted, remove] = yield* useAction(function* () {
-    const [gone, refused] = yield* Effect.partition(selected, (slug) => Effect.as(api.delete({ slug }), slug))
+    const [gone, refused] = yield* Effect.partition(selected, (slug) =>
+      Article.delete(slug).pipe(Effect.andThen(pushDeleted(slug)), Effect.as(slug)),
+    )
     setArticles((all) => all.filter((a) => !gone.includes(a.slug)))
     table.setRowSelection(Object.fromEntries(selected.filter((s) => !gone.includes(s)).map((s) => [s, true])))
     if (gone.length > 0) stale()

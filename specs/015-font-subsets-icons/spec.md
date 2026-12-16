@@ -67,5 +67,5 @@ As a reader, I want to recognize Conduit by the same site icon when I save a sho
 
 ## Assumptions
 
-- Conduit supplies the subset files and ranges. This feature does not split fonts, translate pages or introduce a remote font provider.
+- The owner approved offline generation from the two licensed local Source Sans Pro 2.045 originals. Distribute the modified files as Conduit Sans under OFL 1.1, preserving the originals, copyright and license. Each weight must retain exactly the original coverage with no overlap. Neither the framework nor the app splits fonts at build time or runtime. No translations or remote font provider.
 - The example sizes and one-pixel tolerance are acceptance conditions. Compare the same browser, zoom, content and viewport. The existing site icon is the only artwork source.

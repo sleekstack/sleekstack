@@ -17,7 +17,7 @@ Emit each supplied file's character range through `fonts()`. Keep the Fallback f
 - **Target Platform**: Node builds and browsers on `/de` and `/`.
 - **Project Type**: Vite plugin extension plus reference app configuration.
 - **Performance Goals**: at 390 CSS px, zero line-count changes and ≤1 px displacement. No duplicate icon per size or unnecessary full-face preload.
-- **Constraints**: supplied subsets only, preserve unrelated faces, original SVG and manifest. No remote fonts or runtime conversion.
+- **Constraints**: owner-approved offline FontTools generation only. Keep the original files and distribute the renamed Conduit Sans subsets with Adobe's notice and OFL 1.1. Preserve unrelated faces, original SVG and manifest. No remote fonts or build/runtime conversion.
 - **Scale/Scope**: “Ä Ö Ü ä ö ü ß” at both 400 and 700 before loading, after loading and on each single-file failure. Two subset groups per weight and 152 and 180 px icons.
 
 ## Constitution Check
@@ -30,7 +30,7 @@ Emit each supplied file's character range through `fonts()`. Keep the Fallback f
 | IV. Local defaults | Pass: local Node assets. | Pass: sharp runs in development/build only. No external provider or change to SQLite. |
 | V. Privacy | Pass: public artwork and fonts only. | Pass: no viewer input, Session or Shared page changes. Revalidation comparisons do not apply. |
 
-**Dependencies and gates:** No numbered prerequisite. Existing 2.10, 2.11 and `/de` suffice without 016. Obtain licensed subset files and ranges before implementation acceptance. Install Chromium and ensure Arial is present in the browser test environment. Keep native imports in Vite config, not the browser graph. Explicit plugin registration introduces no new file conventions or Analyzer codes.
+**Dependencies and gates:** No numbered prerequisite. Existing 2.10, 2.11 and `/de` suffice without 016. Generate the four files with `generate-fonts.py` and check the advertised ranges against each cmap. Set the preview title and description to 700 and 400 in `public/fonts/preview.css` after the external theme. Install Chromium and ensure Arial is present in the browser test environment. Keep native imports in Vite config, not the browser graph. Explicit plugin registration introduces no new file conventions or Analyzer codes.
 
 ## Project Structure
 

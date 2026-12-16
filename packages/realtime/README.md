@@ -6,9 +6,9 @@ Live updates over Server-Sent Events. A Controller can forward Channel messages 
 | ------------------------------- | ------------------------------------------------------------------------------------------------ |
 | `Realtime`, `RealtimeService`   | The Tag: `publish(channel, data)` and `subscribe(channel)`                                       |
 | `memoryRealtime`                | `Realtime` in this process's memory                                                              |
-| `publish(channel, data)`        | Sends `data` as JSON to every stream following `channel`                                         |
+| `publish(channel, data)`        | Signals current followers with JSON. No replay. Postgres publication times out after two seconds.                                         |
 | `postgresRealtime({ url })`     | Shared Channels via `LISTEN` and `NOTIFY`. Import from `@sleekstack/realtime/postgres` and pass a redacted URL. |
 | `sse(channel, options)`         | A `text/event-stream` response. Set `snapshot` to send the current numeric value instead of each message. |
 | `follow(url, schema)`           | The decoded messages of the stream at `url`, over `EventSource`: a Stream for `Atom.make`         |
 | `SseOptions`                    | `heartbeat` (default 15 seconds), `snapshot` and `refreshInterval` (default 30 seconds) |
-| `SubscribeOptions`              | Optional `onReady` Effect that runs when Postgres confirms `LISTEN` |
+| `SubscribeOptions`              | Optional `onReady` Effect after each confirmed `LISTEN`, including recovery. Use it to refresh saved state. |

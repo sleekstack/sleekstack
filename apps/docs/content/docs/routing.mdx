@@ -54,9 +54,7 @@ A `page` file can be as small as its default export and its loaders:
 
 ## Links
 
-`Link` renders an `<a>` the router handles without a reload. Pass the route `table`, and optionally the target's `loaders` and its page `code`: on hover or focus the link prefetches both, so the navigation shows at once. Under a [locale segment](/docs/i18n#locale-segments) a `Link` puts its local `href` under the segment; a plain `<a>` with `hreflang` loads its document instead.
-
-<include>../../../realworld/app/_links.ts</include>
+`Link` renders an `<a>` the router handles without a reload, like the root layout's navigation above. On hover or focus it finds its `href` in the routes, loads that page's code and prefetches the page's loaders (its layouts' included), so the navigation shows at once. A loader whose load must not run on a hover names what to warm instead: `reading` above counts a view, so it is declared with `{ prefetch: article }`; `{ prefetch: false }` warms nothing. Under a [locale segment](/docs/i18n#locale-segments) a `Link` puts its local `href` under the segment; a plain `<a>` with `hreflang` loads its document instead.
 
 ## The 404 page
 
@@ -93,6 +91,12 @@ A layout or page exports `metadata`: a title, description, canonical URL and Ope
 `metadata` can also be an Effect that reads loaders. The article page takes its title and description from its article. It is read beside the page, so a failed load renders the error page. On the streamed route, the shell contains the layout's title and description. When the article arrives, the stream script applies its title, description, canonical URL and Open Graph tags before hydration. Hydration reuses these tags and the article Loader result.
 
 <include>../../../realworld/app/article/[slug]/_metadata.ts</include>
+
+Write `canonical`, `openGraph.url` and `openGraph.image` as local paths. The router makes them absolute with the site's origin and the page's Base, and `openGraph.url` defaults to the canonical URL. The origin is `start`'s `origin` option on the server and `startRouter`'s in the browser, else the request's or page's own; with locale domains each page uses its own domain. A page reads it as `SiteOrigin`, and `absoluteUrl(path)` builds the same URL for anything else; Controllers import it from `@sleekstack/start`, as Conduit's sitemap does. Conduit sets the origin once on the server and in `pageLanguage`:
+
+<include>../../../realworld/modules/shared/site.ts</include>
+
+<include>../../../realworld/app/sitemap.xml/route.ts</include>
 
 ## Site files
 

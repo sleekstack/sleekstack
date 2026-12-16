@@ -281,7 +281,9 @@ interface RpcService {
 }
 
 /** The RPC Files' services and the code of `virtual:sleek/rpc`, or the error that fails every load. */
-type Rpcs = { readonly services: readonly RpcService[]; readonly code: string } | { readonly error: string }
+type Rpcs =
+  | { readonly services: readonly RpcService[]; readonly code: string; readonly defaults?: string }
+  | { readonly error: string }
 
 /** The `_defaults.ts` files among `files` from `appDir` down to a file's directory, outer first; none outside it. */
 const defaultsChain = (appDir: string, files: readonly string[]) => {
@@ -304,6 +306,7 @@ const readRpc = async (project: string, root: string, serverDir: string, dirs: A
   const files = filesUnder(serverDir)
   if (files.length === 0) return { services: [], code: '' }
   const sources = files.filter((f) => RPC_FILE.test(f))
+  const defaults = files.find((f) => f === path.posix.join(serverDir, DEFAULTS))
   const { analyzeRpc } = await analyzer()
   const report = analyzeRpc({ project, serverDir: path.relative(root, serverDir), ...relativeDirs(root, dirs) })
   // Every code fails: a Schema or error class in a server-only file omits its method, leaving the client without it.
@@ -321,7 +324,7 @@ const readRpc = async (project: string, root: string, serverDir: string, dirs: A
   const tags = services.map(
     (s) => `export const ${s.contract.name} = Context.Service(${JSON.stringify(s.contract.name)})\n`,
   )
-  return { services, code: `import { Context } from 'effect'\n${tags.join('')}` }
+  return { services, code: `import { Context } from 'effect'\n${tags.join('')}`, ...(defaults && { defaults }) }
 }
 
 /** The analyzer's Layer File pass over the tsconfig at `project` (`root` is its directory): the files in composition order, absolute. */
@@ -431,6 +434,7 @@ const appCode = (
   rpc: readonly RpcService[],
   layerFiles: readonly string[],
   middleware: string | undefined,
+  rpcDefaults?: string,
 ): string => {
   if (controllers.length === 0 && !pages && rpc.length === 0 && layerFiles.length === 0 && !middleware)
     return 'export default { controllers: [] }\nexport const isControllerPath = () => false\n'
@@ -463,7 +467,9 @@ const appCode = (
   const services = rpc.map(({ contract, file }) => {
     const own = alias(file, '*')
     const methods = contract.methods.map((m) => `${JSON.stringify(m.name)}: ${own}.${m.name}`).join(', ')
-    return `      { entry: ${entryCode(contract, alias)}, layer: serviceLayer(${alias(RPC, contract.name)}, { ${methods} }, ${own}.wrap) },\n`
+    // The server directory's `_defaults.ts` wrap runs outside the file's own.
+    const wrap = rpcDefaults ? `rpcWrap(${alias(rpcDefaults, '*')}.wrap, ${own}.wrap)` : `${own}.wrap`
+    return `      { entry: ${entryCode(contract, alias)}, layer: serviceLayer(${alias(RPC, contract.name)}, { ${methods} }, ${wrap}), wrap: ${wrap}, options: ${own}.options },\n`
   })
   // `Layer.provideMerge(next, before)`: each Layer File gets what the files before it provide.
   const layer = layerFiles
@@ -474,7 +480,7 @@ const appCode = (
   return `import { ${layer ? 'Layer, ' : ''}Schema, SchemaTransformation } from 'effect'
 import { bind, ${pages ? 'router, ' : ''}segments } from '@sleekstack/router'
 ${rpc.length ? `import { serviceLayer } from '@sleekstack/start'\nimport { taggedError } from '${START_CLIENT}'\n` : ''}${pages ? `import * as routes from 'virtual:sleekstack/routes'\n` : ''}${pages && !pages.notFound ? `import { Fragment, jsx } from '@sleekstack/ui/jsx-runtime'\n` : ''}${imports()}const options = (file, m) => ({ file, wrap: m.wrap })
-const controllers = [
+${rpcDefaults && rpc.length ? 'const rpcWrap = (outer, inner) => (outer && inner ? (next, request) => outer(inner(next, request), request) : (outer ?? inner))\n' : ''}const controllers = [
 ${entries.join('')}]
 ${pages ? 'let built\n' : ''}${rpc.length ? 'let services\n' : ''}${layer ? 'let layer\n' : ''}export default {
   controllers,
@@ -592,7 +598,7 @@ export const serverServices = (options: ServerServicesOptions = {}): Plugin => {
         controllers,
         classes: [...methods].flatMap(([route, c]) => (c.kind === 'class' ? [route] : [])),
         layerFiles,
-        code: appCode(controllers, methods, found, root, r.services, layerFiles, middlewareFile(root)),
+        code: appCode(controllers, methods, found, root, r.services, layerFiles, middlewareFile(root), r.defaults),
       }
     } catch (cause) {
       return { error: cause instanceof Error ? cause.message : String(cause) }
@@ -794,7 +800,7 @@ ${g.declaration}${controllersDeclaration(d.controllers, d.classes, dir)}`
         // or Layer File (anywhere but a test, as the analyzer reads them).
         const { TEST_FILE } = await analyzer()
         const discoveryFile =
-          (file.startsWith(`${serverDir}/`) && RPC_FILE.test(file)) ||
+          (file.startsWith(`${serverDir}/`) && (RPC_FILE.test(file) || path.posix.basename(file) === DEFAULTS)) ||
           (file.startsWith(`${appDir}/`) && (CONTROLLER.test(file) || RESERVED.has(path.posix.basename(file)))) ||
           (LAYER_FILE.test(file) && !TEST_FILE.test(path.relative(root, file)))
         const ids = [...(same(0) ? [] : MODULES), ...(same(1) && !discoveryFile ? [] : [SERVER_APP])]

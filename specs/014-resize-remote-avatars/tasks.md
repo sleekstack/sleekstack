@@ -98,7 +98,7 @@
 - `remote-avatars.test.ts`, `architecture.test.ts` and `build.test.ts`: 29 passed. One unrelated Postgres broker test skipped. The Standalone tests used controlled DNS and HTTPS, verified startup refusal and ran the installed decoder outside the checkout. After an image error, clicking the author name in the hydrated feed opened the profile without a provider fallback.
 - T010: Config, startup validation and Layer complete. Zed restricts `.env.example`. Copy the four settings and defaults from the Storage guide into that example.
 - T031: `CONTEXT.md` and the Storage package table updated. Shared README deferred.
-- T032: `pnpm --filter docs exec vitest run test/guides.test.ts` reported an unrelated missing `app/article/[slug]/loading.tsx` include in `routing.mdx`. Full quickstart, generated API docs and release checks deferred. Leave T033 open until acceptance.
+- T032: The routing guide now includes `article/[slug]/stream/loading.tsx`. Guide tests passed (4/4), along with API generation, the 11 docs tasks, the Storage and Realworld checks and the Analyzer. T033 still requires the operator example from T010.
 
 ## Dependencies & Execution Order
 

@@ -13,7 +13,7 @@ vi.hoisted(() => {
 })
 const { app } = await import('../server')
 const { pages } = await import('../app')
-const { QueriesLive } = await import('../layers')
+const { AppLive, QueriesLive } = await import('../layers')
 const { default: ServerServicesLive } = await import('virtual:sleek/server')
 const browser = await builtinEnvironments.jsdom.setup(globalThis, { jsdom: { url: 'http://conduit.test/' } })
 layOutRows()
@@ -115,10 +115,9 @@ const open = async (owner: string, entries: Entry[]) => {
   nav = await startRouter(pages, {
     container,
     onError,
-    layer: Layer.mergeAll(
-      QueriesLive,
+    layer: Layer.provideMerge(
+      Layer.mergeAll(AppLive, QueriesLive, Layer.succeed(PublicValues, readPublicValues(publicDeclarations, null))),
       ServerServicesLive,
-      Layer.succeed(PublicValues, readPublicValues(publicDeclarations, null)),
     ),
   })
   await flush()

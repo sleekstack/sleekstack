@@ -27,6 +27,8 @@ For the [notification bell](/docs/notifications#the-bell), the Controller select
 
 The server reads the count on each new connection, when Postgres confirms the subscription, and when a message arrives. It also checks every 30 seconds by default (`refreshInterval`) to recover missed updates. It sends the first count and then only changes. A delayed message cannot overwrite the bell with an old count.
 
+If a listener disconnects, the server releases its connection and retries after one second. Each failed attempt doubles the delay up to 30 seconds. After `LISTEN` succeeds, each active bell reads its inbox again, even if nobody publishes. A failed inbox read closes the stream so the browser can reconnect with a fresh Session check.
+
 Configure proxies to forward each chunk without buffering.
 
 ## In the browser

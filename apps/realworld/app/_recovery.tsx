@@ -1,5 +1,5 @@
 /** @jsxImportSource @sleekstack/ui */
-import { type DraftSpec, useDraft } from '@sleekstack/model'
+import { useForm } from '@sleekstack/model'
 import { Route } from '@sleekstack/router'
 import { Result } from '@sleekstack/core'
 import { useAction, useAtomValue, useFormStatus } from '@sleekstack/ui'
@@ -15,24 +15,11 @@ const routeToken = Effect.map(Route, (m) => m.params['token']!)
 const EmailInput = Schema.Struct({ email: Schema.String })
 const PasswordInput = Schema.Struct({ password: Schema.String })
 
-const EmailDraft = {
-  schema: () => EmailInput,
-  create: () => ({ email: '' }),
-  toDto: (d) => Effect.succeed(d),
-} satisfies DraftSpec<typeof EmailInput.Type, typeof EmailInput.Type>
-
-const PasswordDraft = {
-  schema: () => PasswordInput,
-  create: () => ({ password: '' }),
-  toDto: (d) => Effect.succeed(d),
-} satisfies DraftSpec<typeof PasswordInput.Type, typeof PasswordInput.Type>
-
 const ForgotForm = function* () {
   const api = yield* IdentityApi
-  const draft = yield* useDraft(EmailDraft, undefined)
-  const [result, submit] = yield* useAction(() => Effect.flatMap(draft.toDto(), (d) => api.requestPasswordReset(d)))
-  const { pending } = yield* useFormStatus(result)
-  const outcome = yield* useAtomValue(result)
+  const { draft, submit, pending, outcome } = yield* useForm(EmailInput, { email: '' }, (d) =>
+    api.requestPasswordReset(d),
+  )
   if (Result.isSuccess(outcome))
     return <p class="text-xs-center">If an account uses that email, a link to reset its password is on its way.</p>
   return (
@@ -51,12 +38,9 @@ const ForgotForm = function* () {
 const ResetForm = function* () {
   const api = yield* IdentityApi
   const token = yield* routeToken
-  const draft = yield* useDraft(PasswordDraft, undefined)
-  const [result, submit] = yield* useAction(() =>
-    Effect.flatMap(draft.toDto(), (d) => api.resetPassword({ token, password: d.password })),
+  const { draft, result, submit, pending, outcome } = yield* useForm(PasswordInput, { password: '' }, (d) =>
+    api.resetPassword({ token, password: d.password }),
   )
-  const { pending } = yield* useFormStatus(result)
-  const outcome = yield* useAtomValue(result)
   return (
     <>
       <ErrorList errors={errorsOf(outcome)} />

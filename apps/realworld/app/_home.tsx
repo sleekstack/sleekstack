@@ -1,41 +1,27 @@
 /** @jsxImportSource @sleekstack/ui */
 import { Atom } from '@sleekstack/core'
-import { Base, Link, loader, Locale, type MetadataExport, Route, useLoader } from '@sleekstack/router'
+import { Link, loader, type MetadataExport, Route, useLoader } from '@sleekstack/router'
 import { useDebouncer } from '@sleekstack/pacer'
 import { type Child, useAtomValue, useLocal, useSetAtom } from '@sleekstack/ui'
 import { Effect, Schema } from 'effect'
 import { ArticlePreviews, Pagination, type Toggle, useArticleList, useStaleArticleLists } from '../modules/articles'
 import { ArticlesApi } from 'virtual:sleek/rpc'
-import { table } from 'virtual:sleekstack/routes'
-import {
-  type ArticleSource,
-  articleSource,
-  PAGE_SIZE,
-  rootLoaders,
-  type RouteLoaders,
-  signedIn,
-  viewer,
-} from '../modules/shared/loaders'
+import { type ArticleSource, articleSource, PAGE_SIZE, viewer } from '../modules/shared/loaders'
 import { InfiniteFeed } from './_feed'
 import { type Published, PublishedRange, publishedOf, searchOf } from './_published'
-import { code, previewTargets } from './_links'
 import { shell } from './_messages'
-import { siteUrl } from '../modules/shared/site'
 
 export const feedMetadata: MetadataExport<unknown, unknown> = Effect.gen(function* () {
   const { t } = yield* shell.use
   const { pathname, params } = yield* Route
-  const base = yield* Base
-  const origin = yield* siteUrl(yield* Locale)
-  const href = origin + (pathname === '/' && base ? base : base + pathname)
   const tag = params['tag']
   const title = tag ? `#${tag} | ${t('globalFeed')}` : t('globalFeed')
   const description = tag ? t('tagDescription', { tag }) : t('tagline')
   return {
     title: `${title} | Conduit`,
     description,
-    canonical: href,
-    openGraph: { title, description, type: 'website', url: href },
+    canonical: pathname,
+    openGraph: { title, description, type: 'website' },
   }
 })
 
@@ -86,7 +72,7 @@ export const ArticleFeed = function* ({ source }: { source: ArticleSource }) {
       ) : list.isError ? (
         <LoadFailed />
       ) : (
-        <ArticlePreviews articles={list.data.articles} toggle={toggle} links={{ table, ...previewTargets }} />
+        <ArticlePreviews articles={list.data.articles} toggle={toggle} />
       )}
       <Pagination
         count={first.success.articlesCount}
@@ -120,22 +106,6 @@ export const popularTags = loader(
 
 const tagHref = (tag: string) => `/tag/${encodeURIComponent(tag)}`
 
-/** A feed route's loaders and page code, for its tab and tag links. */
-interface FeedRoute {
-  readonly loaders: RouteLoaders
-  readonly code: () => Promise<unknown>
-}
-
-const globalRoute: FeedRoute = { loaders: [...rootLoaders, popularTags, globalArticles.first], code: code('/(home)') }
-const feedRoute: FeedRoute = {
-  loaders: [...rootLoaders, signedIn, popularTags, feedArticles.first],
-  code: code('/(guarded)/feed'),
-}
-const tagRoute: FeedRoute = {
-  loaders: [...rootLoaders, popularTags, tagArticles.first],
-  code: code('/(home)/tag/[tag]'),
-}
-
 // The tag list follows the search box once typing pauses, not on every key.
 const SEARCH_MS = 250
 
@@ -162,7 +132,7 @@ export const Sidebar = function* ({ tag }: { tag?: string }) {
           {tags.success
             .filter((tag) => tag.toLowerCase().includes(query))
             .map((t) => (
-              <Link key={t} table={table} {...tagRoute} href={tagHref(t)} class="tag-pill tag-default">
+              <Link key={t} href={tagHref(t)} class="tag-pill tag-default">
                 {t}
               </Link>
             ))}
@@ -174,19 +144,9 @@ export const Sidebar = function* ({ tag }: { tag?: string }) {
 
 type Tab = { readonly kind: 'feed' } | { readonly kind: 'global' } | { readonly kind: 'tag'; readonly tag: string }
 
-const TabLink = ({
-  href,
-  to,
-  active,
-  children,
-}: {
-  href: string
-  to: FeedRoute
-  active: boolean
-  children?: string
-}) => (
+const TabLink = ({ href, active, children }: { href: string; active: boolean; children?: string }) => (
   <li class="nav-item">
-    <Link table={table} {...to} class={active ? 'nav-link active' : 'nav-link'} href={href}>
+    <Link class={active ? 'nav-link active' : 'nav-link'} href={href}>
       {children}
     </Link>
   </li>
@@ -230,15 +190,15 @@ const Home = function* ({ tab, source }: { tab: Tab; source: ArticleSource }) {
       <div class="feed-toggle">
         <ul class="nav nav-pills outline-active">
           {user && (
-            <TabLink href="/feed" to={feedRoute} active={tab.kind === 'feed'}>
+            <TabLink href="/feed" active={tab.kind === 'feed'}>
               {t('yourFeed')}
             </TabLink>
           )}
-          <TabLink href="/" to={globalRoute} active={tab.kind === 'global'}>
+          <TabLink href="/" active={tab.kind === 'global'}>
             {t('globalFeed')}
           </TabLink>
           {tab.kind === 'tag' && (
-            <TabLink href={tagHref(tab.tag)} to={tagRoute} active>
+            <TabLink href={tagHref(tab.tag)} active>
               {`#${tab.tag}`}
             </TabLink>
           )}

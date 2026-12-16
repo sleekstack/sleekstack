@@ -154,6 +154,8 @@ describe('Schema references', () => {
     ],
     // Schemas of `unknown` and `never` are Schemas all the same.
     ['anything', io(ref('schemas.ts', 'Anything'), ref('schemas.ts', 'Nothing'))],
+    // An imported `type A = typeof X.Type`, and `typeof X.Type` written in place.
+    ['typed', io(user, { kind: 'array', readonly: true, element: name })],
   ])('%s', (method, expected) => expect(schemas.get(method)).toEqual(expected))
 
   it('refuses a reference it cannot use, at its line, naming why', () => {

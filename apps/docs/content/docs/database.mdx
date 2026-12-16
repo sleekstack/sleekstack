@@ -3,7 +3,7 @@ title: Database
 description: SQL on Effect with @sleekstack/db, on SQLite or Postgres, with migrations, transactions, factories and seeders.
 ---
 
-`@sleekstack/db` is the app's SQL database, built on `effect/sql`. `Db` is its service Tag (`effect/sql`'s `SqlClient`): a server service declares it and writes SQL as tagged templates, whose values are always bound as parameters. `sqlite(options)` is the Layer of `Db` over Node's built-in `node:sqlite`, so there is no native module to install.
+`Db` is the SQL database service of `@sleekstack/db`, built on `effect/sql`'s `SqlClient`. Server Services use `Db` to run both Drizzle statements and tagged SQL templates. `sqlite(options)` is the Layer of `Db` over Node's built-in `node:sqlite`, so there is no native module to install.
 
 ## The database Layer
 
@@ -21,9 +21,18 @@ The app keeps one migration per file under `migrations/`, and `migrationsFrom` k
 
 `sleekstack db:migrate` runs the pending migrations without starting the server, and `sleekstack db:fresh` drops every table (`dropAllTables`) and migrates from nothing.
 
+## Review an article Migration with Drizzle Kit
+
+Conduit uses Drizzle Kit only during development. `pnpm --filter realworld db:generate` compares `sqliteSchema` and `pgSchema` in `modules/shared/services/article-schema.ts` with `apps/realworld/drizzle/baseline.json`. It reads no database URL and executes no SQL. The baseline describes the tables used by the article queries, not every constraint in the database. The original Migrations remain authoritative.
+
+1. Add the same nullable text or integer column to both article definitions. Use a lowercase SQL name without a default. Run the command from the workspace root.
+2. Inspect the numbered file and the proposed baseline in `apps/realworld/drizzle/pending/`. Check both SQL statements and confirm that the id follows the latest Migration. The app does not load this folder. If the change needs a rename, a rebuild or other edits, stop for manual review. Never use Kit push or migrate on the app database.
+3. After approval, move the numbered file to `apps/realworld/modules/shared/services/migrations/`. Replace `drizzle/baseline.json` with the reviewed copy and remove the empty pending folder. Keep the schema, Migration and baseline together. To reject a proposal, discard only the pending files and undo the proposed schema edit.
+4. Generate again. Expect `No change`. Test the upgrade on populated copies of both databases before release. The normal `Db` runner selects the SQL for its Dialect and records the id once. Do not edit an applied Migration.
+
 ## Postgres
 
-SQLite is the default. `postgres({ url, migrations })` is the same `Db` over a Postgres pool (`@effect/sql-pg`), and `database({ url, migrations })` picks the driver by URL: Postgres for `postgres://`, else a SQLite file. The app's `DbLive` uses it, so `CONDUIT_DB` chooses the database.
+SQLite is the default. `postgres({ url, migrations })` is the same `Db` over a Postgres pool (`@effect/sql-pg`), and `database({ url, migrations })` picks the Dialect by URL: Postgres for `postgres://`, else a SQLite file. The app's `DbLive` uses it, so `CONDUIT_DB` chooses the database.
 
 Most SQL is the same in both. Where the dialects differ, `sql.onDialectOrElse({ pg, orElse })` picks the statement:
 
@@ -46,15 +55,49 @@ The same article round trip runs on SQLite and, when `CONDUIT_TEST_POSTGRES_URL`
 
 ## Queries
 
-A service lists `Db` among its dependencies, or reads it with `yield* Db`. A query is an Effect of its rows; `sql<Row>` types them. `sql.insert(record)` and `sql.update(record)` write a record's columns, `sql(name)` is an identifier, and a template inside another is a fragment, as in the comment's shared `select`:
+Conduit uses `drizzle-orm` 0.45.4 to build typed queries for articles, comments and identity. The queries and table definitions stay in server-only `services/` folders. The definitions map the existing SQLite and Postgres tables without changing the database or its Migrations. The shared [Models](/docs/models#model-schemas) describe what callers can read and write. Model Adapter operations delegate to the app. They do not generate SQL or change the database schema. `push` changes only the Identity Map.
+
+A service declares `Db` as a dependency or reads it with `yield* Db`. Choose `sqliteBuilder` or `pgBuilder` for its Dialect. Pass the statement to `drizzleStatement`, which calls `toSQL()`. `Db` executes the SQL with bound parameters in the current transaction. Drizzle result decoders do not run, so use SQL column names and give computed fields explicit aliases.
+
+Conduit still uses tagged SQL templates for specialized operations such as replacing tag links, incrementing article views and revoking sessions. `sql<Row>` types the rows and binds values as parameters. For example, `saveDraft` uses `sql.insert(record)` and `sql.update(record)` in one statement.
+
+A query can fail with `SqlError`. Conduit treats unexpected failures as defects (`Effect.orDie`). It handles known conflicts separately, for example by retrying a taken article slug or returning a `ValidationError` for a taken username.
+
+### Article queries with Drizzle
+
+`Article.schema` includes the author's `Profile`. The `articles` table stores `author_id`, so the query joins `users` to load the author. The [Article Model Adapter](/docs/models#model-adapter) sends `Article.where` through `ArticlesApi.list` to `Articles.list`. The Server Service still applies its paging rules and returns the page with `articlesCount`. For an article column change, update both table definitions and [review the Migration](/docs/database#review-an-article-migration-with-drizzle-kit).
+
+<include>../../../realworld/modules/shared/services/article-schema.ts</include>
+
+`Articles.list` filters before paging. It sorts by publication time and id in the same direction. The default is newest first. A service caller can pass `asc` as the second argument. The page query joins the author and collects tag names per article. A second query counts all matches, even past the last page. Neither shared authors nor extra tags add a query.
+
+<include>../../../realworld/modules/articles/services/article-queries.ts</include>
+
+### Comment queries with Drizzle
+
+`comment-schema.ts` maps `comments` for both Dialects. It references the `articles` and `users` tables in `article-schema.ts`.
+
+<include>../../../realworld/modules/shared/services/comment-schema.ts</include>
+
+`selectComments` joins each comment to its author and checks whether the viewer follows that author. The service uses the same query to list comments and to read back a new comment by id.
+
+For a delete, `selectCommentOwner` looks up the comment by article id and comment id. The service checks the viewer against the author. The delete statement checks all three ids again so it cannot delete a comment that now belongs to another author or article.
+
+<include>../../../realworld/modules/comments/services/comment-queries.ts</include>
 
 <include>../../../realworld/modules/comments/services/comments.ts</include>
 
-A query fails with `SqlError`. The app treats it as a defect (`Effect.orDie`), so the errors an RPC method or a Controller declares stay its own; it catches the one failure it expects, a `UNIQUE` constraint, and answers with a `ValidationError` instead.
+### Identity queries with Drizzle
+
+The identity module reuses `users` and `follows` from `article-schema.ts` for user lookups, account writes and follow changes.
+
+<include>../../../realworld/modules/identity/services/identity-queries.ts</include>
 
 ## Transactions
 
-`sql.withTransaction(effect)` runs `effect` in one transaction, committed when it succeeds and rolled back when it fails. No other query runs while it is open. The app publishes an article with its tags in one, retrying the insert with the next free slug when the title's is taken:
+`transaction(sql)(effect)` runs `effect` in one transaction, committed when it succeeds and rolled back when it fails. No other query runs while it is open. Every SQL failure inside it is a defect, so it adds no error to the service's signature. Conduit runs the Drizzle article write and the SQL tag changes in the same transaction. A failed tag link rolls back both. An empty tag list removes the links. The service checks ownership before edits and deletes.
+
+A write that a unique index may refuse runs through `unique(effect)`. Its refusal fails as `UniqueViolation` with the `table` and `column` on both Dialects; any other SQL failure is a defect. Registration turns a refused email or username into a `has already been taken` field error, so two concurrent sign-ups with one email get 422, not 500. `uniqueSlug(sql, slugify(title), write, { reserved })` retries `write` with `x-2`, `x-3` until the slug's unique index accepts it, each attempt in a savepoint:
 
 <include>../../../realworld/modules/articles/services/articles.ts</include>
 

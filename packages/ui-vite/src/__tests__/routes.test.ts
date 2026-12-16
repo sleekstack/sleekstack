@@ -396,9 +396,10 @@ export const guard = loader('guard', Schema.String, redirect('/b'))
       decodeURIComponent((await handle(app, new Request(`http://x.test${p}`))).headers.get(HEAD_HEADER) ?? '')
     expect(await head('/')).toBe('<title>Site</title><meta name="description" content="All of it">')
     expect(await head('/about')).toBe(
-      '<title>About</title><meta name="description" content="All of it"><link rel="canonical" href="/about">' +
-        // Open Graph defaults come from the page's own metadata, not its layouts'.
-        '<meta property="og:title" content="About"><meta property="og:type" content="website">',
+      '<title>About</title><meta name="description" content="All of it"><link rel="canonical" href="http://x.test/about">' +
+        // Open Graph defaults come from the page's own metadata, not its layouts'; og:url from its canonical URL.
+        '<meta property="og:title" content="About"><meta property="og:type" content="website">' +
+        '<meta property="og:url" content="http://x.test/about">',
     )
   })
 

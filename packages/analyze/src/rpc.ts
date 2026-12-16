@@ -24,7 +24,7 @@ import {
 import { genOf, type MethodSchema, NotSerializable, ServerOnlyReference, Unreadable } from './typeSchema'
 
 const RPC_FILE = /\.rpc\.ts$/
-const OPTIONS: ReadonlySet<string> = new Set(['wrap'])
+const OPTIONS: ReadonlySet<string> = new Set(['wrap', 'options'])
 const NAME = /^[A-Za-z][A-Za-z0-9]*$/
 const CLIENT = 'virtual:sleek/rpc'
 
@@ -107,7 +107,7 @@ export function analyzeRpc(opts: {
         ? checker.getTypeArguments(ret as ts.TypeReference)
         : []
     if (success && isResponse(success)) return shape(sig.type!, 'returns a Response; an RPC method returns its value')
-    const read = readSignature({ program, checker, root, ...appDirs }, sig, {})
+    const read = readSignature({ program, checker, root, ...appDirs }, sig, { returns: 'inferred' })
     if (read instanceof ServerOnlyReference)
       return void report(
         'ServerFileInClientGraph',
@@ -156,11 +156,15 @@ export function analyzeRpc(opts: {
     const under = path.relative(serverDir, sf.fileName)
     return !path.isAbsolute(under) && under.split(/[\\/]/)[0] !== '..'
   }
-  for (const sf of sources.filter((s) => inServerDir(s) && !RPC_FILE.test(s.fileName) && !TEST_FILE.test(rel(s))))
+  // The server directory's own `_defaults.ts` holds the `wrap` around every RPC File's methods.
+  const isDefaults = (sf: ts.SourceFile) => /^_defaults\.[cm]?tsx?$/.test(path.relative(serverDir, sf.fileName))
+  for (const sf of sources.filter(
+    (s) => inServerDir(s) && !RPC_FILE.test(s.fileName) && !isDefaults(s) && !TEST_FILE.test(rel(s)),
+  ))
     report(
       'ServerFileShape',
       sf,
-      `"${rel(sf)}" is in the server directory, which holds only RPC Files (*.rpc.ts); move it into a module's services/ folder`,
+      `"${rel(sf)}" is in the server directory, which holds only RPC Files (*.rpc.ts) and its _defaults.ts; move it into a module's services/ folder`,
     )
 
   for (const sf of sources.filter((s) => RPC_FILE.test(s.fileName))) {

@@ -21,7 +21,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@effect/sql-pg": "^4.2.1"
+    "@effect/sql-pg": "^4.2.1",
+    "drizzle-orm": "0.45.4"
   },
   "peerDependencies": {
     "effect": "^4.2.1"

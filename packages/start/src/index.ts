@@ -19,13 +19,16 @@ export type {
   ControllerOptions,
   DiscoveredApp,
   DiscoveredService,
+  FormFeedbackRule,
+  RpcMethodOptions,
+  RpcOptions,
   RpcWrap,
   Wrap,
 } from './app'
 export { type OpenApiDocument, type OpenApiOptions, openApi, openApiJson, openApiOf, openApiViewer } from './openapi'
 export { serviceLayer } from './rpc'
 export type { GeneratedMethods, GeneratedServiceShape } from './rpc'
-export { BodyTooLarge, InvalidPathEncoding, MethodNotAllowed, UnsupportedMediaType } from './controller'
+export { BodyTooLarge, InvalidPathEncoding, MethodNotAllowed, statusOf, UnsupportedMediaType } from './controller'
 export type { Method } from './controller'
 export type { MultipartMethod } from './serverFn'
 export {
@@ -44,3 +47,6 @@ export type { CookieJar, CookieOptions, RequestServices } from './services'
 export { DecodeError, readBody } from './wire'
 export { accessors, Controller, Service } from './class'
 export type { Accessors, Call, ControllerMethodsOf, Gen } from './class'
+
+/** A local path as an absolute URL on the site's public origin: the router's, for Controllers. */
+export { absoluteUrl } from '@sleekstack/router'

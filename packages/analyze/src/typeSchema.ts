@@ -157,6 +157,8 @@ export const methodSchema = (
     readonly success: ts.Type
     readonly error: ts.Type | undefined
     readonly written: ts.SignatureDeclaration
+    /** With no written return type, read the success Schema from the inferred `A`. */
+    readonly inferSuccess?: boolean
   },
 ): MethodSchema<TypeSchema | undefined> | NotSerializable | Unreadable => {
   const { program, checker } = ctx
@@ -200,9 +202,33 @@ export const methodSchema = (
       ? decl.parent.parent
       : undefined
   }
-  const isReference = (n: ts.Node): n is ts.TypeReferenceNode => !!schemaNamespaceOf(n)
+  /** The `X` of `typeof X.Type`. */
+  const typeOfQuery = (n: ts.Node): ts.Identifier | undefined =>
+    ts.isTypeQueryNode(n) &&
+    ts.isQualifiedName(n.exprName) &&
+    n.exprName.right.text === 'Type' &&
+    ts.isIdentifier(n.exprName.left)
+      ? n.exprName.left
+      : undefined
+  /** The `X` of a type alias `type A = typeof X.Type` without type parameters that `n` names, from any file. */
+  const typeAliasTarget = (n: ts.Node): ts.Identifier | undefined => {
+    if (!ts.isTypeReferenceNode(n) || n.typeArguments) return undefined
+    const sym = checker.getSymbolAtLocation(n.typeName)
+    const decl = (sym && sym.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(sym) : sym)?.declarations?.find(
+      ts.isTypeAliasDeclaration,
+    )
+    return decl && !decl.typeParameters ? typeOfQuery(decl.type) : undefined
+  }
+  /** The Schema `X` that `n` reads: `Schema.Schema.Type<typeof X>`, `typeof X.Type`, or an alias of the latter. */
+  const referenceTarget = (n: ts.Node) => typeOfQuery(n) ?? typeAliasTarget(n)
+  const isReference = (n: ts.Node): n is ts.TypeReferenceNode | ts.TypeQueryNode =>
+    !!schemaNamespaceOf(n) || !!referenceTarget(n)
+  // `Schema.Top`, to check that a referenced value is a Schema.
+  const schemaModule = program
+    .getSourceFiles()
+    .find((f) => /\/effect\/dist\/Schema\.d\.ts$/.test(f.fileName.replace(/\\/g, '/')))
   /** The references written in `n`, through every type alias of the signature's file (generic ones included). */
-  const referencesIn = (n: ts.Node, found = new Set<ts.TypeReferenceNode>(), seen = new Set<ts.Node>()) => {
+  const referencesIn = (n: ts.Node, found = new Set<ts.TypeNode>(), seen = new Set<ts.Node>()) => {
     if (isReference(n)) return found.add(n)
     const alias = aliasOf(n)
     if (alias && !seen.has(alias)) referencesIn(alias.type, found, seen.add(alias))
@@ -223,15 +249,19 @@ export const methodSchema = (
         })?.name
       : undefined
   }
-  const referenceOf = (n: ts.TypeReferenceNode, at: string): TypeSchema => {
+  const referenceOf = (n: ts.TypeReferenceNode | ts.TypeQueryNode, at: string): TypeSchema => {
     const cannot = (why: string): never => {
       throw new Unreadable(n, `reads ${at} from a Schema reference ${why}`)
     }
-    const [query, ...rest] = n.typeArguments ?? []
-    if (!query || rest.length || !ts.isTypeQueryNode(query) || !ts.isIdentifier(query.exprName))
-      return cannot('that is not `Schema.Schema.Type<typeof X>` with `X` a name')
-    const name = query.exprName.text
-    const local = checker.getSymbolAtLocation(query.exprName)
+    const written = (): ts.Identifier => {
+      const [query, ...rest] = n.typeArguments ?? []
+      if (!query || rest.length || !ts.isTypeQueryNode(query) || !ts.isIdentifier(query.exprName))
+        return cannot('that is not `Schema.Schema.Type<typeof X>` with `X` a name')
+      return query.exprName
+    }
+    const id = schemaNamespaceOf(n) ? written() : referenceTarget(n)!
+    const name = id.text
+    const local = checker.getSymbolAtLocation(id)
     const target = local && (local.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(local) : local)
     const decl = target?.valueDeclaration
     if (!target || !decl) return cannot(`to "${name}", which has no value`)
@@ -249,9 +279,8 @@ export const methodSchema = (
     const exported = exportName(sf, target)
     if (!exported) return cannot(`to "${name}", which "${file}" does not export as a value`)
     // `Schema.Top`: a Schema of any type, `never` included.
-    const all = checker
-      .getSymbolAtLocation(schemaNamespaceOf(n)!.getSourceFile())
-      ?.exports?.get(ts.escapeLeadingUnderscores('Top'))
+    const namespace = schemaNamespaceOf(n)?.getSourceFile() ?? schemaModule
+    const all = namespace && checker.getSymbolAtLocation(namespace)?.exports?.get(ts.escapeLeadingUnderscores('Top'))
     if (!all || !checker.isTypeAssignableTo(checker.getTypeOfSymbol(target), checker.getDeclaredTypeOfSymbol(all)))
       return cannot(`to "${name}", which is not a Schema`)
     return { kind: 'ref', file, name: exported }
@@ -408,7 +437,11 @@ export const methodSchema = (
       if (referencesIn(n).size) unfollowable(n)
     return {
       input: m.input ? convert(m.input, 'input', m.written.parameters[0]?.type) : { kind: 'void' },
-      success: written && convert(m.success, 'success', effect?.typeArguments?.[0]),
+      success: written
+        ? convert(m.success, 'success', effect?.typeArguments?.[0])
+        : m.inferSuccess
+          ? convert(m.success, 'success')
+          : undefined,
       error: m.error ? errorOf(m.error) : [],
     }
   } catch (e) {

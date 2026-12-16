@@ -54,7 +54,7 @@ export interface PageStore {
 
 /** `start`'s page cache: signed-out renders of the pages with `revalidate` or `staticParams`, shared between visitors. */
 export interface PageCacheOptions {
-  /** Single-site origin for anonymous renders and keys. Locale domains take precedence. */
+  /** Single-site origin for anonymous renders and keys. Default `start`'s `origin`. Locale domains take precedence. */
   readonly origin?: string
   /** Maps each Locale to its Base for preparation, e.g. `{ en: '', de: '/de' }`. Defaults to unprefixed paths only. */
   readonly prerenderLocales?: Readonly<Record<string, string>>

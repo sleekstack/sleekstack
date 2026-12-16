@@ -2,7 +2,7 @@
 
 **Feature Branch**: `effect-4` (existing branch)
 **Created**: 2026-12-13
-**Status**: Conditional draft (blocked until 10.1 approves adoption)
+**Status**: Approved 2026-12-15 after the positive 032 trial and explicit adoption approval
 **Input**: [Roadmap 10.3](../../ROADMAP.md#phase-10-server-orm-and-client-collections). Read a Conduit article page with its authors and tags without adding work for each article.
 
 ## User Scenarios & Testing *(mandatory)*

@@ -2,7 +2,7 @@
 
 Full-stack TypeScript on [Effect](https://effect.website). Components, loaders, server methods and HTTP handlers are all Effects, so their services and errors are typed from the page down to the database, and `sleekstack check` reports what would fail before the app runs.
 
-[`apps/realworld`](apps/realworld/README.md) is the reference app: the [RealWorld](https://github.com/realworld-apps/realworld) "Conduit" spec built end to end, over `node:sqlite`. The docs follow it file by file.
+[`apps/realworld`](apps/realworld/README.md) is the reference app: the [RealWorld](https://github.com/realworld-apps/realworld) "Conduit" spec built on SQLite by default or Postgres. Conduit uses [Drizzle for article queries and Migration review](apps/docs/content/docs/database.mdx). Authors can [preview a Saved draft](apps/docs/content/docs/forms.mdx#preview-the-last-save) without publishing it.
 
 ```sh
 pnpm install
@@ -17,11 +17,11 @@ pnpm --filter docs dev          # the docs site
 | [`@sleekstack/core`](packages/core/README.md)         | Atoms, `Result` and the `AtomStore`                                  |
 | [`@sleekstack/ui`](packages/ui/README.md)             | Components as Effects, JSX, hooks, hydration, responsive AVIF and WebP images, streamed head updates and render outcomes    |
 | [`@sleekstack/router`](packages/router/README.md)     | File routes, Loaders, `Link`, Locale domains and segments, Loading pages, retry, streamed Metadata, path-matched Slots and `onPageShown` for article views                              |
-| [`@sleekstack/model`](packages/model/README.md)       | Records in an Identity Map, and Drafts for forms                     |
+| [`@sleekstack/model`](packages/model/README.md)       | Models with shared Effect Schemas and validation, Records in an Identity Map, shared `find` calls that respect `push` and `evict`, and Drafts for forms |
 | [`@sleekstack/query`](packages/query/README.md)       | TanStack Query with Effect query functions                           |
 | [`@sleekstack/start`](packages/start/README.md)       | RPC Files, Layer Files, multipart Form fallback, Form feedback, After-work, Controllers with OpenAPI summaries and error responses, path-scoped Middleware, conditional request rules, [runtime Public variables](apps/docs/content/docs/config.mdx#public-variables) and Shared pages with localized prerendering, streamed first delivery, complete replay and optional background refresh. Prepares signed-out Pages for export |
 | [`@sleekstack/auth`](packages/auth/README.md)         | Password hashes, signed tokens, the session cookie, policies, one-time links             |
-| [`@sleekstack/db`](packages/db/README.md)             | The SQL database on `@effect/sql`: `Db`, SQLite or Postgres, migrations, factories, seeders |
+| [`@sleekstack/db`](packages/db/README.md)             | `Db` on `@effect/sql` for SQLite or Postgres, Drizzle statement builders, Migrations, factories and seeders |
 | [`@sleekstack/observability`](packages/observability/README.md) | Health checks and OpenTelemetry tracing; request logs are in `start` |
 | [`@sleekstack/cache`](packages/cache/README.md) | `Cache` in memory or the database, TTL, conditional writes for prerendered pages, Cache tags across languages, coordinated refresh, Snapshot publication checks and rate limits |
 | [`@sleekstack/events`](packages/events/README.md) | Events as Schema classes, an in-process bus, listeners as Layer Files |
@@ -29,15 +29,15 @@ pnpm --filter docs dev          # the docs site
 | [`@sleekstack/mail`](packages/mail/README.md) | `Mailer` with JSX bodies; SMTP, log (with previews) and memory transports |
 | [`@sleekstack/notifications`](packages/notifications/README.md) | Notifications to an inbox in the database and by mail, read and unread |
 | [`@sleekstack/storage`](packages/storage/README.md) | Files on disk, multipart Uploads with file and body limits, signed URLs, AVIF and WebP Image sizes for Article covers and optional resizing of Linked avatars from approved HTTPS origins |
-| [`@sleekstack/realtime`](packages/realtime/README.md) | Server-Sent Events with in-memory or Postgres Channels |
+| [`@sleekstack/realtime`](packages/realtime/README.md) | Server-Sent Events with process-local Channels or optional Postgres signals. The bell reads the saved inbox. |
 | [`@sleekstack/pacer`](packages/pacer/README.md) | TanStack Pacer for components: `useDebouncer`, `useThrottler` |
 | [`@sleekstack/virtual`](packages/virtual/README.md) | TanStack Virtual for components: `useWindowVirtualizer` |
 | [`@sleekstack/table`](packages/table/README.md) | `useTable` binds TanStack Table to the UI. My articles uses Components and functions inside native table cells. |
 | [`@sleekstack/ranger`](packages/ranger/README.md) | TanStack Ranger for components: `useRanger` |
-| [`@sleekstack/i18n`](packages/i18n/README.md) | Catalogs checked against a Schema, plurals, dates, numbers, Locale domain selection, exact Language choices and `Accept-Language` negotiation |
+| [`@sleekstack/i18n`](packages/i18n/README.md) | Catalogs checked against a Schema, plurals, dates, numbers, Locale domain selection, exact Language choices and `Accept-Language` negotiation, and the Locale segment switch and Middleware step (`/server`) |
 | [`@sleekstack/runtime`](packages/runtime/README.md)   | The Effect runtime `start` runs on                                   |
 | [`@sleekstack/ui-vite`](packages/ui-vite/README.md)   | File routes, server modules, complete check reports in the Error overlay, supplied Font subsets and generated Touch icons                 |
-| [`@sleekstack/testing`](packages/testing/README.md)   | `flush` for page tests                                               |
+| [`@sleekstack/testing`](packages/testing/README.md)   | `flush` for page tests, and `browser` for a browser over the real app |
 | [`@sleekstack/analyze`](packages/analyze/README.md)   | The static analyzer behind `sleekstack check`                        |
 | [`sleekstack`](packages/cli/README.md)                | The CLI: `sleekstack check`, `sleekstack explain <CODE>`, `sleekstack prerender [origin]`, `sleekstack build` and [`sleekstack export`](apps/docs/content/docs/export.mdx) for read-only Snapshots |
 

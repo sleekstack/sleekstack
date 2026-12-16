@@ -27,6 +27,8 @@ A notification usually follows an [event](/docs/events). The app queues a [job](
 
 The bell starts with the unread count from the root layout's Loader. The [live stream](/docs/realtime#following-a-channel) reads the count again when the browser connects or reconnects. This restores the correct count even if the browser missed a Notification.
 
+The saved inbox determines the count, not the last message. A Postgres publication times out after two seconds. A failed publication does not repeat the insert or Mail and does not undo a read. The next successful snapshot restores the current count, including zero.
+
 The inbox page lists the Notifications and lets the viewer mark them all as read:
 
 <include>../../../realworld/app/(guarded)/notifications/page.tsx</include>

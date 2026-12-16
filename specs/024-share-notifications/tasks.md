@@ -41,7 +41,7 @@
 - [X] T016 [US1] Integrate the existing `packages/notifications/src/notifications.ts` inbox with the snapshot in `apps/realworld/app/live/notifications/route.ts`. Run `asViewer` and `requireViewer` on every open, return empty 401 on failure and derive the Channel only from `data-model.md` `viewer.id`. Reuse the existing inbox insert and row mapping unchanged for `data-model.md` `sleek_notifications.id`, `data-model.md` `sleek_notifications.kind`, `data-model.md` `sleek_notifications.text`, `data-model.md` `sleek_notifications.url` and `data-model.md` `sleek_notifications.created_at`. Keep row details out of SSE. Capture Notifications and use unread over `data-model.md` `sleek_notifications.recipient` and `data-model.md` `sleek_notifications.read_at`. Ignore query selectors.
 - [X] T017 [US1] Implement saved-inbox seeding and independent row checks for the built scenario in `apps/realworld/test/build.test.ts` using `data-model.md` `sleek_notifications.id`, `data-model.md` `sleek_notifications.recipient`, `data-model.md` `sleek_notifications.kind`, `data-model.md` `sleek_notifications.text`, `data-model.md` `sleek_notifications.url`, `data-model.md` `sleek_notifications.created_at` and `data-model.md` `sleek_notifications.read_at`. Trigger the live change through `apps/realworld/modules/identity/services/notify-followed.tsx`, not direct broker publication. Keep private fields out of SSE.
 - [X] T018 [US1] Bind `follow` to the sign-in lifetime in `apps/realworld/modules/shared/live.ts` and `apps/realworld/app/layout.tsx` using `data-model.md` `Bell.generation`, `data-model.md` `Bell.source` and `data-model.md` `Bell.count`. Decode safe nonnegative integers, retire old sources and values before a viewer switch, ignore late callbacks and fall back only to the current viewer's Loader.
-- [ ] T019 [US1] Run T007–T011 including the shared delivery commands in `specs/024-share-notifications/quickstart.md`. Verify T010's test trace: the barrier acknowledges confirmed LISTEN and completed initial and confirmation refreshes for both streams before the Worker follow is queued. Require Ada's 2 from the Worker publication before any safety read or reconnect. Fail on missing evidence or a second web-side Worker. Treat absent broker coverage as unverified.
+- [X] T019 [US1] Run T007–T011 including the shared delivery commands in `specs/024-share-notifications/quickstart.md`. Verify T010's test trace: the barrier acknowledges confirmed LISTEN and completed initial and confirmation refreshes for both streams before the Worker follow is queued. Require Ada's 2 from the Worker publication before any safety read or reconnect. Fail on missing evidence or a second web-side Worker. Treat absent broker coverage as unverified.
 
 **Checkpoint**: SC-001 passes with direct HTTP access checks and browser lifecycle evidence. The broker remains optional.
 
@@ -53,17 +53,17 @@
 
 ### Tests for User Story 2
 
-- [ ] T020 [P] [US2] Test first-read races, serialized and coalesced updates, distinct counts, failed reads, timer cancellation and publisher-only loss with controlled time in `packages/realtime/src/__tests__/realtime.test.ts`.
-- [ ] T021 [P] [US2] In `packages/realtime/src/__tests__/postgres.test.ts`, interrupt only the isolated test listener. Hold re-LISTEN behind a barrier and test confirmed recovery, repeated failures, bounded retry, cancellation during backoff and released pool capacity.
-- [ ] T022 [P] [US2] Add both outage sequences to `apps/realworld/test/build.test.ts` using the 023 children. Keep SSE open for broker loss, prevent periodic reads from masking recovery, inject stale publications and compare the first recovered frame to the saved count, including zero.
-- [ ] T023 [P] [US2] Verify broker publish failure cannot repeat a committed insert or Mail, erase saved Notifications or undo markAllRead in `packages/notifications/src/__tests__/notifications.test.tsx`.
+- [X] T020 [P] [US2] Test first-read races, serialized and coalesced updates, distinct counts, failed reads, timer cancellation and publisher-only loss with controlled time in `packages/realtime/src/__tests__/realtime.test.ts`.
+- [X] T021 [P] [US2] In `packages/realtime/src/__tests__/postgres.test.ts`, interrupt only the isolated test listener. Hold re-LISTEN behind a barrier and test confirmed recovery, repeated failures, bounded retry, cancellation during backoff and released pool capacity.
+- [X] T022 [P] [US2] Add both outage sequences to `apps/realworld/test/build.test.ts` using the 023 children. Keep SSE open for broker loss, prevent periodic reads from masking recovery, inject stale publications and compare the first recovered frame to the saved count, including zero.
+- [X] T023 [P] [US2] Verify broker publish failure cannot repeat a committed insert or Mail, erase saved Notifications or undo markAllRead in `packages/notifications/src/__tests__/notifications.test.tsx`.
 
 ### Implementation for User Story 2
 
-- [ ] T024 [US2] Implement the recovery fixture in `apps/realworld/test/build.test.ts` per [data-model.md recovery example](data-model.md#recovery-example). Scope the test-only update by `data-model.md` `sleek_notifications.id` and `data-model.md` `sleek_notifications.recipient`, setting `data-model.md` `sleek_notifications.read_at`. Use markAllRead for the zero run. Do not add a public method.
-- [ ] T025 [US2] Recover failed listener queues in `packages/realtime/src/postgres.ts` per `data-model.md` `Listener.state`. Release each failed scope, retry transient outages with the contract's capped backoff and refresh active subscriptions after confirmation. Bound publish to two seconds, log sanitized transport failures and preserve interruption without replaying the write.
-- [ ] T026 [US2] Complete the read loop for `data-model.md` `Bell.readInFlight` and `data-model.md` `Bell.refreshPending` in `packages/realtime/src/realtime.ts`: merge readiness, publication and configurable 30-second fallback triggers, serialize reads with a trailing refresh, suppress duplicates and end on read failure for authenticated reconnect. Never install a delayed payload as state.
-- [ ] T027 [US2] Run both outage variants and publisher-only failure from `specs/024-share-notifications/quickstart.md` with T020–T023. Verify no reload, no extra write, no stale regression and no leaked subscriptions.
+- [X] T024 [US2] Implement the recovery fixture in `apps/realworld/test/build.test.ts` per [data-model.md recovery example](data-model.md#recovery-example). Scope the test-only update by `data-model.md` `sleek_notifications.id` and `data-model.md` `sleek_notifications.recipient`, setting `data-model.md` `sleek_notifications.read_at`. Use markAllRead for the zero run. Do not add a public method.
+- [X] T025 [US2] Recover failed listener queues in `packages/realtime/src/postgres.ts` per `data-model.md` `Listener.state`. Release each failed scope, retry transient outages with the contract's capped backoff and refresh active subscriptions after confirmation. Bound publish to two seconds, log sanitized transport failures and preserve interruption without replaying the write.
+- [X] T026 [US2] Complete the read loop for `data-model.md` `Bell.readInFlight` and `data-model.md` `Bell.refreshPending` in `packages/realtime/src/realtime.ts`: merge readiness, publication and configurable 30-second fallback triggers, serialize reads with a trailing refresh, suppress duplicates and end on read failure for authenticated reconnect. Never install a delayed payload as state.
+- [X] T027 [US2] Run both outage variants and publisher-only failure from `specs/024-share-notifications/quickstart.md` with T020–T023. Verify no reload, no extra write, no stale regression and no leaked subscriptions.
 
 **Checkpoint**: SC-002 passes independently of a later notification or browser reload.
 
@@ -75,23 +75,34 @@
 
 ### Tests for User Story 3
 
-- [ ] T028 [P] [US3] Extend memory driver cases in `packages/realtime/src/__tests__/realtime.test.ts` with snapshot reconnect, zero, follower isolation and cancellation using the same assertions as the shared driver.
-- [ ] T029 [P] [US3] Add the independent default scenario to `apps/realworld/test/server.test.ts`. Assert no broker acquisition when the URL is absent, including when the inbox uses Postgres. Test invalid explicit settings separately without leaking the URL.
+- [X] T028 [P] [US3] Extend memory driver cases in `packages/realtime/src/__tests__/realtime.test.ts` with snapshot reconnect, zero, follower isolation and cancellation using the same assertions as the shared driver.
+- [X] T029 [P] [US3] Add the independent default scenario to `apps/realworld/test/server.test.ts`. Assert no broker acquisition when the URL is absent, including when the inbox uses Postgres. Test invalid explicit settings separately without leaking the URL.
 
 ### Implementation for User Story 3
 
-- [ ] T030 [US3] Integrate the local subscription path in `packages/realtime/src/realtime.ts` using memory PubSub and the common snapshot path from T015 and T026. Preserve initial synchronization without requiring a broker readiness event or opening a network connection.
-- [ ] T031 [US3] Exercise the default Layer selection in `apps/realworld/modules/shared/services/realtime.layer.ts` via the local baseline in `specs/024-share-notifications/quickstart.md`. Run T028–T029 with broker settings removed and compare recipient and reconnect outcomes against T019 and T027.
+- [X] T030 [US3] Integrate the local subscription path in `packages/realtime/src/realtime.ts` using memory PubSub and the common snapshot path from T015 and T026. Preserve initial synchronization without requiring a broker readiness event or opening a network connection.
+- [X] T031 [US3] Exercise the default Layer selection in `apps/realworld/modules/shared/services/realtime.layer.ts` via the local baseline in `specs/024-share-notifications/quickstart.md`. Run T028–T029 with broker settings removed and compare recipient and reconnect outcomes against T019 and T027.
 
 **Checkpoint**: SC-003 passes locally without messaging infrastructure and on the opt-in driver in its separate test run.
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
 - [ ] T032 [P] Document optional configuration, trusted session-capable broker, process pairing, payload limit and outage behavior in `apps/realworld/.env.example`, `apps/docs/content/docs/realtime.mdx`, `apps/docs/content/docs/notifications.mdx` and `apps/docs/content/docs/deploy.mdx`. Use realworld `<include>` samples only. Keep the example disabled by default.
-- [ ] T033 [P] Update capability tables in `README.md`, `apps/realworld/README.md`, `packages/realtime/README.md` and `packages/notifications/README.md`. Distinguish memory scope, best-effort broker signals and saved inbox state.
-- [ ] T034 Include the server subpath in `apps/docs/scripts/generate-api.mjs`, run `pnpm --filter docs generate:api` and verify `apps/docs/test/guides.test.ts`. Do not hand-edit generated pages.
-- [ ] T035 Run all local, broker and release checks in `specs/024-share-notifications/quickstart.md`, including `apps/realworld/test/architecture.test.ts`. Report failures and skips separately. Do not count absent Postgres coverage as a pass.
+- [X] T033 [P] Update capability tables in `README.md`, `apps/realworld/README.md`, `packages/realtime/README.md` and `packages/notifications/README.md`. Distinguish memory scope, best-effort broker signals and saved inbox state.
+- [X] T034 Include the server subpath in `apps/docs/scripts/generate-api.mjs`, run `pnpm --filter docs generate:api` and verify `apps/docs/test/guides.test.ts`. Do not hand-edit generated pages.
+- [X] T035 Run all local, broker and release checks in `specs/024-share-notifications/quickstart.md`, including `apps/realworld/test/architecture.test.ts`. Report failures and skips separately. Do not count absent Postgres coverage as a pass.
 - [ ] T036 After all checkpoints and release checks pass, close 8.7 and update only the shared broker limitation of 1.15 in `ROADMAP.md`. Leave WebSockets out of scope.
+
+## Verification record
+
+- T020–T026 and T028–T030: Implemented the snapshot, listener and Worker recovery cases. The controlled transport verifies retry, timeout and cancellation. The local driver tests cover isolation, reconnect, stale signals and zero counts. The live checks below exercise both the Worker outage fixture and the listener.
+- T033–T034: Updated package and app references. The API generator discovers `@sleekstack/realtime/postgres` through the package exports. Generation produced `api/realtime/postgres.md`. All four guide checks passed.
+- T019: With explicit approval for this test only, used a fresh loopback-only PostgreSQL 17.12 container on a random port with Node 24.21.0. Verified the database identity before running. Both streams finished their initial and confirmation reads. Ada received `publication → read:2 → idle` while Ben stayed at 3. No safety read, reconnect or second Worker intervened.
+- T027: Both browser and broker outage cases recovered the saved count of 2 or 0. Stale and duplicate signals did not change the result. The Postgres suite passed 9 tests and the guarded build and live run passed 28. All eight broker cases ran without skips. No sessions remained and the container was removed.
+- T031: With broker settings removed, the local server and live suites passed 45 tests, memory Realtime passed 10 and Notifications passed 5. Both drivers preserved recipient isolation and returned the current count on reconnect.
+- T032: Guides updated. The editor restricts access to `apps/realworld/.env.example`. Verify the disabled example before closing T032. T036 waits on that example.
+
+- T035: 49 package and app tasks, Realworld Analyzer, API generation and 11 docs tasks passed. The default Realworld run passed 514 tests and skipped 11 (six optional database tests and five broker tests). The separate guarded run above covered the broker tests. No release check failed.
 
 ## Dependencies & Execution Order
 

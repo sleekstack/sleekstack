@@ -1,4 +1,4 @@
-import { notFound, redirect } from '@sleekstack/router'
+import { absoluteUrl, notFound, redirect } from '@sleekstack/router'
 import { Effect, Schema, SchemaTransformation } from 'effect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -7,8 +7,12 @@ import {
   type DiscoveredApp,
   ResponseStatus,
   start,
+  statusOf,
   type Wrap,
 } from '../index'
+
+class Gone extends Schema.TaggedError<Gone>()('Gone', {}, { httpApiStatus: 410 }) {}
+class Plain extends Schema.TaggedError<Plain>()('Plain', {}) {}
 
 // One `start` for the file: each call reconfigures the process-wide runtime.
 
@@ -90,6 +94,9 @@ const discovered: { app: DiscoveredApp } = {
       entry('/response', {
         GET: { run: () => Effect.as(ResponseStatus.set(201), new Response('raw', { status: 202 })) },
       }),
+      entry('/absolute', { GET: { run: () => absoluteUrl('/sitemap.xml') } }),
+      entry('/gone', { GET: { run: () => Effect.fail(new Gone()) } }),
+      entry('/plain', { GET: { run: () => Effect.fail(new Plain()) } }),
       entry('/bad-encode', {
         GET: { success: Schema.Struct({ n: Schema.Number }), run: () => Effect.succeed({ n: 'not a number' }) },
       }),
@@ -247,6 +254,24 @@ describe('Controller encode', () => {
 
   it('a written success Schema encodes the value: fields outside it are not sent', async () => {
     expect(await read(await json('/posts', '{"title":"a"}'))).toEqual([200, '{"title":"a"}'])
+  })
+
+  it('a Controller builds absolute URLs on the site origin', async () => {
+    expect(await read(await call('/absolute'))).toEqual([200, '"http://x.test/sitemap.xml"'])
+  })
+
+  it('an unhandled failure answers its declared status, empty; one without a status stays a 500', async () => {
+    expect([await read(await call('/gone')), await read(await call('/plain'))]).toEqual([
+      [410, ''],
+      [500, ''],
+    ])
+    expect([statusOf(new Gone()), statusOf(Gone), statusOf(new Plain()), statusOf('x'), statusOf(null)]).toEqual([
+      410,
+      410,
+      undefined,
+      undefined,
+      undefined,
+    ])
   })
 
   it('an encode failure is a defect: logged, and an empty 500', async () => {

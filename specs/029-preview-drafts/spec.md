@@ -1,8 +1,8 @@
 # Feature Specification: Author-only Saved draft preview
 
-**Feature Branch**: `effect-4` (existing branch)
+**Feature Branch**: `develop` (existing branch)
 **Created**: 2026-12-13
-**Status**: Conditional draft (blocked)
+**Status**: Approved by author preview request, 2026-12-15. Static export prerequisite 022 completed.
 **Input**: Roadmap 9.5. Let authors read unpublished text as an article without changing what readers see.
 **Start condition**: Authors need a preview of unpublished content. The existence of autosave does not establish that need.
 

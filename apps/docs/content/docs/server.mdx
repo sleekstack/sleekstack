@@ -7,7 +7,7 @@ description: RPC Files the browser calls, and Layer Files that provide the serve
 
 ## RPC Files
 
-A file named `*.rpc.ts` is a service the browser calls. Each exported function is a method: it takes one input and returns an Effect. The service is named after the file, so `comments-api.rpc.ts` is `CommentsApi`.
+A file named `*.rpc.ts` is a service the browser calls. Each exported function is a method: it takes one input and returns an Effect. The service is named after the file, so `comments-api.rpc.ts` is `CommentsApi`. Write the input's type; the return type may be left to inference, as in the comments file, since the same Schema encodes the result on the server and decodes it in the browser. Write it out when it is a contract you want to hold still, as the articles file does. A Schema's type can be written as `typeof X.Type`, or as a module's alias of it, such as `Article`.
 
 <include>../../../realworld/server/comments-api.rpc.ts</include>
 
@@ -15,7 +15,9 @@ The browser imports the service Tag from `virtual:sleek/rpc` and calls it like a
 
 <include>../../../realworld/errors.ts</include>
 
-`export const wrap` runs around every method of the file. Here it reads the session cookie and provides the viewer:
+`export const wrap` runs around every method of the file. A `wrap` in `server/_defaults.ts` runs around every method of every RPC File, outside the file's own. Here it reads the session cookie and provides the viewer:
+
+<include>../../../realworld/server/_defaults.ts</include>
 
 <include>../../../realworld/modules/identity/services/session.ts</include>
 

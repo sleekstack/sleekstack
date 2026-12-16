@@ -17,3 +17,5 @@ export {
 } from './sqlite.js'
 export { type DatabaseOptions, database, idColumn, isPostgres, type PostgresOptions, postgres } from './postgres.js'
 export { type Factory, type FactoryOptions, factory, type Seeder, seed } from './factory.js'
+export { drizzleStatement, pgBuilder, sqliteBuilder } from './drizzle.js'
+export { slugify, transaction, unique, UniqueViolation, uniqueSlug, uniqueViolation } from './unique.js'

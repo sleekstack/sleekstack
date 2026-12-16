@@ -2,53 +2,42 @@
 import { Result } from '@sleekstack/core'
 import { type DraftSpec, useDraft } from '@sleekstack/model'
 import { useThrottler } from '@sleekstack/pacer'
-import { useLoader } from '@sleekstack/router'
+import { Base, useLoader } from '@sleekstack/router'
 import { multipartPost } from '@sleekstack/start/client'
 import { Image, useLocal, useAction, useAtomValue, useEffect, useFormStatus, useRef, useSetAtom } from '@sleekstack/ui'
 import { Cause, Effect, Fiber, Option, Schema } from 'effect'
 import { ArticlesApi, DraftsApi } from 'virtual:sleek/rpc'
 import {
-  type Article,
-  type ArticleDraft,
+  Article,
+  ArticleDraft,
   type DraftRef,
   type EditorState,
-  ArticleRecord,
-  type NewArticle,
   pushWritten,
   useArticle,
+  validateNewArticle,
+  validateUpdateArticle,
 } from '../../../modules/articles'
 import { useTask } from '../../_messages'
 import { Field } from '../../../modules/shared/field'
 import { ErrorList, errorsOf, toPage } from '../../../modules/shared/form'
 import { editable, savedDraft } from '../../../modules/shared/loaders'
+import { preview } from './_preview-messages'
 
 const articleHref = (slug: string) => `/article/${encodeURIComponent(slug)}`
 
-// `tag` is the tag input, added to `tagList` with Enter; it is not sent. The server checks the required fields.
-const EditorForm = Schema.Struct({
-  title: Schema.String,
-  description: Schema.String,
-  body: Schema.String,
-  tag: Schema.String,
-  tagList: Schema.Array(Schema.String),
-})
+// `tag` is local until Enter adds it to `tagList`.
+const EditorForm = Schema.Struct({ ...ArticleDraft.fields, tag: Schema.String })
 type EditorForm = typeof EditorForm.Type
 
 // Seeded from the author's saved draft, else the article being edited, else blank (`None`).
 const EditorDraft = {
   schema: () => EditorForm,
-  create: (seed) => {
-    const a = Option.getOrNull(seed)
-    return {
-      title: a?.title ?? '',
-      description: a?.description ?? '',
-      body: a?.body ?? '',
-      tag: '',
-      tagList: a?.tagList ?? [],
-    }
-  },
-  toDto: ({ title, description, body, tagList }) => Effect.succeed({ title, description, body, tagList }),
-} satisfies DraftSpec<EditorForm, NewArticle, Option.Option<ArticleDraft>>
+  create: (seed) => ({
+    ...Article.draft.create(Option.getOrElse(seed, () => ({ title: '', description: '', body: '', tagList: [] }))),
+    tag: '',
+  }),
+  toDto: (form) => Effect.succeed(Article.draft.create(form)),
+} satisfies DraftSpec<EditorForm, ArticleDraft, Option.Option<ArticleDraft>>
 
 // Autosave: at most one save a second while the author types, the last edit always saved.
 const AUTOSAVE_MS = 1000
@@ -60,6 +49,9 @@ const AUTOSAVE_MS = 1000
  */
 const Editor = function* ({ article, saved }: { article: Article | null; saved: EditorState }) {
   const { t, failure } = yield* useTask
+  const base = yield* Base
+  const labels = yield* preview.use
+  const previewHref = `${base}/preview${saved.target ? `/${encodeURIComponent(saved.target)}` : ''}`
   const api = yield* ArticlesApi
   const drafts = yield* DraftsApi
   const runtime = yield* Effect.context<DraftsApi>()
@@ -126,23 +118,25 @@ const Editor = function* ({ article, saved }: { article: Article | null; saved: 
   const setTag = yield* useSetAtom(draft.field('tag'))
   const tagList = yield* useAtomValue(draft.field('tagList'))
   const setTags = yield* useSetAtom(draft.field('tagList'))
-  // The answer is pushed; a new title gives a new slug, a new id, so the old one is evicted.
+
   const [published, publish] = yield* useAction(() =>
     Effect.gen(function* () {
       // Save the pending edit before Publish, so a failed publish does not lose it.
       autosave.flush()
       publishing.current = true
       if (saving.current) yield* Fiber.await(saving.current)
-      const dto = yield* draft.toDto()
+      const fields = yield* draft.toDto()
       if (blocked.current) return yield* Effect.fail({ _tag: 'SaveFailed' } as const)
-      if (!reference().revision)
-        acknowledged.current = yield* drafts.save({ ...reference(), draft: { ...dto, tagList: dto.tagList ?? [] } })
+      if (!reference().revision) acknowledged.current = yield* drafts.save({ ...reference(), draft: fields })
       const editor = reference()
-      return yield* article
-        ? Effect.tap(api.update({ slug: article.slug, article: dto, editor }), (a) =>
-            Effect.andThen(pushWritten(a), a.slug === article.slug ? Effect.void : ArticleRecord.evict(article.slug)),
-          )
-        : Effect.tap(api.create({ ...dto, editor }), pushWritten)
+      if (article) {
+        const dto = yield* validateUpdateArticle(fields)
+        return yield* Effect.tap(api.update({ slug: article.slug, article: dto, editor }), (a) =>
+          pushWritten(a, article.slug),
+        )
+      }
+      const dto = yield* validateNewArticle(fields)
+      return yield* Effect.tap(api.create({ ...dto, editor }), pushWritten)
     }).pipe(
       Effect.tapError((error) =>
         Effect.sync(() => {
@@ -282,6 +276,15 @@ const Editor = function* ({ article, saved }: { article: Article | null; saved: 
                     ))}
                   </div>
                 </fieldset>
+                <a
+                  href={previewHref}
+                  target="_blank"
+                  rel="noopener"
+                  class="btn btn-outline-secondary"
+                  style="cursor:pointer;min-height:44px;max-width:100%;white-space:normal;margin-bottom:0.5rem"
+                >
+                  {labels.t('open')}
+                </a>
                 <button class="btn btn-lg pull-xs-right btn-primary" type="submit">
                   {t('editor.publish')}
                 </button>

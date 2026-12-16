@@ -1,8 +1,8 @@
 # Feature Specification: Generate reviewable Migrations with Drizzle Kit
 
-**Feature Branch**: `effect-4` (existing branch)
+**Feature Branch**: `develop` (existing branch)
 **Created**: 2026-12-13
-**Status**: Conditional draft (blocked until 10.1 approves adoption)
+**Status**: Approved for implementation by explicit maintainer request after the [positive 032 trial](../032-evaluate-drizzle-effect/decision.md).
 **Input**: [Roadmap 10.4](../../ROADMAP.md#phase-10-server-orm-and-client-collections). Turn a change to the article definition into a reviewable Migration for the existing Db runner.
 
 ## User Scenarios & Testing *(mandatory)*
@@ -63,5 +63,5 @@ As an operator, I want the existing upgrade process to keep published work avail
 
 ## Assumptions
 
-- Requires 10.1 approval. Run equivalent cases on populated SQLite and Postgres copies. The optional field is a test example, not a new product requirement.
+- Use the 033/034 table definitions. Run equivalent cases on populated SQLite and Postgres copies. The optional field is a test example, not a new product requirement.
 - Existing Migrations remain authoritative. Automatic approval, production deployment and a replacement Migration generator are outside scope.

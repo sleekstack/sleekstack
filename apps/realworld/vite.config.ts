@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,20 +11,24 @@ export const routes = () => sleekstack().filter((p) => p.name === 'sleekstack:ro
 
 const bodyFiles = [400, 700].flatMap((weight) => [
   {
-    src: `/fonts/source-sans-pro-${weight}-basic.woff2`,
+    src: `/fonts/conduit-sans-${weight}-basic.woff2`,
     weight,
     preload: weight === 400,
-    unicodeRange: 'U+0000-00C3,U+00C5-00D5,U+00D7-00DB,U+00DD-00DE,U+00E0-00E3,U+00E5-00F5,U+00F7-00FB,U+00FD-10FFFF',
+    unicodeRange: [
+      'U+0020-007E,U+00A0-00C3,U+00C5-00D5,U+00D7-00DB,U+00DD-00DE,U+00E0-00E3,U+00E5-00F5,U+00F7-00FB,U+00FD-00FF',
+      'U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0300-0301,U+0303-0304,U+0309,U+0323,U+0329',
+      'U+2009,U+200B,U+2013-2014,U+2018-201A,U+201C-201E,U+2022,U+2026,U+2032-2033,U+2039-203A,U+2044,U+20AC',
+      'U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF',
+    ].join(','),
   },
+  // Otherwise Chrome can synthesize Ä from A + U+0308 in the basic face when the German file fails.
+  { src: `/fonts/conduit-sans-${weight}-basic.woff2`, weight, unicodeRange: 'U+0308' },
   {
-    src: `/fonts/source-sans-pro-${weight}-de.woff2`,
+    src: `/fonts/conduit-sans-${weight}-de.woff2`,
     weight,
     unicodeRange: 'U+00C4,U+00D6,U+00DC,U+00DF,U+00E4,U+00F6,U+00FC',
   },
 ])
-const missing = bodyFiles.filter(({ src }) => !existsSync(join(import.meta.dirname, 'public', src)))
-if (missing.length && missing.length !== bodyFiles.length)
-  throw new Error(`Missing Source Sans Pro subsets: ${missing.map(({ src }) => src).join(', ')}`)
 
 /** Conduit's fonts, served from `public/fonts/`: the brand, body and article text show their metric-matched fallback while they load. */
 const conduitFonts = fonts([
@@ -35,15 +38,10 @@ const conduitFonts = fonts([
     selector: '.navbar-brand, .logo-font',
   },
   {
-    family: 'Source Sans Pro',
+    family: 'Conduit Sans',
     metricsSrc: '/fonts/source-sans-pro-400.woff2',
     files: [
-      ...(missing.length
-        ? [
-            { src: '/fonts/source-sans-pro-400.woff2', preload: true },
-            { src: '/fonts/source-sans-pro-700.woff2', weight: 700 },
-          ]
-        : bodyFiles),
+      ...bodyFiles,
       { src: '/fonts/source-sans-pro-300.woff2', weight: 300 },
       { src: '/fonts/source-sans-pro-600.woff2', weight: 600 },
       { src: '/fonts/source-sans-pro-300-italic.woff2', weight: 300, style: 'italic' },
@@ -67,6 +65,12 @@ export default defineConfig({
   plugins: [
     routes(),
     conduitFonts,
+    {
+      name: 'realworld:preview-fonts',
+      transformIndexHtml: () => [
+        { tag: 'link', attrs: { rel: 'stylesheet', href: '/fonts/preview.css' }, injectTo: 'head' },
+      ],
+    },
     touchIcons({
       src: '/icon.svg',
       sizes: [152, 180],

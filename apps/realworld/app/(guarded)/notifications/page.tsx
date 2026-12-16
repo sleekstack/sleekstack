@@ -2,7 +2,6 @@
 import { Link, loader, useLoader } from '@sleekstack/router'
 import { useAction, useFormStatus } from '@sleekstack/ui'
 import { Effect, Schema } from 'effect'
-import { table } from 'virtual:sleekstack/routes'
 import { NotificationsApi } from 'virtual:sleek/rpc'
 import { ErrorList, toPage } from '../../../modules/shared/form'
 
@@ -44,13 +43,7 @@ const Inbox = function* ({ items }: { items: ReadonlyArray<typeof Item.Type> }) 
             <ul class="list-group">
               {items.map((n) => (
                 <li key={n.id} class={n.read ? 'list-group-item' : 'list-group-item active'}>
-                  {n.url ? (
-                    <Link table={table} href={n.url as '/'}>
-                      {n.text}
-                    </Link>
-                  ) : (
-                    n.text
-                  )}
+                  {n.url ? <Link href={n.url as '/'}>{n.text}</Link> : n.text}
                 </li>
               ))}
             </ul>

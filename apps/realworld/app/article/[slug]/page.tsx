@@ -1,18 +1,17 @@
 /** @jsxImportSource @sleekstack/ui */
-import { type DraftSpec, useDraft } from '@sleekstack/model'
+import { useDraft } from '@sleekstack/model'
 import { Link, useLoader } from '@sleekstack/router'
 import { Image, useAction, useAtomValue, useFormStatus, useLocal, useSetAtom } from '@sleekstack/ui'
 import { formPost } from '@sleekstack/start/client'
 import { Effect, Option, Result } from 'effect'
-import { table } from 'virtual:sleekstack/routes'
-import { Article, enter, FavoriteButton, markdown, type Toggle } from '../../../modules/articles'
+import { Article, enter, FavoriteButton, markdown, pushDeleted, type Toggle } from '../../../modules/articles'
 import { ArticlesApi, CommentsApi } from 'virtual:sleek/rpc'
-import { type Comment, CommentRecord, enterComments, NewComment, pushComment } from '../../../modules/comments'
+import { validationError } from '../../../errors'
+import { type Comment, CommentModel, enterComments, pushComment } from '../../../modules/comments'
 import { type Account, Avatar, enterProfiles, useProfileRecord } from '../../../modules/identity'
 import { ErrorList, errorsOf, postedErrors, toHome } from '../../../modules/shared/form'
-import { authLoaders, comments, editLoaders, profileLoaders, reading, viewer } from '../../../modules/shared/loaders'
+import { comments, reading, viewer } from '../../../modules/shared/loaders'
 import { ArticleViews } from '../../_article-views'
-import { code, previewTargets } from '../../_links'
 import { shell, useTask } from '../../_messages'
 import { FollowButton } from '../../profile/_profile'
 
@@ -20,20 +19,13 @@ const profileHref = (username: string) => `/profile/${encodeURIComponent(usernam
 
 /** The author's Edit and Delete buttons; a delete lands on `/`. */
 const OwnerActions = function* ({ slug }: { slug: string }) {
-  const api = yield* ArticlesApi
   const { t, failure } = yield* useTask
-  const [deleted, remove] = yield* useAction(() => api.delete({ slug }))
+  const [deleted, remove] = yield* useAction(() => Effect.andThen(Article.delete(slug), pushDeleted(slug)))
   const { pending } = yield* useFormStatus(deleted)
   const outcome = yield* useAtomValue(deleted)
   return (
     <>
-      <Link
-        table={table}
-        loaders={editLoaders}
-        code={code('/(guarded)/editor/[slug]')}
-        class="btn btn-sm btn-outline-secondary"
-        href={`/editor/${encodeURIComponent(slug)}`}
-      >
+      <Link class="btn btn-sm btn-outline-secondary" href={`/editor/${encodeURIComponent(slug)}`}>
         <i class="ion-edit"></i> {t('article.edit')}
       </Link>{' '}
       <form class="delete-article" style="display: inline" action={toHome(deleted, remove)}>
@@ -56,22 +48,11 @@ const ArticleMeta = function* ({ article, me }: { article: Article; me: Account 
   const { date } = yield* useTask
   return (
     <div class="article-meta">
-      <Link
-        table={table}
-        loaders={profileLoaders}
-        code={code('/profile/[username]')}
-        href={profileHref(author.username)}
-      >
+      <Link href={profileHref(author.username)}>
         {author.image && <Avatar username={author.username} src={author.image} size={32} />}
       </Link>
       <div class="info">
-        <Link
-          table={table}
-          loaders={profileLoaders}
-          code={code('/profile/[username]')}
-          href={profileHref(author.username)}
-          class="author"
-        >
+        <Link href={profileHref(author.username)} class="author">
           {author.username}
         </Link>
         <span class="date">{date(article.createdAt)}</span>
@@ -81,26 +62,22 @@ const ArticleMeta = function* ({ article, me }: { article: Article; me: Account 
       ) : (
         <>
           <FollowButton user={author} signedIn={me !== null} />
-          <FavoriteButton article={article} toggle={toggle} links={{ table, ...previewTargets }} />
+          <FavoriteButton article={article} toggle={toggle} />
         </>
       )}
     </div>
   )
 }
 
-const CommentDraft = {
-  schema: () => NewComment,
-  create: () => ({ body: '' }),
-  toDto: (d) => Effect.succeed(d),
-} satisfies DraftSpec<NewComment, NewComment>
-
 /** The new-comment form; a posted comment is pushed into the map, its id goes to `onAdded` and the form clears. */
-const CommentForm = function* ({ slug, me, onAdded }: { slug: string; me: Account; onAdded: (id: string) => void }) {
+const CommentForm = function* ({ slug, me, onAdded }: { slug: string; me: Account; onAdded: (id: number) => void }) {
   const api = yield* CommentsApi
-  const draft = yield* useDraft(CommentDraft, undefined)
+  const draft = yield* useDraft(CommentModel.draft, { body: '' })
   const setBody = yield* useSetAtom(draft.field('body'))
   const [added, add] = yield* useAction(() =>
-    Effect.flatMap(draft.toDto(), (comment) => api.add({ slug, comment })).pipe(
+    draft.toDto().pipe(
+      Effect.mapError(validationError),
+      Effect.flatMap((comment) => api.add({ slug, comment })),
       Effect.flatMap(pushComment),
       Effect.tap((comment) =>
         Effect.sync(() => {
@@ -148,15 +125,13 @@ const CommentForm = function* ({ slug, me, onAdded }: { slug: string; me: Accoun
 }
 
 /** The comment `id`, read from its record; its author gets a delete button. A delete evicts it, and it shows nothing. */
-const CommentCard = function* ({ slug, id, me }: { slug: string; id: string; me: Account | null }) {
+const CommentCard = function* ({ slug, id, me }: { slug: string; id: number; me: Account | null }) {
   const api = yield* CommentsApi
-  const [deleted, remove] = yield* useAction(() =>
-    Effect.andThen(api.delete({ slug, id: Number(id) }), CommentRecord.evict(id)),
-  )
+  const [deleted, remove] = yield* useAction(() => Effect.andThen(api.delete({ slug, id }), CommentModel.evict(id)))
   const { pending } = yield* useFormStatus(deleted)
   const outcome = yield* useAtomValue(deleted)
   const { t, date, failure } = yield* useTask
-  const held = yield* useAtomValue(CommentRecord.atom(id))
+  const held = yield* useAtomValue(CommentModel.atom(id))
   if (Option.isNone(held)) return <></>
   const comment = held.value
   const { author } = comment
@@ -166,24 +141,12 @@ const CommentCard = function* ({ slug, id, me }: { slug: string; id: string; me:
         <p class="card-text">{comment.body}</p>
       </div>
       <div class="card-footer">
-        <Link
-          table={table}
-          loaders={profileLoaders}
-          code={code('/profile/[username]')}
-          href={profileHref(author.username)}
-          class="comment-author"
-        >
+        <Link href={profileHref(author.username)} class="comment-author">
           {author.image && (
             <Avatar username={author.username} src={author.image} class="comment-author-img" size={20} />
           )}
         </Link>{' '}
-        <Link
-          table={table}
-          loaders={profileLoaders}
-          code={code('/profile/[username]')}
-          href={profileHref(author.username)}
-          class="comment-author"
-        >
+        <Link href={profileHref(author.username)} class="comment-author">
           {author.username}
         </Link>
         <span class="date-posted">{date(comment.createdAt)}</span>
@@ -203,7 +166,7 @@ const CommentCard = function* ({ slug, id, me }: { slug: string; id: string; me:
 /** The ids of comments posted since the loader's list, newest first: `base` is that list, so a reloaded list drops them. */
 interface Posted {
   readonly base: ReadonlyArray<Comment>
-  readonly ids: ReadonlyArray<string>
+  readonly ids: ReadonlyArray<number>
 }
 
 /** The comment form (or a sign-in prompt) and `listed`, the loader's comments, newest first: each from its record. */
@@ -223,20 +186,15 @@ const Comments = function* ({
   const base = listed.success
   yield* enterComments(base)
   const postedIds = (p: Posted | null) => (p?.base === base ? p.ids : [])
-  const ids = [...postedIds(posted), ...base.map((c) => String(c.id))]
+  const ids = [...postedIds(posted), ...base.map((c) => c.id)]
   return (
     <>
       {me ? (
         <CommentForm slug={slug} me={me} onAdded={(id) => setPosted((p) => ({ base, ids: [id, ...postedIds(p)] }))} />
       ) : (
         <p>
-          <Link table={table} loaders={authLoaders} code={code('/login')} href="/login">
-            {header.t('signIn')}
-          </Link>{' '}
-          {t('article.or')}{' '}
-          <Link table={table} loaders={authLoaders} code={code('/register')} href="/register">
-            {t('article.register')}
-          </Link>
+          <Link href="/login">{header.t('signIn')}</Link> {t('article.or')}{' '}
+          <Link href="/register">{t('article.register')}</Link>
           {t('article.prompt')}
         </p>
       )}
@@ -295,7 +253,6 @@ const ArticleView = function* () {
       <div class="container page">
         <div class="row article-content">
           <div class="col-md-12">
-
             {markdown(a.body)}
             <ul class="tag-list">
               {a.tagList.map((t) => (

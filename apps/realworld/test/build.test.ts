@@ -10,7 +10,9 @@ import { DatabaseSync } from 'node:sqlite'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { tmpdir } from 'node:os'
 import { createServer } from 'vite'
-import { Effect } from 'effect'
+import { Effect, Redacted } from 'effect'
+import { publish } from '@sleekstack/realtime'
+import { postgresRealtime } from '@sleekstack/realtime/postgres'
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import * as path from 'node:path'
@@ -573,80 +575,89 @@ it.each([
 
 const brokerUrl = process.env.CONDUIT_TEST_REALTIME_POSTGRES_URL
 
-it.skipIf(!brokerUrl)(
-  'delivers the Worker follow after both bell streams are synchronized',
-  async () => {
-    const { start, db, cwd } = deployment()
-    const preload = path.join(cwd, 'trace.cjs')
-    writeFileSync(
-      preload,
-      `const role = process.argv[1].endsWith('worker.js') ? 'worker' : 'web'
+const bellDeployment = async (interruptListener = false) => {
+  const { start, db, cwd } = deployment()
+  const preload = path.join(cwd, 'trace.cjs')
+  writeFileSync(
+    preload,
+    `const role = process.argv[1].endsWith('worker.js') ? 'worker' : 'web'
     require('node:diagnostics_channel').subscribe('sleekstack.realtime', ({ channel, event }) => {
       require('node:fs').appendFileSync(role, channel + ' ' + event + '\\n')
     })`,
-    )
-    const settings = {
-      CONDUIT_REALTIME_POSTGRES_URL: brokerUrl,
-      SLEEK_JOBS_WORKER: 'false',
-      NODE_OPTIONS: '--require ./trace.cjs',
-    }
-    const web = start('index.js', settings)
-    const [, port] = await web.wait(/port: (\d+)/)
-    const base = `http://127.0.0.1:${port}`
-    expect((await fetch(`${base}/healthz`)).ok).toBe(true)
-    const rpc = (method: string, input: unknown, cookie = '') =>
-      fetch(`${base}/_sleek/fn/IdentityApi.${method}`, {
-        method: 'POST',
-        headers: { origin: base, 'content-type': 'application/json', cookie },
-        body: JSON.stringify(input),
-      })
-    const account = async (username: string) => {
-      const response = await rpc('register', { username, email: `${username}@x.io`, password: 'secret12' })
-      expect((await response.json())._tag).toBe('Success')
-      return response.headers.getSetCookie()[0]!.split(';')[0]!
-    }
-    const ada = await account('ada')
-    const ben = await account('ben')
-    const sql = new DatabaseSync(db)
-    cleanup.push(() => sql.close())
-    const id = (name: string) => String(sql.prepare('SELECT id FROM users WHERE username = ?').get(name)!.id)
-    const a = id('ada'),
-      b = id('ben')
-    const seed = sql.prepare(`INSERT INTO sleek_notifications (recipient, kind, text, url, created_at, read_at)
+  )
+  const settings = {
+    CONDUIT_REALTIME_POSTGRES_URL: brokerUrl,
+    SLEEK_JOBS_WORKER: 'false',
+    NODE_OPTIONS: '--require ./trace.cjs',
+  }
+  if (interruptListener) cpSync(path.join(__dirname, 'bell-listener.cjs'), path.join(cwd, 'listener.cjs'))
+  const web = start('index.js', {
+    ...settings,
+    NODE_OPTIONS: settings.NODE_OPTIONS + (interruptListener ? ' --require ./listener.cjs' : ''),
+  })
+  const [, port] = await web.wait(/port: (\d+)/)
+  const base = `http://127.0.0.1:${port}`
+  expect((await fetch(`${base}/healthz`)).ok).toBe(true)
+  const rpc = (method: string, input: unknown, cookie = '', api = 'IdentityApi') =>
+    fetch(`${base}/_sleek/fn/${api}.${method}`, {
+      method: 'POST',
+      headers: { origin: base, 'content-type': 'application/json', cookie },
+      body: JSON.stringify(input),
+    })
+  const account = async (username: string) => {
+    const response = await rpc('register', { username, email: `${username}@x.io`, password: 'secret12' })
+    expect((await response.json())._tag).toBe('Success')
+    return response.headers.getSetCookie()[0]!.split(';')[0]!
+  }
+  const ada = await account('ada')
+  const ben = await account('ben')
+  const sql = new DatabaseSync(db)
+  cleanup.push(() => sql.close())
+  const id = (name: string) => String(sql.prepare('SELECT id FROM users WHERE username = ?').get(name)!.id)
+  const a = id('ada'),
+    b = id('ben')
+  const seed = sql.prepare(`INSERT INTO sleek_notifications (recipient, kind, text, url, created_at, read_at)
     VALUES (?, 'seed', 'private', '/private', ?, NULL)`)
-    for (const recipient of [a, b, b, b]) seed.run(recipient, new Date().toISOString())
-    expect(pending(db)).toHaveLength(2)
-    const worker = start('worker.js', settings)
-    await worker.wait(/Worker ready/)
-    await expect.poll(() => pending(db), { timeout: 5000 }).toEqual([])
-    const url = `${base}/live/notifications`
-    const visitor = await fetch(url)
-    expect([visitor.status, await visitor.text()]).toEqual([401, ''])
-    const open = async (cookie: string, count: number) => {
-      const frames = bellFrames(
-        await fetch(cookie === ben ? `${url}?recipient=${a}&channel=notifications:${a}` : url, { headers: { cookie } }),
-      )
-      cleanup.push(frames.close)
-      expect(await frames.next()).toBe(': open')
-      expect(await frames.next()).toBe(`data: ${count}`)
-      return frames
-    }
+  for (const recipient of [a, b, b, b]) seed.run(recipient, new Date().toISOString())
+  expect(pending(db)).toHaveLength(2)
+  const worker = start('worker.js', settings)
+  await worker.wait(/Worker ready/)
+  await expect.poll(() => pending(db), { timeout: 5000 }).toEqual([])
+  const url = `${base}/live/notifications`
+  const visitor = await fetch(url)
+  expect([visitor.status, await visitor.text()]).toEqual([401, ''])
+  const open = async (cookie: string, count: number) => {
+    const frames = bellFrames(
+      await fetch(cookie === ben ? `${url}?recipient=${a}&channel=notifications:${a}` : url, { headers: { cookie } }),
+    )
+    cleanup.push(frames.close)
+    expect(await frames.next()).toBe(': open')
+    expect(await frames.next()).toBe(`data: ${count}`)
+    return frames
+  }
+  const trace = (recipient: string) =>
+    readFileSync(path.join(cwd, 'web'), 'utf8')
+      .split('\n')
+      .filter((line) => line.startsWith(`notifications:${recipient} `))
+      .map((line) => line.split(' ')[1]!)
+  // LISTEN can finish before the first read, during it, or after it goes idle.
+  const synchronized = (events: string[], count: number) => {
+    const read = `read:${count}`
+    return [
+      `initial ready ${read} ${read} idle`,
+      `initial ${read} ready ${read} idle`,
+      `initial ${read} idle ready ${read} idle`,
+    ].includes(events.join(' '))
+  }
+  return { cwd, web, worker, rpc, account, ada, ben, sql, a, b, open, trace, synchronized }
+}
+
+it.skipIf(!brokerUrl)(
+  'delivers the Worker follow after both bell streams are synchronized',
+  async () => {
+    const { cwd, web, worker, rpc, ada, ben, sql, a, b, open, trace, synchronized } = await bellDeployment()
     const first = await open(ada, 1)
     const second = await open(ben, 3)
-    const trace = (recipient: string) =>
-      readFileSync(path.join(cwd, 'web'), 'utf8')
-        .split('\n')
-        .filter((line) => line.startsWith(`notifications:${recipient} `))
-        .map((line) => line.split(' ')[1]!)
-    // LISTEN can finish before the first read, during it, or after it goes idle.
-    const synchronized = (events: string[], count: number) => {
-      const read = `read:${count}`
-      return [
-        `initial ready ${read} ${read} idle`,
-        `initial ${read} ready ${read} idle`,
-        `initial ${read} idle ready ${read} idle`,
-      ].includes(events.join(' '))
-    }
     const barrier = async () => {
       const before = trace(a),
         other = trace(b)
@@ -685,6 +696,84 @@ it.skipIf(!brokerUrl)(
       created_at: expect.any(String),
       read_at: null,
     })
+  },
+  45000,
+)
+
+it.skipIf(!brokerUrl).each([
+  ['browser', 2],
+  ['browser', 0],
+  ['broker', 2],
+  ['broker', 0],
+] as const)(
+  'recovers the saved count after a %s outage (%i unread) and ignores stale publications',
+  async (outage, expected) => {
+    const { cwd, worker, rpc, account, ada, ben, sql, a, open, trace, synchronized } = await bellDeployment(
+      outage === 'broker',
+    )
+    const cara = await account('cara')
+    const original = sql
+      .prepare('SELECT id FROM sleek_notifications WHERE recipient = ? AND read_at IS NULL')
+      .get(a)!.id
+    const unread = () =>
+      sql.prepare('SELECT count(*) AS n FROM sleek_notifications WHERE recipient = ? AND read_at IS NULL').get(a)!.n
+    const follow = async (cookie: string, name: string) => {
+      expect((await (await rpc('follow', { username: 'ada' }, cookie)).json())._tag).toBe('Success')
+      await worker.wait(new RegExp(`mail to ada@x.io: ${name} followed you`))
+    }
+    const markAllRead = async () => {
+      expect((await (await rpc('markAllRead', undefined, ada, 'NotificationsApi')).json())._tag).toBe('Success')
+    }
+    let frames = await open(ada, 1)
+    await vi.waitFor(() => expect(synchronized(trace(a), 1)).toBe(true), { timeout: 5000 })
+    const before = trace(a)
+    const hold = path.join(cwd, 'hold-listen')
+    if (outage === 'browser') {
+      await frames.close()
+    } else {
+      writeFileSync(hold, '')
+      await expect.poll(() => existsSync(path.join(cwd, 'listen-held')), { timeout: 5000 }).toBe(true)
+    }
+
+    await follow(ben, 'ben')
+    await follow(cara, 'cara')
+    expect(unread()).toBe(3)
+    expect(readFileSync(path.join(cwd, 'worker'), 'utf8')).toBe(`notifications:${a} published\n`.repeat(2))
+    if (expected === 0) {
+      await markAllRead()
+    } else {
+      const update = sql.prepare(
+        'UPDATE sleek_notifications SET read_at = ? WHERE id = ? AND recipient = ? AND read_at IS NULL',
+      )
+      expect(update.run(new Date().toISOString(), original, a).changes).toBe(1)
+    }
+    const saved = unread()
+    expect(saved).toBe(expected)
+    const missed = expected === 0 ? [...before, 'published'] : before
+    expect(trace(a)).toEqual(missed)
+    if (outage === 'browser') {
+      frames = await open(ada, expected)
+      await vi.waitFor(() => expect(synchronized(trace(a).slice(missed.length), expected)).toBe(true), {
+        timeout: 5000,
+      })
+    } else {
+      rmSync(hold)
+      expect(await frames.next()).toBe(`data: ${saved}`)
+      expect(trace(a)).toEqual([...missed, 'ready', `read:${saved}`, 'idle'])
+    }
+
+    // Wait for each stale value to cause its own read, then use a real change
+    // as a stream fence: any queued stale or duplicate frame must arrive first.
+    for (const value of [3, 3, expected]) {
+      const prior = trace(a)
+      await Effect.runPromise(
+        publish(`notifications:${a}`, value).pipe(Effect.provide(postgresRealtime({ url: Redacted.make(brokerUrl!) }))),
+      )
+      await expect.poll(() => trace(a), { timeout: 5000 }).toEqual([...prior, 'publication', `read:${saved}`, 'idle'])
+    }
+    if (expected === 0) await follow(await account('dana'), 'dana')
+    else await markAllRead()
+    expect(await frames.next()).toBe(`data: ${expected === 0 ? 1 : 0}`)
   },
   45000,
 )

@@ -3,7 +3,6 @@ import type { AtomStore } from '@sleekstack/core'
 import { Link, type Metadata, useLoader } from '@sleekstack/router'
 import { type Child, Store } from '@sleekstack/ui'
 import { Effect } from 'effect'
-import { table } from 'virtual:sleekstack/routes'
 import { evictArticles } from '../modules/articles'
 import { evictComments } from '../modules/comments'
 import { type Account, Avatar, avatarMode, evictIdentity } from '../modules/identity'
@@ -44,24 +43,24 @@ const Header = function* () {
   return (
     <nav class="navbar navbar-light">
       <div class="container" style="flex-wrap:wrap">
-        <Link table={table} class="navbar-brand" href={home}>
+        <Link class="navbar-brand" href={home}>
           conduit
         </Link>
         <ul class="nav navbar-nav pull-xs-right" style="flex-wrap:wrap;max-width:100%;overflow-wrap:anywhere">
           <li class="nav-item">
-            <Link table={table} class="nav-link" href={home}>
+            <Link class="nav-link" href={home}>
               {t('home')}
             </Link>
           </li>
           {user ? (
             <>
               <li class="nav-item">
-                <Link table={table} class="nav-link" href="/editor">
+                <Link class="nav-link" href="/editor">
                   <i class="ion-compose"></i> {t('newArticle')}
                 </Link>
               </li>
               <li class="nav-item">
-                <Link table={table} class="nav-link" href="/notifications">
+                <Link class="nav-link" href="/notifications">
                   <i class="ion-ios-bell"></i>{' '}
                   <LiveUnread
                     username={user.username}
@@ -71,12 +70,12 @@ const Header = function* () {
                 </Link>
               </li>
               <li class="nav-item">
-                <Link table={table} class="nav-link" href="/settings">
+                <Link class="nav-link" href="/settings">
                   <i class="ion-gear-a"></i> {t('settings')}
                 </Link>
               </li>
               <li class="nav-item">
-                <Link table={table} class="nav-link" href={profileHref(user.username)}>
+                <Link class="nav-link" href={profileHref(user.username)}>
                   {user.image && <Avatar username={user.username} class="user-pic" src={user.image} size={26} />}
                   {user.username}
                 </Link>
@@ -85,12 +84,12 @@ const Header = function* () {
           ) : (
             <>
               <li class="nav-item">
-                <Link table={table} class="nav-link" href="/login">
+                <Link class="nav-link" href="/login">
                   {t('signIn')}
                 </Link>
               </li>
               <li class="nav-item">
-                <Link table={table} class="nav-link" href="/register">
+                <Link class="nav-link" href="/register">
                   {t('signUp')}
                 </Link>
               </li>

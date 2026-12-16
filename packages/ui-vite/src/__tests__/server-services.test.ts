@@ -901,7 +901,7 @@ describe('RPC Files', () => {
       /import \{ Comments as (Comments_\d+) \} from "virtual:sleek\/rpc"\n[^]*\{ tag: \1, methods: \{ "add": [^]*"delete": \{ input: Schema\.Number, success: Schema\.Void, error: taggedError\(CommentMissing_\d+, \{ "id": Schema\.Number \}\) \}/,
     )
     expect(await load(SERVER_APP)).toMatch(
-      /layer: serviceLayer\(Comments_\d+, \{ "add": (\$\d+)\.add, "delete": \1\.delete, "list": \1\.list \}, \1\.wrap\) \}/,
+      /layer: serviceLayer\(Comments_\d+, \{ "add": (\$\d+)\.add, "delete": \1\.delete, "list": \1\.list \}, \1\.wrap\), wrap: \1\.wrap, options: \1\.options \}/,
     )
 
     const { Context, Effect, Layer } = await server.ssrLoadModule('effect')
@@ -935,6 +935,22 @@ describe('RPC Files', () => {
     expect((await call('Comments.add', { body: 'x' }, 'https://app.test'))[0]).toBe(403)
     expect(await call('Comments.add', { body: 'x' })).toEqual([200, '{"_tag":"Success","value":2}'])
     expect(await call('Comments.list', undefined)).toEqual([200, '{"_tag":"Success","value":[{"id":2,"body":"x"}]}'])
+  })
+
+  it("run the server directory's _defaults.ts wrap around every RPC method", async () => {
+    const order = `import { Effect } from 'effect'
+const mark = (tag) => (next) => Effect.tap(next, () => Effect.sync(() => (globalThis.wrapped ??= []).push(tag)))
+`
+    const { server, src } = await serve({
+      ...serverApp,
+      ...rpcApp,
+      '../server/_defaults.ts': `${order}export const wrap = mark('defaults')\n`,
+    })
+    const { app } = await server.ssrLoadModule(path.join(src, 'server.ts'))
+    const response: Response = await app.fetch(
+      new Request('http://x.test/_sleek/fn/Comments.list', { method: 'POST', headers: { origin: 'http://x.test' } }),
+    )
+    expect([response.status, (globalThis as { wrapped?: string[] }).wrapped]).toEqual([200, ['defaults']])
   })
 
   it('write the committed declaration of the fixture, which types `yield* Comments` for a consumer', async () => {

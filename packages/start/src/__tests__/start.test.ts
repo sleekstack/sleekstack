@@ -207,6 +207,20 @@ describe('private form returns', () => {
   afterEach(() => {
     discovered.app = original
   })
+  const joinRouter = router({
+    table: routes({ join: '/join' }),
+    pages: {
+      join: {
+        render: () =>
+          Effect.gen(function* () {
+            const value = yield* formFeedback('Signup.save')
+            const other = yield* formFeedback('Signup.other')
+            return el('p', {}, `${value?.issues[0]?.reason ?? value?.reason ?? 'clean'}:${other === undefined}`)
+          }),
+      },
+    },
+    notFound: () => Effect.succeed(el('p', {}, 'missing')),
+  })
   const make = () =>
     start({
       services: [
@@ -223,20 +237,7 @@ describe('private form returns', () => {
           project: (e) => ({ issues: e instanceof Taken ? [{ path: ['name'], reason: 'taken' }] : [] }),
         },
       },
-      router: router({
-        table: routes({ join: '/join' }),
-        pages: {
-          join: {
-            render: () =>
-              Effect.gen(function* () {
-                const value = yield* formFeedback('Signup.save')
-                const other = yield* formFeedback('Signup.other')
-                return el('p', {}, `${value?.issues[0]?.reason ?? value?.reason ?? 'clean'}:${other === undefined}`)
-              }),
-          },
-        },
-        notFound: () => Effect.succeed(el('p', {}, 'missing')),
-      }),
+      router: joinRouter,
     })
   const post = async (app: ReturnType<typeof make>, cookie = '', body = 'name=secret%40test&_next=//evil.test') => {
     const response = await app.fetch(
@@ -301,6 +302,37 @@ describe('private form returns', () => {
     const { path, cookie } = await post(app, '', 'name=free&other=x&other=y')
     expect(await (await get(app, path, cookie)).text()).toContain('Failure:true')
   })
+  it("takes the rule from the RPC File's options by method name, its fields from the input", async () => {
+    const entry = {
+      tag: Signup,
+      methods: { save: { input: Schema.Struct({ name: Schema.String }), success: Schema.Void, error: Taken } },
+    }
+    const project = (e: unknown) => ({
+      issues: e instanceof Taken ? [{ path: ['name'], reason: 'taken' as const }] : [],
+    })
+    const withOptions = (name: string) => {
+      discovered.app = {
+        ...discovered.app,
+        services: [
+          {
+            entry,
+            layer: Layer.empty as unknown as Layer.Layer<any, unknown, any>,
+            options: { [name]: { formFeedback: { path: '/join', next: '/', project } } },
+          },
+        ],
+      }
+      const app = start({ router: joinRouter })
+      return app
+    }
+    const app = withOptions('save')
+    const { path, cookie } = await post(app)
+    expect(path).toMatch(/^\/join\?attempt=/)
+    expect(await (await get(app, path, cookie)).text()).toContain('taken:true')
+    await expect(withOptions('missing').fetch(new Request('https://x.test/join'))).rejects.toThrow(
+      'options name "missing", which Signup does not export',
+    )
+  })
+
   it('projects only the matching method and never echoes the submitted value', async () => {
     const app = make()
     const { response, path, cookie, proof } = await post(app)

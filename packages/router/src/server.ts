@@ -1,6 +1,6 @@
 import { type Node, renderToStream, renderToString, type StreamOptions } from '@sleekstack/ui'
 import { Cause, Context, Effect, Exit, Layer, Option } from 'effect'
-import { Base, Locale, stripBase, withBase } from './base'
+import { Base, Locale, SiteOrigin, stripBase, withBase } from './base'
 import { fill, match, routeLayer, type RouteTable } from './index'
 import { keyOf, Loaders, ServerLoaders, withLoaders } from './loader'
 import { controlOf, isControl, loadPage, NotFound, PageShown, Redirect, resolve, type Router, view } from './resolve'
@@ -25,6 +25,8 @@ export interface HandleOptions {
    */
   readonly base?: string
   readonly locale?: string
+  /** The site's public origin, read as `SiteOrigin`. Default the request's. */
+  readonly origin?: string
 }
 
 const HTML = { 'content-type': 'text/html; charset=utf-8' }
@@ -84,7 +86,11 @@ export const handle = async <T extends RouteTable>(
   }
   const href = (stripBase(base, url.pathname) ?? url.pathname) + url.search
   const runtime = opts.runtime ?? Context.empty()
-  const based = Layer.merge(Layer.succeed(Base, base), Layer.succeed(Locale, opts.locale))
+  const based = Layer.mergeAll(
+    Layer.succeed(Base, base),
+    Layer.succeed(Locale, opts.locale),
+    Layer.succeed(SiteOrigin, opts.origin ?? url.origin),
+  )
   const signal = opts.onCompletion || opts.onOutcome ? request.signal : undefined
   const exit = await Effect.runPromiseExitWith(runtime)(
     Effect.provide(resolve(r, href, url.origin, !opts.settle), Layer.merge(Layer.succeed(Loaders, all), based)),

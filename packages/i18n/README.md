@@ -10,4 +10,5 @@ An app's words in one catalog per locale, each translation checked against the s
 | `catalogSchema(source)`                        | The Schema a translation decodes with: the same keys, plurals and `{name}` variables          |
 | `supportedChoice(locales)` | A Schema for an exact Language choice. For `['en', 'de']`, `de` is valid but `de-DE` is not. |
 | `negotiate(acceptLanguage, locales, fallback)` | Ranks browser preferences by quality and tries a regional tag's language if no exact match exists. Conduit uses this on direct Home entry without a valid saved choice in Locale segment mode. A configured Locale domain always wins.                                        |
+| `languages({ locales, bases, cookie, table })` (`/server`) | The Language choice in Locale segment mode: `preference(headers)`, the root Middleware step `middleware(request, base)` (negotiates direct Home entry, labels each Page's language) and the `switchLanguage` Controller that saves the choice and returns to the Page. |
 | `Catalog`, `Message`, `Plural`, `Vars`, `Messages` | The types                                                                                 |

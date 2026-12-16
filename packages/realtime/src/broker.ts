@@ -38,10 +38,12 @@ export const makeBroker = (pg: Transport): Effect.Effect<RealtimeService, never,
     let listener: Fiber.Fiber<void> | undefined
     let confirmed = false
 
-    const listen = Effect.scoped(
-      Effect.gen(function* () {
+    const listen = Effect.gen(function* () {
+      let delay = 1000
+      const attempt = Effect.gen(function* () {
         const messages = yield* pg.listen(topic)
         traceRealtime(topic, 'listening')
+        delay = 1000
         confirmed = true
         for (const follower of [...followers]) {
           if (followers.has(follower)) yield* follower.ready
@@ -56,15 +58,22 @@ export const makeBroker = (pg: Transport): Effect.Effect<RealtimeService, never,
             if (follower.channel === message.channel) Queue.offerUnsafe(follower.queue, message.json)
           }
         }
-      }),
-    ).pipe(
-      Effect.ensuring(
-        Effect.sync(() => {
-          confirmed = false
-        }),
-      ),
-      Effect.catch(() => Effect.logWarning('Realtime listener unavailable')),
-    )
+      }).pipe(
+        // Stop confirming new followers before the failed session starts closing.
+        Effect.ensuring(
+          Effect.sync(() => {
+            confirmed = false
+          }),
+        ),
+        Effect.scoped,
+        Effect.catch(() => Effect.logWarning('Realtime listener unavailable')),
+      )
+      while (true) {
+        yield* attempt
+        yield* Effect.sleep(delay)
+        delay = Math.min(delay * 2, 30000)
+      }
+    })
 
     const service: RealtimeService = {
       publish: (channel, data) =>
@@ -79,6 +88,7 @@ export const makeBroker = (pg: Transport): Effect.Effect<RealtimeService, never,
           }
           if (!fits(payload)) return invalid
           return pg.notify(topic, payload).pipe(
+            Effect.timeout('2 seconds'),
             Effect.tap(() => Effect.sync(() => traceRealtime(channel, 'published'))),
             Effect.catch(() => Effect.logWarning('Realtime publication failed')),
           )

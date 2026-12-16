@@ -1,18 +1,15 @@
 /** @jsxImportSource @sleekstack/ui */
 import { Result } from '@sleekstack/core'
-import { type DraftSpec, useDraft } from '@sleekstack/model'
+import { useForm } from '@sleekstack/model'
 import { useTask } from './_messages'
 import { Base, Link } from '@sleekstack/router'
-import { type Child, useAction, useAtomValue, useEffect, useFormStatus, useLocal } from '@sleekstack/ui'
+import { type Child, useEffect, useLocal } from '@sleekstack/ui'
 import { formFeedback, formPost, type FormIssue } from '@sleekstack/start/client'
 import { Cause, Effect, Option } from 'effect'
-import { table } from 'virtual:sleekstack/routes'
 import { IdentityApi } from 'virtual:sleek/rpc'
 import { LoginUser, NewUser, pushAccount } from '../modules/identity'
 import { Field } from '../modules/shared/field'
 import { ErrorList, errorsOf, postedErrors, registrationErrors, toHome } from '../modules/shared/form'
-import { authLoaders } from '../modules/shared/loaders'
-import { code } from './_links'
 
 export const AuthPage = ({ title, other, children }: { title: string; other: Child; children?: Child }) => (
   <div class="auth-page">
@@ -28,27 +25,12 @@ export const AuthPage = ({ title, other, children }: { title: string; other: Chi
   </div>
 )
 
-// The server validates: the Drafts hold what the inputs hold and are sent as they are.
-const LoginDraft = {
-  schema: () => LoginUser,
-  create: () => ({ email: '', password: '' }),
-  toDto: (d) => Effect.succeed(d),
-} satisfies DraftSpec<LoginUser, LoginUser>
-
-const RegisterDraft = {
-  schema: () => NewUser,
-  create: () => ({ username: '', email: '', password: '' }),
-  toDto: (d) => Effect.succeed(d),
-} satisfies DraftSpec<NewUser, NewUser>
-
 const LoginForm = function* () {
   const api = yield* IdentityApi
-  const draft = yield* useDraft(LoginDraft, undefined)
-  const [result, submit] = yield* useAction(() =>
-    Effect.flatMap(draft.toDto(), (d) => Effect.tap(api.login(d), pushAccount)),
+  // The server validates: the Draft holds what the inputs hold and is sent as it is.
+  const { draft, result, submit, pending, outcome } = yield* useForm(LoginUser, { email: '', password: '' }, (d) =>
+    Effect.tap(api.login(d), pushAccount),
   )
-  const { pending } = yield* useFormStatus(result)
-  const outcome = yield* useAtomValue(result)
   const { failure } = yield* useTask
   const base = yield* Base
   const posted = yield* postedErrors(failure)
@@ -89,19 +71,18 @@ const RegisterForm = function* () {
   const { t, failure } = yield* useTask
   const base = yield* Base
   const api = yield* IdentityApi
-  const draft = yield* useDraft(RegisterDraft, undefined)
-  const [result, submit] = yield* useAction(() =>
-    Effect.flatMap(draft.toDto(), (d) => Effect.tap(api.register(d), pushAccount)),
+  const { draft, result, submit, pending, outcome } = yield* useForm(
+    NewUser,
+    { username: '', email: '', password: '' },
+    (d) => Effect.tap(api.register(d), pushAccount),
   )
-  const { pending } = yield* useFormStatus(result)
-  const outcome = yield* useAtomValue(result)
   const error = Result.isFailure(outcome) ? Option.getOrUndefined(Cause.findErrorOption(outcome.cause)) : undefined
   const errors =
     failure && error?._tag === 'ValidationError'
       ? Object.keys(error.errors).map((field) => t(registrationMessage(field, error.reasons?.[field])))
       : errorsOf(outcome, failure)
 
-  const feedback = failure ? yield* formFeedback('IdentityApi.register') : undefined
+  const feedback = failure ? yield* formFeedback(IdentityApi, 'register') : undefined
   const initial: Record<string, string> = feedback ? {} : yield* registrationErrors
   if (feedback) {
     for (const { path, reason } of feedback.issues) {
@@ -155,32 +136,16 @@ const RegisterForm = function* () {
 }
 
 export const LoginPage = () => (
-  <AuthPage
-    title="Sign in"
-    other={
-      <Link table={table} loaders={authLoaders} code={code('/register')} href="/register">
-        Need an account?
-      </Link>
-    }
-  >
+  <AuthPage title="Sign in" other={<Link href="/register">Need an account?</Link>}>
     <LoginForm />
     <p class="text-xs-center">
-      <Link table={table} loaders={authLoaders} code={code('/forgot-password')} href="/forgot-password">
-        Forgot your password?
-      </Link>
+      <Link href="/forgot-password">Forgot your password?</Link>
     </p>
   </AuthPage>
 )
 
 export const RegisterPage = () => (
-  <AuthPage
-    title="Sign up"
-    other={
-      <Link table={table} loaders={authLoaders} code={code('/login')} href="/login">
-        Have an account?
-      </Link>
-    }
-  >
+  <AuthPage title="Sign up" other={<Link href="/login">Have an account?</Link>}>
     <RegisterForm />
   </AuthPage>
 )
