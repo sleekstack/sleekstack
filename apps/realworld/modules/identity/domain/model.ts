@@ -1,5 +1,5 @@
 import { defineModel } from '@sleekstack/model'
-import { Effect, Schema, Struct } from 'effect'
+import { Schema, Struct } from 'effect'
 import { requiredText, validateFields } from '../../../errors'
 import { AccountAdapter } from './ports'
 
@@ -17,9 +17,7 @@ const account = defineModel('account', {
 })
 export const Account = account.schema
 export type Account = typeof Account.Type
-export const AccountModel = account.withAdapter({
-  find: (username) => Effect.flatMap(AccountAdapter, (adapter) => adapter.find(username)),
-})
+export const AccountModel = account.withAdapter(AccountAdapter)
 
 // In-process `IdentityApi.current` can return a token. Copy only the Account fields.
 export const accountWire = ({ email, username, bio, image }: Account): typeof Account.Encoded => ({

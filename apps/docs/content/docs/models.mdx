@@ -65,6 +65,8 @@ Set `id` to the name of a required read field that decodes to a string or number
 
 Call `.withAdapter({ ... })` on a Model with an id. The returned Model shares the same Identity Map and exposes only the operations the adapter supplies. If it supplies `where` and the query has no required fields, the Model also exposes `all`. The operations return Effects.
 
+Pass a service Tag instead, as `Article` does with `.withAdapter(ArticleAdapter)`, and each operation forwards to the service its Layer provides. Tests swap that Layer for a fake. The Model exposes only the operations the Tag's service type declares.
+
 | Method                               | Input and result                                                                                                                                    |
 | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `find(id)`                           | Decodes the adapter's wire result with the read Schema and puts the decoded Record in the live Store.                                               |

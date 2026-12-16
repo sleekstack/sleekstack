@@ -22,7 +22,7 @@ Use `useDraft(model.draft, seed)` for a create form. Supply the encoded field va
 
 Set `id` to a required read field that decodes to a string or number. `atom(id)` returns an `Option` atom. `push(wire)` decodes the read Schema's encoded value and stores the result under its decoded id. `evict(id)` clears the Record. Both return Effects for the current Store, with no SQL access.
 
-Use `.withAdapter({ ... })` to get a Model with the supplied operations and the same Identity Map. Each operation returns an Effect and preserves the adapter's typed errors and services.
+Use `.withAdapter({ ... })`, or `.withAdapter(Tag)` to forward to a service, to get a Model with the supplied operations and the same Identity Map. Each operation returns an Effect and preserves the adapter's typed errors and services.
 
 - `find(id)` decodes the adapter's wire result and puts it into the live Store.
 - `where(query)` checks decoded query input and returns the adapter's result unchanged. The adapter validates that result and can include totals. `all()` is one `where({})` call, subject to the adapter's default pagination.

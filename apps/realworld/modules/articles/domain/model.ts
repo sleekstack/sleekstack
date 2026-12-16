@@ -132,10 +132,4 @@ export class ArticleAdapter extends Context.Service<
   }
 >()('realworld/articles/ArticleAdapter') {}
 
-export const Article = model.withAdapter({
-  find: (slug) => Effect.flatMap(ArticleAdapter, (api) => api.find(slug)),
-  where: (query) => Effect.flatMap(ArticleAdapter, (api) => api.where(query)),
-  create: (input) => Effect.flatMap(ArticleAdapter, (api) => api.create(input)),
-  update: (slug, input) => Effect.flatMap(ArticleAdapter, (api) => api.update(slug, input)),
-  delete: (slug) => Effect.flatMap(ArticleAdapter, (api) => api.delete(slug)),
-})
+export const Article = model.withAdapter(ArticleAdapter)

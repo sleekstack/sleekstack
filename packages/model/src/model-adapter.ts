@@ -177,7 +177,7 @@ const through = (name: string, tag: Context.Key<unknown, Record<string, unknown>
     operationNames.map((op) => [
       op,
       (...args: unknown[]) =>
-        Effect.flatMap(tag.asEffect(), (service) => {
+        Effect.flatMap(tag, (service) => {
           const run = service[op]
           return typeof run === 'function'
             ? (run.apply(service, args) as Effect.Effect<unknown, unknown, unknown>)

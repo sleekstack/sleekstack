@@ -193,7 +193,7 @@ A pending `find(id)` whose slot in the Identity Map changed through `push` or `e
 A write the server has confirmed. Conduit stamps each affected article slug in the Store so older loads cannot undo the write. A rename stamps both slugs together. A delete stamps only the slug that was removed.
 
 **Model Adapter**:
-The set of Effect operations an app supplies to a Model with `.withAdapter`. Each Model exposes only the supplied operations, with `all` derived from `where`.
+The set of Effect operations an app supplies to a Model with `.withAdapter`, directly or as the service of a Tag. Each Model exposes only the supplied operations, with `all` derived from `where`.
 
 **Record Adapter**:
 The service Tag that supplies `find` for a standalone Record Type.

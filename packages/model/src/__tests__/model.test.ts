@@ -216,6 +216,34 @@ it('preserves an adapter method receiver and only adds all for queries that allo
   void Bound.all
 })
 
+it('forwards operations to the service of an adapter Tag', async () => {
+  class TaskReader extends Context.Service<
+    TaskReader,
+    { readonly find: (key: number) => Effect.Effect<TaskWire, MissingTask> }
+  >()('test/TaskReader') {}
+  const Reader = TaskModel.withAdapter(TaskReader)
+  const store = makeAtomStore()
+  const run = <A, E>(effect: Effect.Effect<A, E, TaskReader | Store>) =>
+    Effect.runPromiseExit(
+      effect.pipe(
+        Effect.provideService(Store, store),
+        Effect.provideService(TaskReader, {
+          find: (key) =>
+            key === 1 ? Effect.succeed({ key, title: 'one', rank: '2' }) : Effect.fail(new MissingTask()),
+        }),
+      ),
+    )
+  expect(await run(Reader.find(1))).toEqual(Exit.succeed({ key: 1, title: 'one', rank: 2 }))
+  expect(await run(Reader.find(2))).toEqual(Exit.fail(new MissingTask()))
+  expectTypeOf<Effect.Error<ReturnType<typeof Reader.find>>>().toEqualTypeOf<MissingTask | Schema.SchemaError>()
+  expectTypeOf<Effect.Services<ReturnType<typeof Reader.find>>>().toEqualTypeOf<Store | TaskReader>()
+  // @ts-expect-error The Tag's service supplies only find.
+  void Reader.update
+  const missing = (Reader as unknown as { update: typeof Task.update }).update(1, { title: 'x' })
+  expect(Exit.hasDies(await run(missing as never))).toBe(true)
+  store.dispose()
+})
+
 it('does not require callers to assume optional identity or adapter operations are present', () => {
   type Adapter = ModelAdapter<
     number,
