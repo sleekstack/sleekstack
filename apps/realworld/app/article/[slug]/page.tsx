@@ -1,5 +1,4 @@
-/** @jsxImportSource @sleekstack/ui */
-import { useDraft } from '@sleekstack/model'
+import { useDraft } from '@sleekstack/record'
 import { Link, useLoader } from '@sleekstack/router'
 import { Image, useAction, useAtomValue, useFormStatus, useLocal, useSetAtom } from '@sleekstack/ui'
 import { formPost } from '@sleekstack/start/client'
@@ -7,7 +6,7 @@ import { Effect, Option, Result } from 'effect'
 import { Article, enter, FavoriteButton, markdown, pushDeleted, type Toggle } from '../../../modules/articles'
 import { ArticlesApi, CommentsApi } from 'virtual:sleek/rpc'
 import { validationError } from '../../../errors'
-import { type Comment, CommentModel, enterComments, pushComment } from '../../../modules/comments'
+import { type Comment, CommentRecord, enterComments, pushComment } from '../../../modules/comments'
 import { type Account, Avatar, enterProfiles, useProfileRecord } from '../../../modules/identity'
 import { ErrorList, errorsOf, postedErrors, toHome } from '../../../modules/shared/form'
 import { comments, reading, viewer } from '../../../modules/shared/loaders'
@@ -72,7 +71,7 @@ const ArticleMeta = function* ({ article, me }: { article: Article; me: Account 
 /** The new-comment form; a posted comment is pushed into the map, its id goes to `onAdded` and the form clears. */
 const CommentForm = function* ({ slug, me, onAdded }: { slug: string; me: Account; onAdded: (id: number) => void }) {
   const api = yield* CommentsApi
-  const draft = yield* useDraft(CommentModel.draft, { body: '' })
+  const draft = yield* useDraft(CommentRecord.draft, { body: '' })
   const setBody = yield* useSetAtom(draft.field('body'))
   const [added, add] = yield* useAction(() =>
     draft.toDto().pipe(
@@ -127,11 +126,11 @@ const CommentForm = function* ({ slug, me, onAdded }: { slug: string; me: Accoun
 /** The comment `id`, read from its record; its author gets a delete button. A delete evicts it, and it shows nothing. */
 const CommentCard = function* ({ slug, id, me }: { slug: string; id: number; me: Account | null }) {
   const api = yield* CommentsApi
-  const [deleted, remove] = yield* useAction(() => Effect.andThen(api.delete({ slug, id }), CommentModel.evict(id)))
+  const [deleted, remove] = yield* useAction(() => Effect.andThen(api.delete({ slug, id }), CommentRecord.evict(id)))
   const { pending } = yield* useFormStatus(deleted)
   const outcome = yield* useAtomValue(deleted)
   const { t, date, failure } = yield* useTask
-  const held = yield* useAtomValue(CommentModel.atom(id))
+  const held = yield* useAtomValue(CommentRecord.atom(id))
   if (Option.isNone(held)) return <></>
   const comment = held.value
   const { author } = comment

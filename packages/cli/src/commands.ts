@@ -11,6 +11,7 @@ import * as fs from 'node:fs'
 import { createRequire } from 'node:module'
 import * as path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { createJiti } from 'jiti'
 
 export interface Io {
   readonly cwd: string
@@ -34,8 +35,10 @@ export const USAGE = `Make (writes a file; never overwrites one):
   make:page <path>                  app/<path>/page.tsx
   make:route <path>                 app/<path>/route.ts, a Controller
   make:rpc <name>                   server/<name>.rpc.ts, an RPC File
-  make:module <name>                modules/<name>/index.ts and domain/model.ts
-  make:migration <name> [--dir d]   <d>/<next id>_<name>.ts (d: modules/shared/services/migrations)
+  make:module <name>                modules/<name>/index.ts and domain/record.ts
+  make:migration <name> [--dir d] [--models f]   <d>/<next id>_<name>.ts (d: modules/shared/services/migrations):
+                                    the DDL of the changes to the Models of <f> (modules/shared/models.ts) since
+                                    <d>/models.json (rewritten), else a hand-written stub
   make:job <module>/<Name>          modules/<module>/services/<name>.ts and its .layer.ts handler
   make:mail <module>/<Name>         modules/<module>/services/<name>.tsx
   make:listener <module>/<name> <Event>   modules/<module>/services/<name>.layer.ts
@@ -87,16 +90,15 @@ const inModule = (arg: string | undefined) => {
 const routePath = (arg: string | undefined) => (arg ?? '').replace(/^\/+|\/+$/g, '')
 
 /** The `make:*` templates by command: the files to write, or a usage message. */
-const MAKE: Record<string, (args: readonly string[], io: Io) => ReadonlyArray<readonly [string, string]> | string> = {
+type Files = ReadonlyArray<readonly [string, string]>
+const MAKE: Record<string, (args: readonly string[], io: Io) => Files | string | Promise<Files | string>> = {
   'make:page': ([arg]) => {
     const route = routePath(arg)
     if (!route) return 'make:page <path>'
     return [
       [
         `app/${route}/page.tsx`,
-        `/** @jsxImportSource @sleekstack/ui */
-
-/** The /${route} page. */
+        `/** The /${route} page. */
 const Page = () => (
   <div class="container page">
     <h1>${pascal(
@@ -146,10 +148,10 @@ export const hello = (input: { readonly name: string }): Effect.Effect<string> =
     return [
       [
         `modules/${arg}/index.ts`,
-        `/** The ${words(arg)} module: what other modules and the pages may import. */\nexport * from './domain/model'\n`,
+        `/** The ${words(arg)} module: what other modules and the pages may import. */\nexport * from './domain/record'\n`,
       ],
       [
-        `modules/${arg}/domain/model.ts`,
+        `modules/${arg}/domain/record.ts`,
         `import { Schema } from 'effect'
 
 /** A ${words(arg)} record. */
@@ -159,11 +161,14 @@ export type ${name} = typeof ${name}.Type
       ],
     ]
   },
-  'make:migration': (args, io) => {
+  'make:migration': async (args, io) => {
     const [arg] = args
-    if (!arg || !/^\w[\w-]*$/.test(arg)) return 'make:migration <name> [--dir <dir>]'
-    const at = args.indexOf('--dir')
-    const dir = at >= 0 && args[at + 1] ? args[at + 1]! : 'modules/shared/services/migrations'
+    if (!arg || !/^\w[\w-]*$/.test(arg)) return 'make:migration <name> [--dir <dir>] [--models <file>]'
+    const option = (name: string) => {
+      const at = args.indexOf(name)
+      return at >= 0 ? args[at + 1] : undefined
+    }
+    const dir = option('--dir') ?? 'modules/shared/services/migrations'
     const ids = fs.existsSync(path.join(io.cwd, dir))
       ? fs
           .readdirSync(path.join(io.cwd, dir))
@@ -172,14 +177,68 @@ export type ${name} = typeof ${name}.Type
       : []
     const id = String(Math.max(0, ...ids) + 1).padStart(4, '0')
     const migration = `${id}_${kebab(arg).replace(/-/g, '_')}`
-    return [
+    const file = `${dir}/${migration}.ts`
+    const summary = words(arg)[0]!.toUpperCase() + words(arg).slice(1)
+    const handWritten = [
       [
-        `${dir}/${migration}.ts`,
+        file,
         `import { Db } from '@sleekstack/db'
 import { Effect } from 'effect'
 
-/** ${words(arg)[0]!.toUpperCase() + words(arg).slice(1)}: runs once per database. Replace the failure with its statements. */
+/** ${summary}: runs once per database. Replace the failure with its statements. */
 export default Effect.flatMap(Db, (_sql) => Effect.die(new Error('${migration}: not written yet')))
+`,
+      ],
+    ] as const
+    const modelsFile = path.join(io.cwd, option('--models') ?? 'modules/shared/models.ts')
+    if (!fs.existsSync(modelsFile)) return handWritten
+
+    // The Models and the diff load as the app resolves them.
+    const app = createJiti(path.join(io.cwd, 'package.json'), { moduleCache: false })
+    const { models } = await app.import<{ models?: object }>(modelsFile)
+    if (!models) return `make:migration <name>: ${path.relative(io.cwd, modelsFile)} exports no \`models\``
+    const { migrationOf, snapshotOf } = await app.import<{
+      snapshotOf: (models: object) => object
+      migrationOf: (before: object, after: object) => Record<'pg' | 'sqlite' | 'byHand', string[]> | undefined
+    }>('@sleekstack/model/migrations')
+    const after = snapshotOf(models)
+    const stored = path.join(io.cwd, dir, 'models.json')
+    const save = () => {
+      fs.mkdirSync(path.dirname(stored), { recursive: true })
+      fs.writeFileSync(stored, JSON.stringify(after, null, 2) + '\n')
+    }
+    if (!fs.existsSync(stored) && ids.length) {
+      save()
+      io.out(`recorded the Models in ${dir}/models.json as the baseline: the migrations there already make them`)
+      return []
+    }
+    const plan = migrationOf(fs.existsSync(stored) ? JSON.parse(fs.readFileSync(stored, 'utf8')) : {}, after)
+    if (!plan) return handWritten
+    save()
+    io.out(`updated ${dir}/models.json`)
+    const list = (statements: ReadonlyArray<string>) =>
+      statements.map((statement) => `      ${JSON.stringify(statement)},`).join('\n')
+    const byHand = plan.byHand.length
+      ? `  // Write these by hand, then delete the failure:\n${plan.byHand.map((change) => `  // - ${change}\n`).join('')}  throw new Error('${migration}: has changes to write by hand')\n`
+      : ''
+    return [
+      [
+        file,
+        `import { Db } from '@sleekstack/db'
+
+/** ${summary}: written by \`sleekstack make:migration\` from the Models' changes. */
+export default function* () {
+${byHand}  const sql = yield* Db
+  const statements = sql.onDialectOrElse({
+    pg: () => [
+${list(plan.pg)}
+    ],
+    orElse: () => [
+${list(plan.sqlite)}
+    ],
+  })
+  for (const statement of statements) yield* sql.unsafe(statement)
+}
 `,
       ],
     ]
@@ -218,8 +277,7 @@ export default handle(${Name}, ${run})
     return [
       [
         `modules/${m.module}/services/${kebab(m.name)}.tsx`,
-        `/** @jsxImportSource @sleekstack/ui */
-import { send } from '@sleekstack/mail'
+        `import { send } from '@sleekstack/mail'
 
 const ${Name} = (props: { readonly name: string }) => (
   <div>
@@ -505,7 +563,7 @@ export async function main(argv: readonly string[], io: Io = stdio()): Promise<n
   const [command, ...args] = argv
   const make = MAKE[command ?? '']
   if (make) {
-    const files = make(args, io)
+    const files = await make(args, io)
     if (typeof files === 'string') {
       io.err(`Usage: sleekstack ${files}`)
       return 2

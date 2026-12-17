@@ -6,7 +6,7 @@
 
 **Rationale and evidence:** `packages/start/src/start.ts` already computes `based`, returns on redirects, applies the first rewrite and calls the discovered or explicit Middleware. `packages/start/src/middleware.ts` currently returns the typed function unchanged. `packages/start/src/rules.ts` uses `match` from the existing router for `:slug` and `*rest`. This is the same grammar, not a second router. ROADMAP.md keeps routing and `start` in SleekStack.
 
-**Alternatives considered:** Prefix checks accept `/settings-old`. Matching before rewrites misses guarded targets. A second parser or TanStack router introduces divergent semantics. A new named file export requires discovery changes for no benefit.
+**Alternatives considered:** Prefix checks accept `/settings-old`. Matching before rewrites misses guarded targets. A second parser or router introduces divergent semantics. A new named file export requires discovery changes for no benefit.
 
 ## Keep language independent
 

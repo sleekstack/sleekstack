@@ -12,11 +12,12 @@ const migrations: Record<string, Migration> = {
     const sql = yield* Db
     yield* sql`CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, admin INTEGER NOT NULL)`
   }),
-  '0002_posts': Effect.gen(function* () {
+  // A `function*` migration runs as Effect.gen runs it.
+  *'0002_posts'() {
     runs.push('posts')
     const sql = yield* Db
     yield* sql`CREATE TABLE posts (id INTEGER PRIMARY KEY, author_id INTEGER NOT NULL REFERENCES users(id))`
-  }),
+  },
 }
 
 const withDb = <A, E>(filename: string, effect: Effect.Effect<A, E, Db>) =>

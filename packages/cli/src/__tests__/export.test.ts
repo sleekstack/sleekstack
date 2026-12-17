@@ -2,6 +2,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   readFileSync,
   readdirSync,
   rmSync,
@@ -19,7 +20,8 @@ afterEach(() => {
   for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 const fixture = () => {
-  const cwd = mkdtempSync(join(tmpdir(), 'snapshot-'))
+  // The real path: macOS's temp folder sits under a symlink, which export refuses.
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'snapshot-')))
   roots.push(cwd)
   const client = join(cwd, 'dist/client')
   mkdirSync(join(client, 'assets'), { recursive: true })

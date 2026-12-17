@@ -7,17 +7,17 @@ A form edits a Draft and submits it with an action.
 
 ## Drafts
 
-`useDraft(spec, source)` from `@sleekstack/model` creates an editable copy. The source can be a value or an atom. For a blank form, use a spec that accepts `undefined` and supplies the initial values.
+`useDraft(spec, source)` from `@sleekstack/record` creates an editable copy. The source can be a value or an atom. For a blank form, use a spec that accepts `undefined` and supplies the initial values.
 
-For a create form, use `model.draft` from the [Model definition](/docs/models#model-schemas) as the spec. Supply the encoded field values as the seed. `model.draft.create` copies only writable fields. If the form needs extra inputs or a different conversion, supply a custom `DraftSpec`.
+For a create form, use `draft` from the [Record Type](/docs/records#record-type-schemas) as the spec. Supply the encoded field values as the seed. `draft.create` copies only writable fields. If the form needs extra inputs or a different conversion, supply a custom `DraftSpec`.
 
 - `draft.field(name)` gives you the field's writable atom. `draft.dirty` tells you whether the values differ from the seed. `draft.reset()` starts over from the current source.
 - `draft.errors` groups messages by field path. `draft.valid` means the values pass the Draft Schema. It does not guarantee that the server will accept them.
-- `draft.toDto()` checks the Draft and runs the spec's conversion. The Model's default spec decodes with `createSchema`. Pass that decoded result to `Model.create` if the adapter supplies it. For an edit, use a spec that decodes with `updateSchema` before calling `Model.update`.
+- `draft.toDto()` checks the Draft and runs the spec's conversion. The Record Type's default spec decodes with `createSchema`. Pass that decoded result to its `create` if the adapter supplies it. For an edit, use a spec that decodes with `updateSchema` before calling `update`.
 
-The [comment form](/docs/models#comments-and-accounts) uses `CommentModel.draft` with an empty `body`. A blank Draft is valid while typing. On submit, `draft.toDto()` rejects blank text before the form calls the server.
+The [comment form](/docs/records#comments-and-accounts) uses `CommentRecord.draft` with an empty `body`. A blank Draft is valid while typing. On submit, `draft.toDto()` rejects blank text before the form calls the server.
 
-Settings uses a custom Draft seeded from the signed-in user's Account Record. It reuses the username and email Schemas from `AccountModel`, maps a missing bio or image to an empty string, and always starts with an empty password:
+Settings uses a custom Draft seeded from the signed-in user's Account Record. It reuses the username and email Schemas from `AccountRecord`, maps a missing bio or image to an empty string, and always starts with an empty password:
 
 <include>../../../realworld/app/(guarded)/settings/page.tsx</include>
 
@@ -31,7 +31,7 @@ The editor loads the published Article and the author's Saved draft separately. 
 
 The editor uses a custom `EditorDraft` because the `tag` input is local. It reuses `Article.draft.create` to copy only writable article fields. Pressing Enter adds the tag to `tagList`. Until then, the tag stays out of the Saved draft and the publish request.
 
-The editor saves incomplete text before it applies the [publish rules](/docs/models#validate-a-write). If a required field is blank, the author can correct it without losing the other edits. The editor calls `ArticlesApi.create` or `ArticlesApi.update` directly because the publish request must carry the acknowledged revision. The Server Service repeats the checks on every publish request.
+The editor saves incomplete text before it applies the [publish rules](/docs/records#validate-a-write). If a required field is blank, the author can correct it without losing the other edits. The editor calls `ArticlesApi.create` or `ArticlesApi.update` directly because the publish request must carry the acknowledged revision. The Server Service repeats the checks on every publish request.
 
 <include>../../../realworld/app/(guarded)/editor/_editor.tsx</include>
 
@@ -59,7 +59,7 @@ Only **Publish Article** makes the text public and consumes the matching save. T
 
 ## Sign in and sign up
 
-A form the server validates, whose Draft is sent as it is, needs no spec. `useForm(schema, initial, send)` from `@sleekstack/model` gives its Draft, its `submit` action, its `outcome` and whether it is `pending`. An edited Draft keeps its edits when a submit fails.
+A form the server validates, whose Draft is sent as it is, needs no spec. `useForm(schema, initial, send)` from `@sleekstack/record` gives its Draft, its `submit` action, its `outcome` and whether it is `pending`. An edited Draft keeps its edits when a submit fails.
 
 <include>../../../realworld/app/_auth.tsx</include>
 

@@ -1,4 +1,4 @@
-import { fieldErrors } from '@sleekstack/model'
+import { fieldErrors } from '@sleekstack/record'
 import { Effect, Schema } from 'effect'
 
 /** Field errors keyed by field name, as the RealWorld `{errors: {...}}` body carries them. */

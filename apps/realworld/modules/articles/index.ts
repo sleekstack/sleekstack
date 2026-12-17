@@ -7,6 +7,9 @@ export {
   ArticleAdapter,
   ArticleDraft,
   ArticleSchema,
+  ArticleSerializer,
+  coverKey,
+  coverUrl,
   DraftConflict,
   DraftRef,
   EditorState,
@@ -21,7 +24,7 @@ export {
   validateNewArticle,
   validateUpdateArticle,
   ViewIncrement,
-} from './domain/model'
+} from './domain/record'
 
 export { markdown } from './presentation/markdown'
 export {

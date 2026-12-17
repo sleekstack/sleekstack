@@ -109,6 +109,7 @@ export default defineConfig({
     },
   ],
   test: {
+    globalSetup: './test/article-postgres.ts',
     // The page tests drive real SSR, hydration, scrypt and SQLite end to end (~0.5 s for the auth flow here); a CI
     // runner shared with the other turbo test tasks runs them ~10x slower, past the 5 s default.
     testTimeout: 30_000,

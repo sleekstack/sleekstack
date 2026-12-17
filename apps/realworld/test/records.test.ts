@@ -3,7 +3,7 @@
 // the hydrated article page fills from its loader's data, with no call, stays across pages.
 // Node environment with a jsdom window installed below, as in article.test.ts (`node:sqlite`).
 import { type AtomStore, makeAtomStore } from '@sleekstack/core'
-import { defineRecord } from '@sleekstack/model'
+import { defineRecord } from '@sleekstack/record'
 import { handle, loader, type Navigation, router, routes, startRouter, useLoader } from '@sleekstack/router'
 import { flush } from '@sleekstack/testing'
 import { el, Store } from '@sleekstack/ui'
@@ -23,9 +23,9 @@ const { pages: realworld } = await import('../app')
 const { AppLive, QueriesLive } = await import('../layers')
 const { Article, ArticleAdapter } = await import('../modules/articles')
 const { enter, loadArticles, pushWritten } = await import('../modules/articles/application/record')
-const { AccountModel, ProfileRecord, enterProfiles, pushFollowed } = await import('../modules/identity')
-const { stampLoad } = await import('@sleekstack/model')
-const { CommentModel } = await import('../modules/comments')
+const { AccountRecord, ProfileRecord, enterProfiles, pushFollowed } = await import('../modules/identity')
+const { stampLoad } = await import('@sleekstack/record')
+const { CommentRecord } = await import('../modules/comments')
 const { AccountAdapter } = await import('../modules/identity/domain/ports')
 const { IdentityApi } = await import('virtual:sleek/rpc')
 const { default: ServerServicesLive } = await import('virtual:sleek/server')
@@ -80,7 +80,7 @@ const post = async (title: string) => {
     .slug as string
 }
 
-const Probe = defineRecord('probe', { fields: { id: Schema.String, title: Schema.String } })
+const Probe = defineRecord('probe', { id: 'id', fields: { id: Schema.String, title: Schema.String } })
 let loads = 0
 const title = loader(
   'title',
@@ -393,17 +393,17 @@ describe('the Profile, Account and Comment records', () => {
     Layer.succeed(IdentityApi, { current: () => Effect.succeed({ ...account, token: 'ann-token' }) } as never),
   )
 
-  it('Profile find goes through IdentityApi.profile: id is the username, and an unknown username fails typed NotFound', async () => {
+  it('Profile find goes through IdentityApi.profile: keyed by username, and an unknown username fails typed NotFound', async () => {
     const name = `p${++n}`
     await fn('IdentityApi.register', { username: name, email: `${name}@x.io`, password: 'secret1' })
-    const find = (id: string) => outcome(Effect.map(ProfileRecord.find(id), (p) => [p.id, p.username, p.following]))
-    expect([await find(name), await find('nobody')]).toEqual([[name, name, false], 'NotFound'])
+    const find = (id: string) => outcome(Effect.map(ProfileRecord.find(id), (p) => [p.username, p.following]))
+    expect([await find(name), await find('nobody')]).toEqual([[name, false], 'NotFound'])
   })
 
   it('Account find answers the signed-in user only: another username fails NotFound, an anonymous viewer the typed Unauthorized', async () => {
     const find = (id: string, services?: typeof signedIn) =>
       outcome(
-        Effect.map(AccountModel.find(id), (a) => a.username),
+        Effect.map(AccountRecord.find(id), (a) => a.username),
         services,
       )
     expect([await find('ann', signedIn), await find('bob', signedIn), await find('ann')]).toEqual([
@@ -415,16 +415,16 @@ describe('the Profile, Account and Comment records', () => {
 
   it('the token is absent from every Account record: neither the adapter wire nor the record keeps the one current carries', async () => {
     const wire = Effect.flatMap(AccountAdapter, (adapter) => adapter.find('ann'))
-    expect(await outcome(Effect.all([wire, AccountModel.find('ann')]), signedIn)).toEqual([account, account])
+    expect(await outcome(Effect.all([wire, AccountRecord.find('ann')]), signedIn)).toEqual([account, account])
   })
 
   it('a Comment is filled by push, uses its numeric id and has no single read', async () => {
     const author = { username: 'ann', bio: null, image: null, following: false }
     const comment = { id: 7, createdAt: 'c', updatedAt: 'u', body: 'b', author }
     const store = makeAtomStore()
-    await Effect.runPromise(Effect.provideService(CommentModel.push(comment), Store, store))
-    expect(store.get(CommentModel.atom(7))).toEqual(Option.some(comment))
-    expect('find' in CommentModel).toBe(false)
+    await Effect.runPromise(Effect.provideService(CommentRecord.push(comment), Store, store))
+    expect(store.get(CommentRecord.atom(7))).toEqual(Option.some(comment))
+    expect('find' in CommentRecord).toBe(false)
     await store.dispose()
   })
 })

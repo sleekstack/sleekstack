@@ -1,4 +1,3 @@
-/** @jsxImportSource @sleekstack/ui */
 import { Link } from '@sleekstack/router'
 import { useTable } from '@sleekstack/table'
 import { useAction, useAtomValue, useFormStatus, useLocal } from '@sleekstack/ui'

@@ -116,9 +116,63 @@ describe('analyzeControllers', () => {
       'The wrap of "app/audited/_defaults.ts" requires "Audit", which no wrap above it and no Layer File provides',
       // A declared Tag is provided as a method's `R` is: `/users/declared`'s wrap-provided `Viewer` is not reported.
       'Controller "/classes/declared" class Declared declares "audit" as "Audit", which no wrap above it and no Layer File provides',
+      // A function declaration is listed first among a module's exports.
+      'Controller "/missing" PUT requires "Audit", which no wrap above it and no Layer File provides',
       'Controller "/missing" GET requires "Audit", which no wrap above it and no Layer File provides',
       'Controller "/missing" POST requires "Viewer", which no wrap above it and no Layer File provides',
+      // An inherited method requires what its definition's hooks do, reported at the hook.
+      'Controller "/notes/[id]" DELETE requires "Audit", which no wrap above it and no Layer File provides',
     ])
+  })
+
+  it('reads the inherited methods of a generic view from its definition: types, summaries and the object lookup', () => {
+    const methods = (route: string) =>
+      report.controllers
+        .find((c) => c.route === route)!
+        .methods.map((m) => [m.name, m.summary, report.checker.typeToString(m.requires)])
+    expect(report.controllers.find((c) => c.route === '/notes')!.kind).toBe('class')
+    expect(methods('/notes')).toEqual([
+      ['GET', 'Every note on `page`.', 'never'],
+      ['POST', 'Adds a note: 201.', 'ResponseStatus'],
+    ])
+    // `retrieve` and `destroy` look the note up first, so they need what `object` does.
+    expect(methods('/notes/[id]')).toEqual([
+      ['GET', 'One note.', 'Users'],
+      ['DELETE', undefined, 'Users | Audit'],
+    ])
+    expect(methods('/notes/tags')).toEqual([['GET', 'Every tag.', 'never']])
+    const [get, post] = report.controllers.find((c) => c.route === '/notes')!.methods
+    expect(get!.schema.input).toEqual({
+      kind: 'object',
+      properties: [
+        {
+          name: 'query',
+          optional: false,
+          type: {
+            kind: 'object',
+            properties: [{ name: 'page', optional: false, type: { kind: 'number', codec: 'string' } }],
+          },
+        },
+      ],
+    })
+    expect(post!.schema.success).toEqual({
+      kind: 'object',
+      properties: [
+        {
+          name: 'note',
+          optional: false,
+          type: {
+            kind: 'object',
+            properties: [
+              { name: 'id', optional: false, type: { kind: 'number' } },
+              { name: 'text', optional: false, type: { kind: 'string' } },
+            ],
+          },
+        },
+      ],
+    })
+    const detail = report.controllers.find((c) => c.route === '/notes/[id]')!.methods[0]!
+    expect(detail.declaredErrors).toEqual([{ identity: 'schemas.ts#Missing', tag: 'UserMissing' }])
   })
 
   it('reads a default-exported class Controller as the equivalent named-export one, with its declared Tags', () => {
@@ -128,6 +182,7 @@ describe('analyzeControllers', () => {
     expect(read('/twin/class/[id]').kind).toBe('class')
     expect(read('/twin/named/[id]')).toMatchObject({ kind: 'functions', declared: [] })
     expect(methods('/twin/class/[id]')).toEqual(methods('/twin/named/[id]'))
+    expect(methods('/twin/generator/[id]')).toEqual(methods('/twin/named/[id]'))
     expect(methods('/twin/class/[id]').map(([name]) => name)).toEqual(['GET', 'DELETE'])
     expect(
       read('/twin/class/[id]').declared.map((d) => [d.name, report.checker.typeToString(d.tag), d.location.line]),

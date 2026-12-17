@@ -1,6 +1,5 @@
-/** @jsxImportSource @sleekstack/ui */
 import { Result } from '@sleekstack/core'
-import { useForm } from '@sleekstack/model'
+import { useForm } from '@sleekstack/record'
 import { useTask } from './_messages'
 import { Base, Link } from '@sleekstack/router'
 import { type Child, useEffect, useLocal } from '@sleekstack/ui'

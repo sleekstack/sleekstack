@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-/** @jsxImportSource @sleekstack/ui */
 import { Atom, makeAtomStore } from '@sleekstack/core'
 import { hydrateMount, mount, renderToString, useAtomValue } from '@sleekstack/ui'
 import { jsx } from '@sleekstack/ui/jsx-runtime'

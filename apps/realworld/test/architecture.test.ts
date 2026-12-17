@@ -1,11 +1,12 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { serverServices } from '@sleekstack/ui-vite'
+import ts from 'typescript'
 import { build } from 'vite'
 import { expect, it } from 'vitest'
 import { routes } from '../vite.config'
 
-// Layout of app/, as a Next.js app directory: a folder with a `page.tsx` is a route, `layout.tsx` wraps the pages below
+// Layout of app/: a folder with a `page.tsx` is a route, `layout.tsx` wraps the pages below
 // it, `loading.tsx` is their fallback while they suspend, `error.tsx` renders in their place when they fail,
 // `not-found.tsx` and `global-error.tsx` (root only) are the 404 and last-resort error pages, a `route.ts` is a
 // Controller and `_defaults.ts` wraps the Controllers below it. A `@slot` folder holds a layout's slot: its `default.tsx`
@@ -81,19 +82,12 @@ const isServer = (mod: string) =>
 
 const ruleOf = (mod: string): Rule | undefined => {
   if (mod === 'modules/shared/services/language') return { local: [], packages: ['@sleekstack/i18n/server', ROUTES] }
-  if (mod === 'modules/shared/services/article-schema')
-    return { local: [], packages: ['drizzle-orm', 'drizzle-orm/pg-core', 'drizzle-orm/sqlite-core'] }
-  if (mod === 'modules/shared/services/comment-schema')
+  if (mod === 'modules/shared/models') return { local: [], packages: ['@sleekstack/model', 'effect'] }
+  if (/^modules\/[^/]+\/services\/[^/]+-repository$/.test(mod))
     return {
-      local: ['modules/shared/services/article-schema'],
-      packages: ['drizzle-orm/pg-core', 'drizzle-orm/sqlite-core'],
+      local: ['index', 'domain/', 'modules/shared/models'],
+      packages: ['kysely', 'effect', '@sleekstack/db', '@sleekstack/model/server'],
     }
-  if (
-    mod === 'modules/articles/services/article-queries' ||
-    mod === 'modules/comments/services/comment-queries' ||
-    mod === 'modules/identity/services/identity-queries'
-  )
-    return { local: ['index', 'modules/shared/services/'], packages: ['drizzle-orm', 'effect', '@sleekstack/db'] }
   if (mod.startsWith('modules/shared/services/'))
     return { local: ['modules/shared/services/', 'modules/shared/site', 'errors'], packages: SERVER_PACKAGES }
   const m = /^modules\/(?!shared\/)([^/]+)\/(.+)$/.exec(mod)
@@ -101,9 +95,13 @@ const ruleOf = (mod: string): Rule | undefined => {
     const [, , rest] = m as unknown as [string, string, string]
     if (rest === 'index') return { local: ['domain/', 'application/', 'presentation/'], packages: [] }
     const layer = rest.split('/')[0]
-    // Record Types are domain: `@sleekstack/model`, and the generated client's error types for an adapter's failures.
+    // Record Types are domain: `@sleekstack/record`, the generated client's error types for an adapter's failures, and
+    // the Models their Serializers read.
     if (layer === 'domain')
-      return { local: ['domain/', 'errors'], packages: ['effect', '@sleekstack/model', '@sleekstack/start/client'] }
+      return {
+        local: ['domain/', 'errors', 'modules/shared/models'],
+        packages: ['effect', '@sleekstack/record', '@sleekstack/start/client'],
+      }
     if (mod === 'modules/identity/application/avatar-mode')
       return { local: [], packages: ['effect', '@sleekstack/router', RPC] }
     if (layer === 'application')
@@ -121,7 +119,10 @@ const ruleOf = (mod: string): Rule | undefined => {
     if (layer === 'infrastructure')
       return { local: ['domain/', 'infrastructure/', 'errors'], packages: ['effect', RPC] }
     if (layer === 'services')
-      return { local: ['index', 'services/', 'errors', 'modules/shared/services/'], packages: SERVER_PACKAGES }
+      return {
+        local: ['index', 'domain/', 'services/', 'errors', 'modules/shared/services/'],
+        packages: SERVER_PACKAGES,
+      }
     if (layer === 'presentation')
       return {
         local: ['domain/', 'application/', 'presentation/', 'errors'],
@@ -136,7 +137,7 @@ const ruleOf = (mod: string): Rule | undefined => {
         'effect',
         '@sleekstack/start/client',
         '@sleekstack/core',
-        '@sleekstack/model',
+        '@sleekstack/record',
         '@sleekstack/realtime',
         '@sleekstack/router',
         UI,
@@ -165,7 +166,7 @@ const ruleOf = (mod: string): Rule | undefined => {
         'effect',
         '@sleekstack/core',
         '@sleekstack/i18n',
-        '@sleekstack/model',
+        '@sleekstack/record',
         '@sleekstack/pacer',
         '@sleekstack/virtual',
         '@sleekstack/table',
@@ -182,7 +183,7 @@ const ruleOf = (mod: string): Rule | undefined => {
       ],
     }
   const exact: Record<string, Rule> = {
-    errors: { local: [], packages: ['effect', '@sleekstack/model'] },
+    errors: { local: [], packages: ['effect', '@sleekstack/record'] },
     layers: { local: [], packages: ['effect', '@sleekstack/query/ui'] },
     app: { local: [], packages: [UI, '@sleekstack/router', ROUTES] },
     main: {
@@ -289,7 +290,7 @@ const violationsOf = (file: string, specs: ReadonlyArray<string>): string[] => {
 const SPECIAL =
   /^(?:(?:[^/]+\/)*(?:page\.tsx|layout\.tsx|loading\.tsx|error\.tsx|route\.ts|_defaults\.ts)|(?:[^/]+\/)*@[^/]+\/default\.tsx|not-found\.tsx|global-error\.tsx|routes\.gen\.d\.ts)$/
 
-it('app/ is a Next.js app directory, and routes live nowhere else', () => {
+it('app/ follows the app directory layout, and routes live nowhere else', () => {
   const all = (dir: string): string[] =>
     fs
       .readdirSync(dir, { withFileTypes: true })
@@ -337,7 +338,8 @@ it('files import only what their layer allows, and modules reach each other only
   ).toEqual([])
 })
 
-it('Record Types and their adapter Tags are domain, adapter Layers infrastructure, and only layers composes them', () => {
+// The browser's adapter Layers are infrastructure (over RPC); the server's are services Layer Files (over the database).
+it('Record Types and their adapter Tags are domain, adapter Layers infrastructure or services, and only layers composes them', () => {
   const sources = [...rootFiles, ...files(modulesDir)].map((f) => ({
     mod: moduleOf(f),
     code: fs.readFileSync(f, 'utf8'),
@@ -352,16 +354,14 @@ it('Record Types and their adapter Tags are domain, adapter Layers infrastructur
     ),
   ]
   expect({
-    models: placesOf(/\bdefineModel\(/),
     records: placesOf(/\bdefineRecord\(/),
-    adapterTags: placesOf(/\bRecordAdapter</),
+    adapterTags: placesOf(/\bclass \w+Adapter extends Context\.Service\b/),
     adapterLayers: placesOf(/\bLayer\.\w+\(\s*\w+Adapter\b/),
     composedBy: placesOf(/\b\w+AdapterLive\b/),
   }).toEqual({
-    models: ['domain'],
     records: ['domain'],
     adapterTags: ['domain'],
-    adapterLayers: ['infrastructure'],
+    adapterLayers: ['infrastructure', 'services'],
     composedBy: ['infrastructure', 'layers'],
   })
 })
@@ -434,9 +434,34 @@ it('allows the Postgres broker in the Layer but not the browser', () => {
 const pkg = (p: string) => path.join(__dirname, '../../../packages', p)
 // The workspace packages as TypeScript source, so the build never reads a dist that another task is rebuilding.
 const sourceAlias = [
-  { find: /^@sleekstack\/(ui|core|model|query|router)$/, replacement: pkg('$1/src/index.ts') },
+  { find: /^@sleekstack\/(ui|core|model|record|query|router)$/, replacement: pkg('$1/src/index.ts') },
   { find: /^@sleekstack\/(ui|model|query|start)\/(.*)$/, replacement: pkg('$1/src/$2.ts') },
 ]
+
+it('keeps SQL statements in Repositories, Migrations and the database probe', () => {
+  const allowed = /(?:\/services\/(?:[^/]+-repository|migrations\/[^/]+)|^app\/healthz\/route)$/
+  const hasStatement = (file: string) => {
+    const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
+    const visit = (node: ts.Node): boolean | undefined => {
+      if (ts.isTaggedTemplateExpression(node)) {
+        const text = ts.isTemplateExpression(node.template) ? node.template.head.text : node.template.text
+        if (/^\s*(select|insert|update|delete|with|alter|create|drop|pragma)\b/i.test(text)) return true
+      }
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
+        if (['unsafe', 'onDialectOrElse'].includes(node.expression.name.text)) return true
+      }
+      return ts.forEachChild(node, visit)
+    }
+    return visit(source)
+  }
+  const offenders = [...rootFiles, ...files(appDir), ...files(modulesDir), ...files(serverDir)]
+    .filter((file) => {
+      const name = moduleOf(file)
+      return isServer(name) && !allowed.test(name) && hasStatement(file)
+    })
+    .map(moduleOf)
+  expect(offenders).toEqual([])
+})
 
 it('the client chunk holds no server module', { timeout: 60_000 }, async () => {
   // Strings only the server side holds: the database file (shared/services/config.ts), the schema (its first migration)
@@ -460,7 +485,11 @@ it('the client chunk holds no server module', { timeout: 60_000 }, async () => {
         name: 'check-client-imports',
         enforce: 'pre',
         resolveId(id, importer) {
-          if (/^(?:node:|(?:@sleekstack\/db|drizzle-orm|busboy|sharp|fontkit|playwright(?:-core)?)(?:\/|$))/.test(id))
+          if (
+            /^(?:node:|(?:@sleekstack\/db|@sleekstack\/model\/(?:server|migrations)|kysely|busboy|sharp|fontkit|playwright(?:-core)?)(?:\/|$))/.test(
+              id,
+            )
+          )
             this.error(`${importer} imports ${id} in the browser`)
         },
       },

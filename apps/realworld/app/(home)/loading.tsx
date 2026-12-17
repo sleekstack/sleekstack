@@ -1,5 +1,3 @@
-/** @jsxImportSource @sleekstack/ui */
-
 import { tasks } from '../_messages'
 
 export default function* Loading() {

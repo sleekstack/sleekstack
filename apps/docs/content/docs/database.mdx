@@ -1,9 +1,9 @@
 ---
 title: Database
-description: SQL on Effect with @sleekstack/db, on SQLite or Postgres, with migrations, transactions, factories and seeders.
+description: SQL on Effect with @sleekstack/db and @sleekstack/model, on SQLite or Postgres, with Models, Repositories, generated migrations, transactions, factories and seeders.
 ---
 
-`Db` is the SQL database service of `@sleekstack/db`, built on `effect/sql`'s `SqlClient`. Server Services use `Db` to run both Drizzle statements and tagged SQL templates. `sqlite(options)` is the Layer of `Db` over Node's built-in `node:sqlite`, so there is no native module to install.
+`Db` is the SQL database service of `@sleekstack/db`, built on `effect/sql`'s `SqlClient`. In Conduit, [Repositories](#models-and-repositories) use `Db` to run Kysely queries. Only Migrations and the `/healthz` database check use `Db` as a SQL template tag. `sqlite(options)` is the Layer of `Db` over Node's built-in `node:sqlite`, so there is no native module to install.
 
 ## The database Layer
 
@@ -13,39 +13,36 @@ The app declares its schema as migrations and exports the database from a Layer 
 
 <include>../../../realworld/modules/shared/services/db.layer.ts</include>
 
-A migration's key is `<id>_<name>` (`0001_init`). The ids run are kept in the database's `effect_sql_migrations` table, so a new migration is a new key; an old one is never edited. Tests pass `:memory:` for a database that lasts as long as the Layer.
+A migration is an Effect over `Db`, or a `function*` that yields them. Its key is `<id>_<name>` (`0001_init`). The ids run are kept in the database's `effect_sql_migrations` table, so a new migration is a new key; an old one is never edited. Tests pass `:memory:` for a database that lasts as long as the Layer.
 
-The app keeps one migration per file under `migrations/`, and `migrationsFrom` keys Vite's `import.meta.glob` of them by file name. `sleekstack make:migration <name>` writes the next one, numbered after the newest, as a stub that fails until its statements are written. A migration imports `Db` from `@sleekstack/db`, not from the file that collects the migrations:
+The app keeps one migration per file under `migrations/`, and `migrationsFrom` keys Vite's `import.meta.glob` of them by file name. `sleekstack make:migration <name>` writes the next one, numbered after the newest: the DDL of the Models' changes (see [Change a Model](#change-a-model)), else a stub that fails until its statements are written. A migration imports `Db` from `@sleekstack/db`, not from the file that collects the migrations:
 
 <include>../../../realworld/modules/shared/services/migrations/0002_email_verified.ts</include>
 
 `sleekstack db:migrate` runs the pending migrations without starting the server, and `sleekstack db:fresh` drops every table (`dropAllTables`) and migrates from nothing.
 
-## Review an article Migration with Drizzle Kit
+## Change a Model
 
-Conduit uses Drizzle Kit only during development. `pnpm --filter realworld db:generate` compares `sqliteSchema` and `pgSchema` in `modules/shared/services/article-schema.ts` with `apps/realworld/drizzle/baseline.json`. It reads no database URL and executes no SQL. The baseline describes the tables used by the article queries, not every constraint in the database. The original Migrations remain authoritative.
+A schema change starts in the [Models](#models-and-repositories) of `modules/shared/models.ts`. `sleekstack make:migration <name>` loads their `models` export and diffs it against `migrations/models.json`, the snapshot of what the Migrations have made. It writes the next Migration with the DDL for both Dialects and updates the snapshot. It writes new tables, added and dropped columns, and dropped tables. A change it cannot write is listed in the Migration, which throws until the statements are written by hand: a changed column, a column added without a default, a foreign key column added with one (SQLite refuses it), or a column or table removed while another is added, which may be a rename that a drop would lose. With no change since the snapshot, it writes a stub to fill in, as for a data migration.
 
-1. Add the same nullable text or integer column to both article definitions. Use a lowercase SQL name without a default. Run the command from the workspace root.
-2. Inspect the numbered file and the proposed baseline in `apps/realworld/drizzle/pending/`. Check both SQL statements and confirm that the id follows the latest Migration. The app does not load this folder. If the change needs a rename, a rebuild or other edits, stop for manual review. Never use Kit push or migrate on the app database.
-3. After approval, move the numbered file to `apps/realworld/modules/shared/services/migrations/`. Replace `drizzle/baseline.json` with the reviewed copy and remove the empty pending folder. Keep the schema, Migration and baseline together. To reject a proposal, discard only the pending files and undo the proposed schema edit.
-4. Generate again. Expect `No change`. Test the upgrade on populated copies of both databases before release. The normal `Db` runner selects the SQL for its Dialect and records the id once. Do not edit an applied Migration.
+Conduit's Migrations were written by hand before its Models, so its `models.json` was recorded as a baseline: with no snapshot beside existing Migrations, `make:migration` records the Models and writes no Migration. `test/models.test.ts` fails when the Models differ from the snapshot. It also compares every column and its nullability with the migrated database, on SQLite and, when `CONDUIT_ARTICLE_TEST_POSTGRES_URL` is set (as in CI), on Postgres.
 
 ## Postgres
 
 SQLite is the default. `postgres({ url, migrations })` is the same `Db` over a Postgres pool (`@effect/sql-pg`), and `database({ url, migrations })` picks the Dialect by URL: Postgres for `postgres://`, else a SQLite file. The app's `DbLive` uses it, so `CONDUIT_DB` chooses the database.
 
-Most SQL is the same in both. Where the dialects differ, `sql.onDialectOrElse({ pg, orElse })` picks the statement:
+Most SQL is the same in both. Migrations can use `sql.onDialectOrElse({ pg, orElse })` to select a statement by Dialect. A Repository writes one Kysely query for both Dialects and checks `this.dialect` only where the SQL differs, as for JSON aggregates.
 
-| SQLite                              | Postgres, or the portable form                               |
-| ----------------------------------- | ------------------------------------------------------------ |
-| `INTEGER PRIMARY KEY [AUTOINCREMENT]` | `INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY`; `idColumn(sql)` gives either |
-| `TEXT COLLATE NOCASE`               | `CITEXT`, after `CREATE EXTENSION IF NOT EXISTS citext`      |
-| `INSERT OR IGNORE`                  | `INSERT ... ON CONFLICT DO NOTHING`, in both                 |
-| `json_group_array(x)`               | `COALESCE(json_agg(x), '[]'::json)::text`                    |
-| `COUNT(*)` as a number              | `CAST(COUNT(*) AS INTEGER)` in both: Postgres counts in `bigint`, which arrives as a string |
-| `EXISTS (...)` as 0 or 1            | a boolean: read it with `Boolean(...)`                       |
+| SQLite                                | Postgres, or the portable form                                                              |
+| ------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `INTEGER PRIMARY KEY [AUTOINCREMENT]` | `INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY`; `idColumn(sql)` gives either        |
+| `TEXT COLLATE NOCASE`                 | `CITEXT`, after `CREATE EXTENSION IF NOT EXISTS citext`                                     |
+| `INSERT OR IGNORE`                    | `INSERT ... ON CONFLICT DO NOTHING`, in both                                                |
+| `json_group_array(x)`                 | `COALESCE(json_agg(x), '[]'::json)::text`                                                   |
+| `COUNT(*)` as a number                | `CAST(COUNT(*) AS INTEGER)` in both: Postgres counts in `bigint`, which arrives as a string |
+| `EXISTS (...)` as 0 or 1              | a boolean: read it with `Boolean(...)`                                                      |
 
-In a Postgres transaction a failed statement fails every statement after it. A write that may be refused and retried runs in a nested `sql.withTransaction`, which is a savepoint. The app's first migration writes the schema for both, and its slug retry uses a savepoint:
+In a Postgres transaction, a failed statement makes the transaction unusable until rollback. A write that may fail and need a retry runs in a nested `db.withTransaction`, which uses a savepoint. Conduit uses this for slug retries. Its first Migration sets up the schema for both Dialects:
 
 <include>../../../realworld/modules/shared/services/migrations/0001_init.ts</include>
 
@@ -53,51 +50,69 @@ The same article round trip runs on SQLite and, when `CONDUIT_TEST_POSTGRES_URL`
 
 <include>../../../realworld/test/postgres.test.ts</include>
 
-## Queries
+## Models and Repositories
 
-Conduit uses `drizzle-orm` 0.45.4 to build typed queries for articles, comments and identity. The queries and table definitions stay in server-only `services/` folders. The definitions map the existing SQLite and Postgres tables without changing the database or its Migrations. The shared [Models](/docs/models#model-schemas) describe what callers can read and write. Model Adapter operations delegate to the app. They do not generate SQL or change the database schema. `push` changes only the Identity Map.
+A Model declares one table's fields. `class X extends Model<X>()(table, fields)` of `@sleekstack/model` takes `field.id()`, `field.text()`, `field.integer()`, `field.choice(values)` and `field.foreignKey(model)`, each with `null`, `default` and `unique`; text takes `nocase` and a foreign key `onDelete`. A table without an `id()` field names its `primaryKey`. Fields are camelCase, and each column is its snake_case name. The class is the `Schema.Class` of the row: its `fields` are what the browser's [Serializers](/docs/records#serializers) read, `X.insert` and `X.update` check the values a write takes, a generator method of the class runs as an Effect, as a Service's does, and `Database<typeof models>` is the Kysely interface the Repositories are typed by. Model methods are the class's own: a getter is a computed field, and the `computed` option gives each one a Schema, so a Serializer picks it as it picks a field. `ArticleModel` computes `coverDimensions` and `coverUrl` from its cover columns. A getter reads the row only through `this`, so it runs on a row a joined query returns too. Conduit names each Model `*Model`, apart from the Record Type of the same name. The file loads no driver:
 
-A service declares `Db` as a dependency or reads it with `yield* Db`. Choose `sqliteBuilder` or `pgBuilder` for its Dialect. Pass the statement to `drizzleStatement`, which calls `toSQL()`. `Db` executes the SQL with bound parameters in the current transaction. Drizzle result decoders do not run, so use SQL column names and give computed fields explicit aliases.
+<include>../../../realworld/modules/shared/models.ts</include>
 
-Conduit still uses tagged SQL templates for specialized operations such as replacing tag links, incrementing article views and revoking sessions. `sql<Row>` types the rows and binds values as parameters. For example, `saveDraft` uses `sql.insert(record)` and `sql.update(record)` in one statement.
+A Repository is a Model's queries as a `Service`, like the app's other services. `class Xs extends Repository<Xs, Tables>()(X, deps)` of `@sleekstack/model/server` is the Tag (`yield* ArticleRepository`), and `Xs.Default` is its Layer over `Db` and `deps`, exported from a Layer File. Conduit has five: `ArticleRepository`, `DraftRepository`, `CommentRepository`, `UserRepository` and `FollowRepository`. A service declares the ones it uses as dependencies; a Controller, an RPC method or a Job yields them, and its written requirements name them. The SQL stays in server-only `*-repository.ts` files.
 
-A query can fail with `SqlError`. Conduit treats unexpected failures as defects (`Effect.orDie`). It handles known conflicts separately, for example by retrying a taken article slug or returning a `ValidationError` for a taken username.
+Every Repository has default operations on its Model's table: `all()`, `filter(where)`, `get(where)` (the first match, or undefined), `create(values)` (the row as stored), `update(where, values)` and `delete(where)`. Each row comes back as an instance of the Model. `where` holds equal values for some fields. `update` and `delete` refuse an empty `where`, and every operation refuses an `undefined` value, since either would match every row; a value or row the Model's Schemas reject is a defect. The class's own methods add the queries the defaults cannot write, such as joins and aggregates. A generator method runs as an Effect, and `yield* ArticleRepository` types it as one, so a caller may pipe it; a function that takes the Repository names its type `Context.Service.Shape<typeof DraftRepository>`. An override of a default returns an Effect, as the default does, and may call it with `super`. They are built from:
 
-### Article queries with Drizzle
+- `this.selectFrom()`, `this.updateTable()`, `this.insertInto()` and `this.deleteFrom()`: Kysely's builders for the Model's own table, which they name, for a query the defaults cannot write, such as an update that sets `sessionEpoch + 1`.
+- `this.query`: a [Kysely](https://kysely.dev) query builder for the Dialect of `Db`, typed by the Models, for joins, aliases and other tables. It compiles queries and cannot run them: `.execute()` dies.
+- `this.run(query)`: compiles the query, then `Db` runs its SQL with bound parameters in the current transaction. It returns the rows Kysely typed, their columns named back as fields. A write without `returning` returns none.
+- `this.dialect`: `'pg'` or `'sqlite'`, for the expressions that differ.
+- `this.db`: the `Db` itself.
 
-`Article.schema` includes the author's `Profile`. The `articles` table stores `author_id`, so the query joins `users` to load the author. The [Article Model Adapter](/docs/models#model-adapter) sends `Article.where` through `ArticlesApi.list` to `Articles.list`. The Server Service still applies its paging rules and returns the page with `articlesCount`. For an article column change, update both table definitions and [review the Migration](/docs/database#review-an-article-migration-with-drizzle-kit).
+Kysely opens no connection, so `Db` owns every statement and transaction. Its `CamelCasePlugin` writes each field as its column: a query names `a.createdAt`, and the SQL reads `"a"."created_at"`. Tables keep their SQL names, as in `selectFrom('article_tags')`.
 
-<include>../../../realworld/modules/shared/services/article-schema.ts</include>
+Keep query-specific predicates and atomic changes inside the Repository. For example, one update increments the view count, and one upsert saves a draft. Services apply authorization and business rules and set the scope of transactions that span Repositories. [Record Types](/docs/records#record-type-schemas) define what callers can read and write. In the browser their Record Adapters call RPC methods, not `Db`. `push` changes only the Identity Map.
+
+A query can fail with `SqlError`. Services usually treat unexpected SQL failures as defects (`Effect.orDie`). They handle known conflicts separately, for example by retrying a taken article slug or returning a `ValidationError` for a taken username.
+
+### Article queries
+
+`Article.schema` includes the author's `Profile`. An article stores its author's `authorId`, so the query joins `users` to load the author. The [Article Record Adapter](/docs/records#record-adapter) sends `Article.where` through `ArticlesApi.list` to `Articles.list`. The service applies its paging rules, calls its `ArticleRepository` and returns the page with `articlesCount`. For an article column change, see [Change a Model](#change-a-model).
 
 `Articles.list` filters before paging. It sorts by publication time and id in the same direction. The default is newest first. A service caller can pass `asc` as the second argument. The page query joins the author and collects tag names per article. A second query counts all matches, even past the last page. Neither shared authors nor extra tags add a query.
 
-<include>../../../realworld/modules/articles/services/article-queries.ts</include>
+Its default `create`, `update` and `delete` write one article. `ArticleRepository` also replaces tag links, increments views and checks whether a cover is published. The weekly digest uses `FollowRepository` to find readers and `UserRepository` for their email addresses. Each reader's Job calls `ArticleRepository`'s `digest` for recent articles by the authors they follow.
 
-### Comment queries with Drizzle
+<include>../../../realworld/modules/articles/services/article-repository.ts</include>
 
-`comment-schema.ts` maps `comments` for both Dialects. It references the `articles` and `users` tables in `article-schema.ts`.
+<include>../../../realworld/modules/articles/services/article-repository.layer.ts</include>
 
-<include>../../../realworld/modules/shared/services/comment-schema.ts</include>
+### Saved draft queries
 
-`selectComments` joins each comment to its author and checks whether the viewer follows that author. The service uses the same query to list comments and to read back a new comment by id.
+`DraftRepository` maps saved drafts and retired cover references. The draft service checks ownership and the expected revision before it calls the Repository to save a draft. The cover Controllers call `ArticleRepository`'s `hasPublishedCover` for `/covers/:id` and `DraftRepository`'s `hasPrivateCover` for `/draft-covers/:id`. The private route supplies the signed-in viewer's id.
 
-For a delete, `selectCommentOwner` looks up the comment by article id and comment id. The service checks the viewer against the author. The delete statement checks all three ids again so it cannot delete a comment that now belongs to another author or article.
+<include>../../../realworld/modules/articles/services/draft-repository.ts</include>
 
-<include>../../../realworld/modules/comments/services/comment-queries.ts</include>
+### Comment queries
+
+`CommentRepository` joins each comment to its author and checks whether the viewer follows that author. The service uses it to list comments and read back a new comment by id; the default `create` adds one. The comment notification Job uses `notificationFor` to look up the article and recipient.
+
+The comments routes are [generic views](/docs/controllers#viewsets-and-generic-views) over the `Comments` service, a `Service` class built over `CommentRepository` and `Articles`: its `list` turns the Repository's rows into Comments through their Serializers. Its `delete` calls the default `get` with the article and comment ids, checks whether the viewer can delete the comment, then calls the default `delete` with the comment, article and author ids, so a reused id or a moved comment is left alone.
+
+<include>../../../realworld/modules/comments/services/comment-repository.ts</include>
 
 <include>../../../realworld/modules/comments/services/comments.ts</include>
 
-### Identity queries with Drizzle
+### Identity queries
 
-The identity module reuses `users` and `follows` from `article-schema.ts` for user lookups, account writes and follow changes.
+`UserRepository` uses `users` for account lookups, settings and session revocation; a lookup by email or username is its default `get`. `FollowRepository` adds a follow once, and its default `get` and `delete` check and remove one. The follow notification Job uses the user contact lookups. The recovery service checks one-time links, then calls `resetPassword` or `confirmEmail`. Each update checks that the saved state still matches the state the service verified.
 
-<include>../../../realworld/modules/identity/services/identity-queries.ts</include>
+<include>../../../realworld/modules/identity/services/user-repository.ts</include>
+
+<include>../../../realworld/modules/identity/services/follow-repository.ts</include>
 
 ## Transactions
 
-`transaction(sql)(effect)` runs `effect` in one transaction, committed when it succeeds and rolled back when it fails. No other query runs while it is open. Every SQL failure inside it is a defect, so it adds no error to the service's signature. Conduit runs the Drizzle article write and the SQL tag changes in the same transaction. A failed tag link rolls back both. An empty tag list removes the links. The service checks ownership before edits and deletes.
+`transaction(db)(effect)` commits when `effect` succeeds and rolls back when it fails. It treats an unhandled `SqlError` as a defect. On publish, the `Articles` service uses one transaction for the article write, tag links and any saved draft changes. A failed tag link rolls back the article write and draft changes too. An empty tag list removes the links. The service checks ownership before edits and deletes. `UserRepository`'s `updateSettings` locks the account row on Postgres (`FOR UPDATE`) before it updates it, inside the settings service's transaction.
 
-A write that a unique index may refuse runs through `unique(effect)`. Its refusal fails as `UniqueViolation` with the `table` and `column` on both Dialects; any other SQL failure is a defect. Registration turns a refused email or username into a `has already been taken` field error, so two concurrent sign-ups with one email get 422, not 500. `uniqueSlug(sql, slugify(title), write, { reserved })` retries `write` with `x-2`, `x-3` until the slug's unique index accepts it, each attempt in a savepoint:
+A write that a unique index may refuse runs through `unique(effect)`. Its refusal fails as `UniqueViolation` with the `table` and `column` on both Dialects; any other SQL failure is a defect. Registration turns a refused email or username into a `has already been taken` field error, so two concurrent sign-ups with one email get 422, not 500. `uniqueSlug(db, slugify(title), write, { reserved })` retries `write` with `x-2`, `x-3` until the slug's unique index accepts it, each attempt in a savepoint:
 
 <include>../../../realworld/modules/articles/services/articles.ts</include>
 
@@ -111,7 +126,7 @@ A write that a unique index may refuse runs through `unique(effect)`. Its refusa
 
 ## Seeders
 
-`seed(seeders)` runs seeders keyed like migrations (`0001_demo`). Each one runs once per database, in id order, inside a transaction, and the ids that ran are kept in `sleek_seeds`. The app's demo data comes from the factories:
+`seed(seeders)` runs seeders keyed like migrations (`0001_demo`). A seeder is an Effect or a `function*`, as a migration is. Each one runs once per database, in id order, inside a transaction, and the ids that ran are kept in `sleek_seeds`. The app's demo data comes from the factories:
 
 <include>../../../realworld/modules/articles/services/demo-seed.ts</include>
 

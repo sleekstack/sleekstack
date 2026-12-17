@@ -1,18 +1,18 @@
-import type { AuthSecret } from '@sleekstack/auth'
-import type { Storage } from '@sleekstack/storage'
+import { accessors, DetailView } from '@sleekstack/start'
 import { Effect } from 'effect'
-import type { Unauthorized, ValidationError } from '../../../errors'
-import type { UpdateUser, User, Viewer } from '../../../modules/identity'
-import type { Db } from '../../../modules/shared/services/db'
-import { currentUser, updateUser } from '../../../modules/identity/services/identity'
+import type { UpdateUser, User } from '../../../modules/identity'
+import { Identity } from '../../../modules/identity/services/identity'
 
-type Answer = { readonly user: User }
-
-/** The signed-in user, with the token they presented. */
-export const GET = (): Effect.Effect<Answer, Unauthorized, Db | Viewer> => Effect.map(currentUser, (user) => ({ user }))
-
-/** Updates the signed-in user's given fields; a new password ends the other sessions and answers with a new token. */
-export const PUT = (input: {
-  readonly body: { readonly user: UpdateUser }
-}): Effect.Effect<Answer, Unauthorized | ValidationError, Db | Viewer | AuthSecret | Storage> =>
-  Effect.map(updateUser(input.body.user), (user) => ({ user }))
+/** `/api/user`, the signed-in user. */
+export default class extends DetailView({
+  name: ['user', 'users'],
+  serialize: (user: User) => user,
+  /** The signed-in user, with the token they presented. */
+  retrieve: () => accessors(Identity).current(),
+  /** Updates the signed-in user's given fields; a new password ends the other sessions and answers with a new token. */
+  update: ({ body }: { readonly body: UpdateUser }) =>
+    // `accessors` drops `updateUser`'s type parameter, so call the Service directly.
+    Effect.gen(function* () {
+      return yield* (yield* Identity).updateUser(body)
+    }),
+}) {}

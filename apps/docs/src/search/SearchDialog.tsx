@@ -1,4 +1,3 @@
-/** @jsxImportSource @sleekstack/ui */
 import { useEffect, useLocal, useRef } from '@sleekstack/ui'
 import { loadSearchIndex, search, type SearchIndex } from '@sleekstack/ui-vite/search-client'
 

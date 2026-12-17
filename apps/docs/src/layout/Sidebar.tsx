@@ -1,4 +1,3 @@
-/** @jsxImportSource @sleekstack/ui */
 import { useLocal } from '@sleekstack/ui'
 import { containsUrl, type NavNode } from './nav'
 

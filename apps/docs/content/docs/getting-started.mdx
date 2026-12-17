@@ -3,7 +3,7 @@ title: Getting started
 description: The files that wire a SleekStack app together.
 ---
 
-A SleekStack app has a Vite config, a server entry and a browser entry. Everything else is found from file names: pages, layouts and Controllers in the `app` directory, laid out as in Next.js, and RPC Files and Layer Files under `server`.
+A SleekStack app has a Vite config, a server entry and a browser entry. Everything else is found from file names: pages, layouts and Controllers in the `app` directory, RPC Files under `server`, and Layer Files in each module's `services` folder.
 
 ## Install
 
@@ -11,9 +11,13 @@ The app depends on the packages it imports at runtime, and on the Vite plugin, t
 
 <include>../../../realworld/package.json</include>
 
+## TypeScript config
+
+`tsconfig.json` sets `"jsx": "react-jsx"` and `"jsxImportSource": "@sleekstack/ui"` under `compilerOptions`, so no file names the JSX runtime itself. The type checker, Vite and `sleekstack check` all read it.
+
 ## Vite config
 
-`sleekstack()` returns the plugins: the file routes (`virtual:sleekstack/routes`) and `serverServices()`, which generates the server modules from the RPC Files in `server/`, the Layer Files and the Controllers. The app also mounts its server on the dev server, so pages and RPC calls are served by `server/app.ts` during development.
+`sleekstack()` returns the plugins: the file routes (`virtual:sleekstack/routes`) and `serverServices()`, which generates the server modules from the RPC Files in `server/`, the Layer Files and the Controllers. The app also mounts its server on the dev server, so pages and RPC calls are served by `server.ts` during development.
 
 <include>../../../realworld/vite.config.ts</include>
 

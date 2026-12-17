@@ -60,6 +60,8 @@ export async function checkCoverExport(
       'previewUrl',
       'cover_key',
       'cover_action',
+      'coverKey',
+      'coverAction',
       'savedDraft',
       '"action":"remove"',
       '"action":"replace"',

@@ -1,6 +1,6 @@
 # @sleekstack/start
 
-The server entry. `start({ router, services })` returns `{ fetch }`, which answers RPC calls (`POST /_sleek/fn/<id>`), Controllers and pages. The RPC Files, Layer Files and Controllers (`route.ts` files in the app directory, as in Next.js) come from `serverServices()` of `@sleekstack/ui-vite`. Every answer carries the security headers, and a cross-site write is refused with 403 ([Security](../../apps/docs/content/docs/security.mdx)). Each request is logged at `Info` with its status and duration, in a server span; `LOG_LEVEL` sets the minimum level ([Observability](../../apps/docs/content/docs/observability.mdx)). Guides: [Server](../../apps/docs/content/docs/server.mdx) and [Controllers](../../apps/docs/content/docs/controllers.mdx).
+The server entry. `start({ router, services })` returns `{ fetch }`, which answers RPC calls (`POST /_sleek/fn/<id>`), Controllers and pages. The RPC Files, Layer Files and Controllers (`route.ts` files in the app directory) come from `serverServices()` of `@sleekstack/ui-vite`. Every answer carries the security headers, and a cross-site write is refused with 403 ([Security](../../apps/docs/content/docs/security.mdx)). Each request is logged at `Info` with its status and duration, in a server span; `LOG_LEVEL` sets the minimum level ([Observability](../../apps/docs/content/docs/observability.mdx)). Guides: [Server](../../apps/docs/content/docs/server.mdx) and [Controllers](../../apps/docs/content/docs/controllers.mdx).
 
 | Export                                                    | What it is                                                                |
 | --------------------------------------------------------- | ------------------------------------------------------------------------- |
@@ -9,7 +9,7 @@ The server entry. `start({ router, services })` returns `{ fetch }`, which answe
 | `PublicOrigin`, `PublicValues`, `readPublicValues` (`/client`) | Validate an HTTP(S) origin, decode selected overrides over build defaults before hydration and provide the values to the router. |
 | `CorsOptions`, `defaultContentSecurityPolicy`                              | The `cors` option's paths, and the default Content Security Policy        |
 | `middleware`, `Middleware`, `MiddlewareResult`, `redirectResponse`         | Answer, rewrite or add headers on all paths or selected router patterns     |
-| `sitemap`, `robots`, `manifest`                                            | The answers of the site files' Controllers: XML sitemap, `robots.txt`, web app manifest |
+| `sitemap`, `sitemapIndex`, `robots`, `manifest`                                            | The answers of the site files' Controllers: XML sitemap or index of them, `robots.txt`, web app manifest |
 | `pageCache.prerenderLocales` | Maps languages to configured bases for preparation, for example `{ en: '', de: '/de' }`. Without it, preparation defaults to unprefixed paths. |
 | `app.prerender(origin?)` | Returns only the paths stored by this run. |
 | `app.prepareExport(origin, paths)` | Checks access and `staticParams` for selected paths, then renders fresh signed-out Pages. Returns `pages` and a guarded `publish` operation for the [export command](../cli/README.md#export-a-snapshot). |
@@ -26,6 +26,8 @@ The server entry. `start({ router, services })` returns `{ fetch }`, which answe
 | `ControllerMethodEntry`                                   | The method, its Schemas and optional `summary` and `declaredErrors` metadata |
 | `RpcWrap`, `Wrap`                                         | The type of an RPC File's `wrap` and of a `_defaults.ts` `wrap`           |
 | `Controller`, `Gen`                                       | A class Controller and its method's return type                           |
+| `viewSet(definition)`, `CollectionView`, `DetailView`     | ViewSets: hooks per action, served by generic views a route file extends |
+| `statusOf(error)`                                         | The HTTP status an error or its class declares with `httpApiStatus` |
 | `Request`, `Cookies`, `ResponseStatus`                    | The request, its cookies and the response status, as services            |
 | `after(work)`, `After` | Runs After-work once the response is ready. A failure is logged, not returned or retried. A process exit can lose the work. |
 | `clientAddress`                                           | The client's address: the last `X-Forwarded-For` entry                     |

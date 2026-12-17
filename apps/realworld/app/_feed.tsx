@@ -1,4 +1,3 @@
-/** @jsxImportSource @sleekstack/ui */
 import { useLoader } from '@sleekstack/router'
 import { Atom } from '@sleekstack/core'
 import { type Store, useAtomValue, useEffect, useLocal, useRef, useSetAtom } from '@sleekstack/ui'

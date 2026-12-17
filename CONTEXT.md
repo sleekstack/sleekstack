@@ -15,7 +15,7 @@ _Avoid_: Provider, factory
 ## Pages
 
 **App Directory**:
-The `app` folder at the project root, laid out as a Next.js app directory: each folder is a URL segment (`[param]`, `[...splat]`, `(group)` adds none), and a `_` file or folder is private. Its special files are `page.tsx`, `layout.tsx`, `loading.tsx`, `error.tsx`, `not-found.tsx` and `global-error.tsx` (root only), `route.ts` (a Controller) and `_defaults.ts`.
+The `app` folder at the project root: each folder is a URL segment (`[param]`, `[...splat]`, `(group)` adds none), and a `_` file or folder is private. Its special files are `page.tsx`, `layout.tsx`, `loading.tsx`, `error.tsx`, `not-found.tsx` and `global-error.tsx` (root only), `route.ts` (a Controller) and `_defaults.ts`.
 _Avoid_: Routes folder, pages folder
 
 **Page**:
@@ -39,11 +39,11 @@ A Page's own Loader when a `loading.tsx` is above it: the server does not wait f
 _Avoid_: Lazy loader, async loader
 
 **Metadata**:
-A layout's or Page's `metadata` export: its title, description, canonical URL and Open Graph tags, or an Effect that reads them from Loaders. The initial head contains the tags ready in the shell. On a Streamed page, the swap script applies later changes with each boundary. A Page's tags override matching layout tags regardless of completion order. Late changes cannot alter the HTTP status.
+A layout's or Page's `metadata` export: its title, description, canonical URL and Open Graph tags, or an Effect or `function*` that reads them from Loaders. The initial head contains the tags ready in the shell. On a Streamed page, the swap script applies later changes with each boundary. A Page's tags override matching layout tags regardless of completion order. Late changes cannot alter the HTTP status.
 _Avoid_: SEO tags, head config
 
 **Middleware**:
-The root `middleware.ts`: an Effect run on the server before HTTP routing. Optional `paths` match the routed pathname without its Locale segment or query. It answers the request, rewrites its path, or adds headers to the answer. Browser navigations never reach it, so Loaders still guard them.
+The root `middleware.ts`: an Effect, or a `function*`, run on the server before HTTP routing. Optional `paths` match the routed pathname without its Locale segment or query. It answers the request, rewrites its path, or adds headers to the answer. Browser navigations never reach it, so Loaders still guard them.
 _Avoid_: Interceptor, filter, hook
 
 **Form fallback**:
@@ -118,7 +118,6 @@ _Avoid_: Client env, VITE_ variable, exposed secret
 **Locale domain**:
 A configured HTTPS origin that selects a language without a path prefix. The router supplies `Locale` and leaves `Base` empty. The host takes precedence over a saved Language choice and browser preferences. Each host has its own Session.
 
-
 **Locale segment**:
 The path prefix a language's pages sit under (`/de`): `start`'s `bases` and `startRouter`'s `base` route without it, and pages read it as the router's `Base`, which picks the `Translator` their catalogs give.
 _Avoid_: Locale prefix, i18n route, language folder
@@ -143,7 +142,7 @@ A fixed set of public Pages and their required local assets, released together b
 
 **Slot**:
 A `@name` folder beside `layout.tsx` supplies the layout's `name` prop. An active Intercepting route takes priority. Otherwise the Slot shows the first matching `page.tsx` for the routed pathname, then `default.tsx` if present, or nothing. A Slot does not add a public route.
-_Avoid_: Parallel route (Next.js's name for the same folder), outlet
+_Avoid_: Parallel route, outlet
 
 **Intercepting route**:
 A `page.tsx` in a Slot under a `(.)`, `(..)` or `(...)` folder: on a navigation in the browser from a page under the Slot's layout, it renders in the Slot while the page shown stays. A request for its URL renders the route's own page.
@@ -169,18 +168,19 @@ _Avoid_: Registry
 The state of an action or Effect atom: initial, success or failure, with a `waiting` flag.
 _Avoid_: AsyncData, status
 
-## Models
+## Records
 
 **Module**:
 A folder under `modules` (`identity`, `articles`, `comments`) with `domain`, `application`, `infrastructure`, `presentation` and `services` (server code) layers, reached only through its `index`; server code may also import its `services`, which is server-only: the build fails when the browser reaches it. `modules/shared` holds what they share.
 _Avoid_: Feature, package
 
-**Model**:
-The Effect Schemas and Draft spec for one domain type. A Model with an id field is also a Record Type and can delegate operations to a Model Adapter.
-
 **Record Type**:
-The definition of a group of Records with one value per id in the Identity Map. A Model with an id supplies one; `defineRecord` defines one on its own.
-_Avoid_: Entity store, cache
+`defineRecord(type, { id, fields, ... })`: the Effect Schemas of one kind of value the browser reads and writes, its Draft spec, and one Record per `id` in the Identity Map. The browser and the server share it; it does not access `Db`. `writable` adds the write Schemas and the Draft spec; without it the type is read-only.
+_Avoid_: Model (the server's table), Resource, entity store, cache
+
+**Serializer**:
+`defineSerializer(model, { fields, extra })`: a Model's fields as the browser reads them. Its `fields` inherit the listed fields' and Computed Fields' Schemas, then the `extra` fields the Model does not compute; a Record Type declares them. On the server, `serialize(row, extra)` turns a row into the Record Type's value, and `validate` and `validatePartial` decode a create or update body of the Model fields a body may set: never the auto-numbered key or a `readOnly` field.
+_Avoid_: Mapper, DTO, Presenter
 
 **Identity Map**:
 The records of every Record Type in one AtomStore: every view of one entity reads one value.
@@ -192,12 +192,9 @@ A pending `find(id)` whose slot in the Identity Map changed through `push` or `e
 **Acknowledged write**:
 A write the server has confirmed. Conduit stamps each affected article slug in the Store so older loads cannot undo the write. A rename stamps both slugs together. A delete stamps only the slug that was removed.
 
-**Model Adapter**:
-The set of Effect operations an app supplies to a Model with `.withAdapter`, directly or as the service of a Tag. Each Model exposes only the supplied operations, with `all` derived from `where`.
-
 **Record Adapter**:
-The service Tag that supplies `find` for a standalone Record Type.
-_Avoid_: Repository, fetcher
+The set of Effect operations an app supplies to a Record Type with `.withAdapter`, directly or as the service of a Tag. The Record Type exposes only the supplied operations, with `all` derived from `where`, and no `create` or `update` when it is read-only. With a Tag, the browser's Layer calls the RPC and the server's Layer File calls the services that use Models.
+_Avoid_: Model Adapter, repository, fetcher
 
 **Draft**:
 `useDraft(spec, source)`: a form's values, one atom per field, validated and converted by `toDto()`.
@@ -206,7 +203,7 @@ _Avoid_: Form state, form model
 ## Server
 
 **RPC File**:
-`server/*.rpc.ts`, the only files in `server/`: each exported function is a method the browser calls; the service is named after the file (`comments-api.rpc.ts` is `CommentsApi`). `wrap` runs around every method. The browser imports the Tag from `virtual:sleek/rpc`.
+`server/*.rpc.ts`, the only files in `server/`: each exported function or `function*` is a method the browser calls; the service is named after the file (`comments-api.rpc.ts` is `CommentsApi`). `wrap` runs around every method. The browser imports the Tag from `virtual:sleek/rpc`.
 _Avoid_: Server function, server action, endpoint
 
 **Layer File**:
@@ -215,17 +212,19 @@ _Avoid_: Provider file, module
 
 **Db**:
 The SQL database service of `@sleekstack/db` (`@effect/sql`'s `SqlClient`). It runs queries and Migrations on SQLite or Postgres.
-_Avoid_: Repository, connection
+_Avoid_: connection
 
-**Drizzle statement builder**:
-A Dialect-specific builder for SQL and bound parameters. `Db` executes the statement in the current transaction.
+**Model**:
+`class X extends Model<X>()(table, fields)` from `@sleekstack/model`: one table's declaration for both Dialects, and the `Schema.Class` of its row. Its camelCase fields (`field.text()`, `field.foreignKey(model)`, ...) give each snake_case column, the row Schema the Serializers read, and the Kysely types the Repositories query by. Its methods are the class's own: a getter declared in `computed` is a **Computed Field** a Serializer may pick, and a generator method runs as an Effect. It loads no driver; `make:migration` writes DDL from its changes.
+_Avoid_: Table, Schema file, entity, Record Type (the browser's)
+
+**Repository**:
+`class Xs extends Repository<Xs, Tables>()(X)` from `@sleekstack/model/server`: a Model's queries as a Service over `Db` (`yield* ArticleRepository`, provided by its Layer File), in a module's server-only `services`. Its default operations (`all`, `filter`, `get`, `create`, `update`, `delete`) act on the Model's table and return Model instances; its own methods add the Kysely queries they cannot write, keeping SQL expressions and query-specific atomic changes on the server. Services map its rows to a Record Type and set authorization, business rules and the transaction scope across Repositories.
+_Avoid_: Manager, query object, Server Model
 
 **Migration**:
-An Effect over `Db` under a `<id>_<name>` key (`0001_init`), run once per database, in id order.
+An Effect over `Db`, or a `function*` that yields them, under a `<id>_<name>` key (`0001_init`), run once per database, in id order. `sleekstack make:migration` writes one from the Models' changes since `models.json`, their snapshot.
 _Avoid_: Schema file
-
-**Migration proposal**:
-A numbered Migration and a replacement baseline for Conduit's article table definitions. They stay outside the active Migrations until reviewed for both Dialects.
 
 **Dialect**:
 The SQL flavor of the app's database, SQLite (the default) or Postgres; `sql.onDialectOrElse` picks a statement where they differ.
@@ -236,7 +235,7 @@ Builds records of one kind for tests and seeds from numbered defaults and overri
 _Avoid_: Fixture, builder
 
 **Seeder**:
-An Effect that writes data, under a `<id>_<name>` key like a Migration, run once per database.
+An Effect (or `function*`) that writes data, under a `<id>_<name>` key like a Migration, run once per database.
 _Avoid_: Fixture, demo script
 
 **Config module**:
@@ -328,8 +327,16 @@ The OpenAPI 3.1 description of the Controllers. Each operation describes one met
 _Avoid_: Swagger file, API spec
 
 **Controller**:
-A `route.ts` in the App Directory: HTTP handlers at its folder's path, as exported `GET`/`POST`/... functions or a class extending `Controller(...)`.
+A `route.ts` in the App Directory: HTTP handlers at its folder's path, as exported `GET`/`POST`/... functions (or `function*`s) or a class extending `Controller(...)`.
 _Avoid_: Route handler, API route
+
+**ViewSet**:
+`viewSet(definition)` from `@sleekstack/start`: the `list`, `create`, `retrieve`, `update` and `destroy` actions of one collection, each a hook, with `serialize`, `object`, `permission`, `objectPermission` and `validate`. It answers under the envelope `name` gives, and its `actions` serve an RPC File without HTTP.
+_Avoid_: Resource controller, CRUD controller
+
+**Generic view**:
+A class Controller base whose Controller Methods come from a ViewSet definition: a ViewSet's `collection` or `detail`, or `CollectionView(...)` or `DetailView(...)` alone. A route file's class extends one and writes no methods; the analyzer reads the inherited ones.
+_Avoid_: Base controller
 
 **Defaults**:
 A `_defaults.ts` in the App Directory: its `wrap(next, request)` runs around every Controller in its folder and below. The server directory's `_defaults.ts` does the same for every RPC File's methods, outside each file's own `wrap`.

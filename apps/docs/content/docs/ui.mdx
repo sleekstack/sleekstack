@@ -5,7 +5,7 @@ description: Components as Effects, with JSX.
 
 A component is a function that returns JSX, or a generator (`function*`) that yields Effects and then returns JSX. Whatever a generator yields becomes part of its type: the services it reads and the errors it can fail with. `sleekstack check` reports an error nothing handles and a service nothing provides; see [Errors](/docs/errors#component-errors).
 
-Files that use JSX start with `/** @jsxImportSource @sleekstack/ui */`.
+JSX needs no import. The app's `tsconfig.json` sets `"jsx": "react-jsx"` and `"jsxImportSource": "@sleekstack/ui"` once, under `compilerOptions`; Vite reads it too.
 
 ## Reading services
 

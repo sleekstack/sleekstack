@@ -19,7 +19,7 @@ const scope = [
   'ui',
   'atoms',
   'forms',
-  'models',
+  'records',
   'queries',
   'pacer',
   'virtual',

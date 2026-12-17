@@ -1,4 +1,3 @@
-/** @jsxImportSource @sleekstack/ui */
 import { Effect, Option } from 'effect'
 import { Base, Link, match, Route, stripBase } from '@sleekstack/router'
 import { PublicValues } from '@sleekstack/start/client'

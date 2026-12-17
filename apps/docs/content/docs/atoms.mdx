@@ -5,7 +5,7 @@ description: Shared state, held in one Store.
 
 An atom is a piece of state. `Atom.make(initial)` from `@sleekstack/core` makes one; its value lives in an `AtomStore`, not in the atom, so one atom can hold different values in two Stores (two tests, or the server's requests).
 
-The browser has one Store for the whole app, passed to `startRouter`. The Records of [Models](/docs/models) live in it too, so they last across pages.
+The browser has one Store for the whole app, passed to `startRouter`. The Records of [Record Types](/docs/records) live in it too, so they last across pages.
 
 <include>../../../realworld/main.tsx</include>
 
@@ -25,6 +25,6 @@ An action's state is a `Result` atom: initial, waiting, success or failure. The 
 
 ## The Store as a service
 
-`Store` from `@sleekstack/ui` is the Store as a service, for code that runs outside a component. The comments module keeps its own bookkeeping per Store:
+`Store` from `@sleekstack/ui` is the Store as a service, for code that runs outside a component. The root layout keeps, per Store, the viewer its last page showed, and evicts the Records when the viewer changes:
 
-<include>../../../realworld/modules/comments/application/record.ts</include>
+<include>../../../realworld/app/layout.tsx</include>

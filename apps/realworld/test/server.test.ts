@@ -31,10 +31,13 @@ const guard = vi.hoisted(() => vi.fn())
 vi.mock('@sleekstack/start', async (original) => {
   const api = await original<typeof import('@sleekstack/start')>()
   const middleware: typeof api.middleware = (run, options) =>
-    api.middleware((request, base) => {
-      if (options?.paths) guard(new URL(request.url).pathname)
-      return run(request, base)
-    }, options)
+    api.middleware(
+      ((request: Request, base?: string) => {
+        if (options?.paths) guard(new URL(request.url).pathname)
+        return run(request, base)
+      }) as typeof run,
+      options,
+    )
   const start: typeof api.start = (options = {}) =>
     api.start({
       ...options,

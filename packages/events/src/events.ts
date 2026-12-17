@@ -52,18 +52,46 @@ export const eventsLayer: Layer.Layer<Events> = Layer.sync(Events, () => {
 export const publish = (event: Event): Effect.Effect<void, never, Events> =>
   Effect.flatMap(Events, (bus) => bus.publish(event))
 
+/** The services an Effect, or a `function*`'s generator of Effects, requires. */
+type ServicesOf<T> =
+  T extends Effect.Effect<any, any, infer R>
+    ? R
+    : T extends Generator<infer Y, any, any>
+      ? Y extends Effect.Effect<any, any, infer R>
+        ? R
+        : never
+      : never
+
 /**
- * A listener as a Layer, for a Layer File's default export: `handler` runs on every published `event`, with the
- * services the Layer was built with.
+ * `f()` as an Effect, called on every run so a retry gets a fresh generator: a generator runs as `Effect.gen` runs it.
+ * An Effect is itself iterable, so it is asked first.
  */
-export const listen = <A extends Event, R>(
+const effectOf = (f: () => Effect.Effect<void, unknown, any> | Effect.fn.Return<void, unknown, any>) =>
+  Effect.suspend(() => {
+    const r = f()
+    return Effect.isEffect(r) ? r : Effect.gen(() => r as Effect.fn.Return<void, unknown, any>)
+  })
+
+/**
+ * A listener as a Layer, for a Layer File's default export: `handler` (returning an Effect, or a `function*`) runs on
+ * every published `event`, with the services the Layer was built with.
+ */
+export const listen = <
+  A extends Event,
+  F extends (event: A) => Effect.Effect<void, unknown, any> | Effect.fn.Return<void, unknown, any>,
+>(
   event: EventClass<A>,
-  handler: (event: A) => Effect.Effect<void, unknown, R>,
-): Layer.Layer<never, never, Events | R> =>
+  handler: F,
+): Layer.Layer<never, never, Events | ServicesOf<ReturnType<F>>> =>
   Layer.effectDiscard(
     Effect.gen(function* () {
       const bus = yield* Events
-      const context = yield* Effect.context<R>()
-      yield* bus.subscribe(event.identifier, (e) => Effect.provide(handler(e as A), context))
+      const context = yield* Effect.context<any>()
+      yield* bus.subscribe(event.identifier, (e) =>
+        Effect.provide(
+          effectOf(() => handler(e as A)),
+          context,
+        ),
+      )
     }),
   )

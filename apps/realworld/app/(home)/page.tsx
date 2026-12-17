@@ -1,4 +1,3 @@
-/** @jsxImportSource @sleekstack/ui */
 import { Retry, useLoader } from '@sleekstack/router'
 import { Effect, Option } from 'effect'
 import { globalArticles, HomePage } from '../_home'

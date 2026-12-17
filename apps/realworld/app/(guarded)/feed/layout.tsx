@@ -1,4 +1,3 @@
-/** @jsxImportSource @sleekstack/ui */
 import type { Child } from '@sleekstack/ui'
 
 /** Your Feed, with its `@modal` slot: an article opened from the feed shows over it. */

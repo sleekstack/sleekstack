@@ -1,15 +1,21 @@
-import { Controller, type Gen, ResponseStatus } from '@sleekstack/start'
-import type { NotFound, Unauthorized, ValidationError } from '../../../errors'
-import type { Article, ArticleList, NewArticle } from '../../../modules/articles'
-import type { Viewer } from '../../../modules/identity'
+import { accessors, CollectionView } from '@sleekstack/start'
+import { Effect } from 'effect'
+import type { Article, NewArticle } from '../../../modules/articles'
 import { Articles } from '../../../modules/articles/services/articles'
 
-export default class extends Controller({ articles: Articles }) {
+const articles = accessors(Articles)
+
+/** `/api/articles`: `Articles` answers serialized articles. */
+export default class extends CollectionView({
+  name: ['article', 'articles'],
+  serialize: (article: Article) => article,
   /**
    * Articles filtered by tag, author, favoriting user and published days (`since`, `until`: `YYYY-MM-DD`, both included),
    * newest first; a non-numeric `limit` or `offset`, or a malformed day, is 422.
    */
-  *GET(input: {
+  list: ({
+    query,
+  }: {
     readonly query: {
       readonly limit?: string
       readonly offset?: string
@@ -19,16 +25,7 @@ export default class extends Controller({ articles: Articles }) {
       readonly since?: string
       readonly until?: string
     }
-  }): Gen<typeof ArticleList.Type, ValidationError, Viewer> {
-    return yield* this.articles.list(input.query)
-  }
-
+  }) => Effect.map(articles.list(query), (page) => ({ rows: page.articles, count: page.articlesCount })),
   /** Publishes an article by the signed-in viewer: 201 with the article. */
-  *POST(input: {
-    readonly body: { readonly article: typeof NewArticle.Type }
-  }): Gen<{ readonly article: Article }, Unauthorized | ValidationError | NotFound, Viewer | ResponseStatus> {
-    const article = yield* this.articles.create(input.body.article)
-    yield* ResponseStatus.set(201)
-    return { article }
-  }
-}
+  create: ({ body }: { readonly body: NewArticle }) => articles.create(body),
+}) {}

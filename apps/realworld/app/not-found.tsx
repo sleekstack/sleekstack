@@ -1,4 +1,3 @@
-/** @jsxImportSource @sleekstack/ui */
 import { Link } from '@sleekstack/router'
 import { Footer } from './_footer'
 

@@ -1,4 +1,3 @@
-/** @jsxImportSource @sleekstack/ui */
 import type { AtomStore } from '@sleekstack/core'
 import { Link, type Metadata, useLoader } from '@sleekstack/router'
 import { type Child, Store } from '@sleekstack/ui'

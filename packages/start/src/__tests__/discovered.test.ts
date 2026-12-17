@@ -33,6 +33,17 @@ describe('the discovered app', () => {
     class Label extends Context.Service<Label, string>()('Label') {}
     const typed = middleware(() => Effect.map(Label, (label) => new Response(label)), { paths: ['/'] })
     expectTypeOf(typed).toEqualTypeOf<Middleware<Label>>()
+    const generated = middleware(function* () {
+      return new Response(yield* Label)
+    })
+    expectTypeOf(generated).toEqualTypeOf<Middleware<Label>>()
+    expect(
+      await Effect.runPromise(
+        Effect.provideService(generated(home()), Label, 'gen').pipe(
+          Effect.flatMap((r) => Effect.promise(() => (r as Response).text())),
+        ),
+      ),
+    ).toBe('gen')
     const root = middleware((request) => Effect.succeed(new Response(request.url)), { paths: ['/'] })
     vi.doMock(DISCOVERED, () => ({ default: { controllers: [], middleware: root } }))
     const options = { bases: ['/de'], rewrites: [{ source: '/', destination: '/de' }] }
@@ -40,6 +51,16 @@ describe('the discovered app', () => {
     const explicit = middleware((_, base) => Effect.succeed(new Response(base)), { paths: ['/'] })
     expect(await (await start({ ...options, middleware: explicit }).fetch(home())).text()).toBe('/de')
     expect(await Effect.runPromise(root(home()))).toBeInstanceOf(Response)
+    // A root `middleware.ts` may default-export a bare `function*`.
+    vi.doMock(DISCOVERED, () => ({
+      default: {
+        controllers: [],
+        middleware: function* (request: Request) {
+          return new Response(`bare ${request.url}`)
+        },
+      },
+    }))
+    expect(await (await start(options).fetch(home())).text()).toBe('bare http://x.test/de')
   })
 
   it("serves the discovered router's pages; an explicit router wins", async () => {

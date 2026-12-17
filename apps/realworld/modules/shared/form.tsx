@@ -1,4 +1,3 @@
-/** @jsxImportSource @sleekstack/ui */
 import { type Atom, Result } from '@sleekstack/core'
 import { redirect, Route } from '@sleekstack/router'
 import { formFeedback, type FormFeedback, NetworkError, UploadRefusal } from '@sleekstack/start/client'

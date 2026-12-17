@@ -1,4 +1,3 @@
-/** @jsxImportSource @sleekstack/ui */
 import { Link, loader, useLoader } from '@sleekstack/router'
 import { useAction, useFormStatus } from '@sleekstack/ui'
 import { Effect, Schema } from 'effect'

@@ -7,7 +7,7 @@ description: RPC Files the browser calls, and Layer Files that provide the serve
 
 ## RPC Files
 
-A file named `*.rpc.ts` is a service the browser calls. Each exported function is a method: it takes one input and returns an Effect. The service is named after the file, so `comments-api.rpc.ts` is `CommentsApi`. Write the input's type; the return type may be left to inference, as in the comments file, since the same Schema encodes the result on the server and decodes it in the browser. Write it out when it is a contract you want to hold still, as the articles file does. A Schema's type can be written as `typeof X.Type`, or as a module's alias of it, such as `Article`.
+A file named `*.rpc.ts` is a service the browser calls. Each exported function is a method: it takes one input and returns an Effect, or it is a `function*` that yields Effects. The service is named after the file, so `comments-api.rpc.ts` is `CommentsApi`. Write the input's type; the return type may be left to inference, as in the comments file, since the same Schema encodes the result on the server and decodes it in the browser. Write it out when it is a contract you want to hold still, as the articles file does. A Schema's type can be written as `typeof X.Type`, or as a module's alias of it, such as `Article`.
 
 <include>../../../realworld/server/comments-api.rpc.ts</include>
 
@@ -37,7 +37,7 @@ A file named `*.layer.ts` has a Layer as its default export. The Layer Files are
 
 By default, the root `middleware.ts` runs before HTTP routing, inside the request's scope, so it can read cookies and the session through the app's services. Its default export returns a `Response` to answer the request itself, a `rewrite` path to route another path instead, `headers` to add to whatever answers, or nothing. `start` picks it up from the discovered app; the `middleware` option replaces it.
 
-Use `middleware(run, { paths })` to limit a check to router patterns. Omit `paths` to match all requests or pass `[]` to match none. A configured redirect stops the request. After a configured rewrite, the check matches the routed pathname without its Locale segment or query. Overlapping patterns run the check once. The handler receives the full routed Request and its base. Forward both when composing checks. A rewrite returned by Middleware does not run Middleware again.
+`middleware(run)` takes a function that returns an Effect, or a `function*`. Use `middleware(run, { paths })` to limit a check to router patterns. Omit `paths` to match all requests or pass `[]` to match none. A configured redirect stops the request. After a configured rewrite, the check matches the routed pathname without its Locale segment or query. Overlapping patterns run the check once. The handler receives the full routed Request and its base. Forward both when composing checks. A rewrite returned by Middleware does not run Middleware again.
 
 The realworld app handles language on every path but checks login only for the generated guarded paths. It sends a signed-out request for a page under `app/(guarded)` to `/login` before any page runs. The `(guarded)` layout keeps its `signedIn` loader, because a navigation in the browser never reaches the server's middleware.
 

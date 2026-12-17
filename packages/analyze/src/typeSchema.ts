@@ -156,7 +156,8 @@ export const methodSchema = (
     readonly input: ts.Type | undefined
     readonly success: ts.Type
     readonly error: ts.Type | undefined
-    readonly written: ts.SignatureDeclaration
+    /** The signature as written, or a node of the class that inherits the method from a generic view. */
+    readonly written: ts.SignatureDeclaration | ts.ClassLikeDeclaration
     /** With no written return type, read the success Schema from the inferred `A`. */
     readonly inferSuccess?: boolean
   },
@@ -169,6 +170,8 @@ export const methodSchema = (
     throw new NotSerializable(at, checker.typeToString(t), why)
   }
   const home = m.written.getSourceFile()
+  // An inherited method has no written text: its types are read whole, with no Schema reference to follow.
+  const signature = ts.isClassLike(m.written) ? undefined : m.written
   const unfollowable = (n: ts.Node): never => {
     throw new Unreadable(
       n,
@@ -411,7 +414,7 @@ export const methodSchema = (
     } as const
     if (ctx.serverOnly(decl.getSourceFile().fileName))
       throw new ServerOnlyReference(
-        m.written.type ?? m.written,
+        (signature?.type ?? m.written) as ts.Node,
         `fails with "${error.name}" of the server-only "${error.file}"; declare the error class in a client-safe module`,
         error.name,
         error.file,
@@ -423,7 +426,7 @@ export const methodSchema = (
     return [{ ...error, fields: fields?.properties ?? [] }]
   }
 
-  const written = m.written.type
+  const written = signature?.type
   const returns = written && unalias(written)
   const effect =
     returns &&
@@ -436,10 +439,10 @@ export const methodSchema = (
     for (const n of effect ? (effect.typeArguments?.slice(1) ?? []) : written ? [written] : [])
       if (referencesIn(n).size) unfollowable(n)
     return {
-      input: m.input ? convert(m.input, 'input', m.written.parameters[0]?.type) : { kind: 'void' },
+      input: m.input ? convert(m.input, 'input', signature?.parameters[0]?.type) : { kind: 'void' },
       success: written
         ? convert(m.success, 'success', effect?.typeArguments?.[0])
-        : m.inferSuccess
+        : m.inferSuccess || !signature
           ? convert(m.success, 'success')
           : undefined,
       error: m.error ? errorOf(m.error) : [],

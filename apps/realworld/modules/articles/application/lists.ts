@@ -2,7 +2,7 @@ import { effectFn, QueryClientTag } from '@sleekstack/query'
 import { useQuery } from '@sleekstack/query/ui'
 import { Store } from '@sleekstack/ui'
 import { Effect } from 'effect'
-import type { ArticleList } from '../domain/model'
+import type { ArticleList } from '../domain/record'
 import { enter, loadArticles } from './record'
 
 // The cache key lives here only: the reads and the invalidation after a favorite cannot drift apart.

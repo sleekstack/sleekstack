@@ -1,11 +1,10 @@
-/** @jsxImportSource @sleekstack/ui */
-import { type DraftSpec, useDraft } from '@sleekstack/model'
+import { type DraftSpec, useDraft } from '@sleekstack/record'
 import { Base, useLoader } from '@sleekstack/router'
 import { formFeedback, formPost, multipartPost } from '@sleekstack/start/client'
 import { useAction, useAtomValue, useFormStatus, useSetAtom } from '@sleekstack/ui'
 import { Effect, Option, Schema } from 'effect'
 import { IdentityApi } from 'virtual:sleek/rpc'
-import { type Account, AccountModel, enterAccount, pushAccount } from '../../../modules/identity'
+import { type Account, AccountRecord, enterAccount, pushAccount } from '../../../modules/identity'
 import { Field } from '../../../modules/shared/field'
 import { ErrorList, errorsOf, settingsErrors, toHome } from '../../../modules/shared/form'
 import { myArticles, signedIn } from '../../../modules/shared/loaders'
@@ -15,9 +14,9 @@ import { MyArticles } from './_my-articles'
 
 const SettingsForm = Schema.Struct({
   imageUrl: Schema.String,
-  username: AccountModel.draftSchema.fields.username,
+  username: AccountRecord.draftSchema.fields.username,
   bio: Schema.String,
-  email: AccountModel.draftSchema.fields.email,
+  email: AccountRecord.draftSchema.fields.email,
   password: Schema.String,
 })
 type SettingsForm = typeof SettingsForm.Type
@@ -44,13 +43,13 @@ const Settings = function* ({ user }: { user: Account }) {
   const mine = yield* Effect.result(useLoader(myArticles))
   yield* enterAccount(user)
   const api = yield* IdentityApi
-  const draft = yield* useDraft(SettingsDraft, AccountModel.atom(user.username))
+  const draft = yield* useDraft(SettingsDraft, AccountRecord.atom(user.username))
   const setBio = yield* useSetAtom(draft.field('bio'))
   const [saved, save] = yield* useAction((event) =>
     Effect.tap(multipartPost(IdentityApi, 'settings', event.formData), (account) =>
       Effect.andThen(
         pushAccount(account),
-        account.username === user.username ? Effect.void : AccountModel.evict(user.username),
+        account.username === user.username ? Effect.void : AccountRecord.evict(user.username),
       ),
     ),
   )

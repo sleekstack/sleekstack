@@ -60,12 +60,12 @@ const discovered: { app: DiscoveredApp } = {
       entry('/status/:n', {
         GET: {
           params,
-          run: ({ params }) =>
-            Effect.gen(function* () {
-              yield* ResponseStatus.set(Number(params.n))
-              yield* Effect.sleep(params.n === '201' ? '30 millis' : '1 millis')
-              return params.n
-            }),
+          // A `function*` method runs as Effect.gen runs it.
+          run: function* ({ params }) {
+            yield* ResponseStatus.set(Number(params.n))
+            yield* Effect.sleep(params.n === '201' ? '30 millis' : '1 millis')
+            return params.n
+          },
         },
       }),
       entry(
@@ -73,12 +73,11 @@ const discovered: { app: DiscoveredApp } = {
         {
           GET: echo,
           POST: {
-            run: () =>
-              Effect.gen(function* () {
-                yield* ResponseStatus.set(201)
-                yield* (yield* Cookies).set('staged', '1')
-                return yield* new Conflict()
-              }),
+            run: function* () {
+              yield* ResponseStatus.set(201)
+              yield* (yield* Cookies).set('staged', '1')
+              return yield* new Conflict()
+            },
           },
         },
         [{ file: 'wrapped/_defaults.ts', wrap }],

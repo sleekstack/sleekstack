@@ -1,9 +1,10 @@
-/** @jsxImportSource @sleekstack/ui */
 import { dispatch } from '@sleekstack/jobs'
 import { send } from '@sleekstack/mail'
-import { Clock, Effect, Schema } from 'effect'
+import { Clock, Schema } from 'effect'
+import { FollowRepository } from '../../identity/services/follow-repository'
+import { UserRepository } from '../../identity/services/user-repository'
 import { conduitConfig } from '../../shared/services/config'
-import { Db } from '../../shared/services/db'
+import { ArticleRepository } from './article-repository'
 
 const WEEK = 7 * 24 * 60 * 60 * 1000
 
@@ -17,13 +18,11 @@ export class SendDigest extends Schema.TaggedClass<SendDigest>()('SendDigest', {
 }) {}
 
 /** Fans the digest out, one job per reader, so one failing mail retries alone. */
-export const sendDigests = () =>
-  Effect.gen(function* () {
-    const sql = yield* Db
-    const since = (yield* Clock.currentTimeMillis) - WEEK
-    const readers = yield* sql<{ id: number }>`SELECT DISTINCT follower_id AS id FROM follows`
-    for (const { id } of readers) yield* dispatch(new SendDigest({ userId: id, since }), { unique: true })
-  })
+export function* sendDigests() {
+  const since = (yield* Clock.currentTimeMillis) - WEEK
+  const readers = yield* (yield* FollowRepository).digestReaders()
+  for (const { id } of readers) yield* dispatch(new SendDigest({ userId: id, since }), { unique: true })
+}
 
 interface Row {
   readonly slug: string
@@ -45,16 +44,11 @@ const Digest = (props: { readonly articles: ReadonlyArray<Row>; readonly url: st
 )
 
 /** Mails the reader their digest; nothing when the authors they follow published nothing. */
-export const sendDigest = (job: SendDigest) =>
-  Effect.gen(function* () {
-    const sql = yield* Db
-    const [reader] = yield* sql<{ email: string }>`SELECT email FROM users WHERE id = ${job.userId}`
-    const articles = yield* sql<Row>`
-      SELECT a.slug, a.title, u.username AS author FROM articles a JOIN users u ON u.id = a.author_id
-      WHERE a.created_at >= ${new Date(job.since).toISOString()}
-        AND a.author_id IN (SELECT followed_id FROM follows WHERE follower_id = ${job.userId})
-      ORDER BY a.created_at DESC LIMIT 20`
-    if (!reader || !articles.length) return
-    const url = yield* conduitConfig.url
-    yield* send({ to: reader.email, subject: 'Your week on Conduit', body: <Digest articles={articles} url={url} /> })
-  })
+export function* sendDigest(job: SendDigest) {
+  const email = yield* (yield* UserRepository).email(job.userId)
+  if (email === undefined) return
+  const articles = yield* (yield* ArticleRepository).digest(job.userId, new Date(job.since).toISOString())
+  if (!articles.length) return
+  const url = yield* conduitConfig.url
+  yield* send({ to: email, subject: 'Your week on Conduit', body: <Digest articles={articles} url={url} /> })
+}

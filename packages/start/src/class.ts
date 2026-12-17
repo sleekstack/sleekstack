@@ -1,6 +1,6 @@
 import { Context, Effect, Layer } from 'effect'
-import type { ControllerMethodEntry } from './app'
 import { type Method, methods as httpMethods } from './controller'
+import type { AsEffect } from './gen'
 
 type Deps = Record<string, Context.Service<any, any>>
 type Provided<D extends Deps> = { readonly [K in keyof D]: D[K]['Service'] }
@@ -56,6 +56,16 @@ export type ControllerMethodsOf<C extends abstract new (...args: any) => any> = 
     : never
 }
 
+/**
+ * The Controller Methods a function Controller file exports, each as the Effect it runs: a `function*` returning a
+ * `Gen` as its Effect, as a class Controller's method is. The generated `ControllerModules` names it for such a file.
+ */
+export type ControllerFunctionsOf<M> = {
+  readonly [K in Extract<keyof M, Method>]: M[K] extends (...args: infer A) => infer T
+    ? (...args: A) => AsEffect<T>
+    : never
+}
+
 type ServiceClass<Self, D extends Deps> = (new (provided: Provided<D>) => Provided<D>) &
   Context.Service<Self, Self> & { readonly Default: Layer.Layer<Self, never, Needs<D>> }
 
@@ -67,7 +77,7 @@ type ControllerClass<D extends Deps> = (new (provided: Provided<D>) => Provided<
   readonly run: <C extends abstract new (...args: any) => any>(
     this: C,
     method: Extract<keyof InstanceType<C>, Method>,
-  ) => ControllerMethodEntry['run']
+  ) => (input: any) => Effect.Effect<unknown, unknown, unknown>
 }
 
 type Generators = ReadonlyArray<readonly [name: string, method: (...args: any) => any]>
@@ -283,7 +293,7 @@ export const Controller = <const D extends Deps = {}>(deps?: D): ControllerClass
       for (const [name, method] of wrapped(new.target)) Object.defineProperty(this, name, { value: method })
     }
 
-    static run(this: any, method: string): ControllerMethodEntry['run'] {
+    static run(this: any, method: string): (input: any) => Effect.Effect<unknown, unknown, unknown> {
       if (!wrapped(this).some(([name]) => name === method)) {
         throw new Error(`The Controller "${this.name}" has no generator method ${method}`)
       }

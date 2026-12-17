@@ -1,4 +1,3 @@
-/** @jsxImportSource @sleekstack/ui */
 import { Atom } from '@sleekstack/core'
 import { Link, loader, type MetadataExport, Route, useLoader } from '@sleekstack/router'
 import { useDebouncer } from '@sleekstack/pacer'
@@ -11,7 +10,7 @@ import { InfiniteFeed } from './_feed'
 import { type Published, PublishedRange, publishedOf, searchOf } from './_published'
 import { shell } from './_messages'
 
-export const feedMetadata: MetadataExport<unknown, unknown> = Effect.gen(function* () {
+export const feedMetadata: MetadataExport<unknown, unknown> = function* () {
   const { t } = yield* shell.use
   const { pathname, params } = yield* Route
   const tag = params['tag']
@@ -23,7 +22,7 @@ export const feedMetadata: MetadataExport<unknown, unknown> = Effect.gen(functio
     canonical: pathname,
     openGraph: { title, description, type: 'website' },
   }
-})
+}
 
 /**
  * The page a list shows, for the path it was picked on: another path reads page 0, so the page resets when the route

@@ -203,11 +203,11 @@ const importType = (dir: string, file: string) => {
   return `import(${JSON.stringify(rel.startsWith('.') ? rel : `./${rel}`)})`
 }
 
-/** The type of a Controller module as `ControllerModules` names it: a class Controller's methods as Effect functions. */
+/** The type of a Controller module as `ControllerModules` names it: its methods as Effect functions, a class's or not. */
 const moduleType = (dir: string, file: string, kind: 'functions' | 'class') =>
   kind === 'class'
     ? `import('@sleekstack/start').ControllerMethodsOf<typeof ${importType(dir, file)}.default>`
-    : `typeof ${importType(dir, file)}`
+    : `import('@sleekstack/start').ControllerFunctionsOf<typeof ${importType(dir, file)}>`
 
 /**
  * The generated Tags' types: each Tag's service is its RPC File's methods with `R` erased and `NetworkError |

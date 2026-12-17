@@ -38,7 +38,7 @@ describe('analyzeRpc', () => {
   it('reads each accepted form as a method, names a service by its file, skips options and values', () => {
     expect(report.services.map((s) => [s.name, posix(s.file), s.methods.map((m) => m.name)])).toEqual([
       ['Clock', 'server/clock.rpc.ts', ['now']],
-      ['Notes', 'server/notes.rpc.ts', ['add', 'delete', 'get', 'list', 'rename', 'untyped']],
+      ['Notes', 'server/notes.rpc.ts', ['add', 'delete', 'get', 'list', 'rename', 'stepped', 'untyped']],
     ])
   })
 
@@ -49,6 +49,9 @@ describe('analyzeRpc', () => {
     expect(method('Notes', 'delete').schema.input).toEqual({ kind: 'number' })
     expect(method('Notes', 'get').schema.error.map((e) => e.name)).toEqual(['Missing'])
     expect(method('Notes', 'untyped').schema.success).toEqual({ kind: 'string' })
+    expect(method('Notes', 'stepped').schema.success).toEqual({ kind: 'string' })
+    expect(method('Notes', 'stepped').schema.error.map((e) => e.name)).toEqual(['Missing'])
+    expect(report.checker.typeToString(method('Notes', 'stepped').requires)).toBe('Db')
   })
 
   it.each([

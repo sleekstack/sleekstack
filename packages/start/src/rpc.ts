@@ -1,21 +1,27 @@
 import { Context, Effect, Layer, Scope } from 'effect'
 import type { RpcWrap } from './app'
+import type { Gen } from './class'
+import { type AsEffect, asEffect } from './gen'
 import type { NetworkError } from './client'
 import { Request, type RequestServices } from './services'
 import type { DecodeError } from './wire'
 
-/** The methods of a generated Server Service as written: at most one input, any services. */
-export type GeneratedMethods = { readonly [name: string]: (input: any) => Effect.Effect<any, any, any> }
+/** The methods of a generated Server Service as written: at most one input, any services, an Effect or a `function*`. */
+export type GeneratedMethods = {
+  readonly [name: string]: (input: any) => Effect.Effect<any, any, any> | Gen<any, any, any>
+}
 
 /** A generated Tag's service type: each method with its services erased and `NetworkError | DecodeError` added. */
 export type GeneratedServiceShape<Methods> = {
-  readonly [K in keyof Methods]: Methods[K] extends (...input: infer In) => Effect.Effect<infer A, infer E, any>
-    ? (...input: In) => Effect.Effect<A, E | NetworkError | DecodeError>
+  readonly [K in keyof Methods]: Methods[K] extends (...input: infer In) => infer T
+    ? AsEffect<T> extends Effect.Effect<infer A, infer E, any>
+      ? (...input: In) => Effect.Effect<A, E | NetworkError | DecodeError>
+      : never
     : never
 }
 
 type RequirementsOf<Methods> = {
-  [K in keyof Methods]: Methods[K] extends (...input: any) => Effect.Effect<any, any, infer R> ? R : never
+  [K in keyof Methods]: Methods[K] extends (...input: any) => infer T ? Effect.Services<AsEffect<T>> : never
 }[keyof Methods]
 
 /**
@@ -57,8 +63,19 @@ export function serviceLayer(
       const build = Context.omit(Scope.Scope)(context) as Context.Context<never>
       const run = (method: GeneratedMethods[string]) => (input: unknown) =>
         wrap
-          ? Effect.flatMap(Request, (request) => Effect.provide(wrap(method(input), request), build))
-          : Effect.provide(method(input), build)
+          ? Effect.flatMap(Request, (request) =>
+              Effect.provide(
+                wrap(
+                  asEffect(() => method(input)),
+                  request,
+                ),
+                build,
+              ),
+            )
+          : Effect.provide(
+              asEffect(() => method(input)),
+              build,
+            )
       return Object.fromEntries(Object.entries(methods).map(([name, method]) => [name, run(method)]))
     }),
   )

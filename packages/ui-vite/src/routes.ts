@@ -5,7 +5,7 @@ import { normalizePath, type Plugin } from 'vite'
 
 /** Where the app directory is. */
 export interface RoutesOptions {
-  /** The app directory (pages, layouts and Controllers, as in Next.js), relative to the Vite root. Default `app`. */
+  /** The app directory (pages, layouts and Controllers), relative to the Vite root. Default `app`. */
   readonly appDir?: string
 }
 
@@ -220,7 +220,7 @@ const scanSlots = (dir: string, files: readonly string[], layouts: ReadonlyMap<s
 }
 
 /**
- * The pages under the app directory `dir`, as in a Next.js app directory: a folder with a `page` file is a route, a
+ * The pages under the app directory `dir`: a folder with a `page` file is a route, a
  * `layout` file wraps the pages in its folder and below, a `loading` file is their fallback while they suspend, an
  * `error` file renders in their place when they fail, the root `global-error` file catches the root layout too, and
  * the root `not-found` file is the 404 page. Any other file is colocated, and a `_` folder is private: neither is a

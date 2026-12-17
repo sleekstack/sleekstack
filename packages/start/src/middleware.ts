@@ -1,5 +1,7 @@
 import { match, stripBase } from '@sleekstack/router'
 import { Effect, Option } from 'effect'
+import type { Gen } from './class'
+import { type AsEffect, asEffect } from './gen'
 
 /**
  * What middleware decides for a request: a `Response` answers it as is (a redirect, say); otherwise it goes on to the
@@ -22,14 +24,27 @@ export type MiddlewareResult =
  */
 export type Middleware<R = any> = (request: Request, base?: string) => Effect.Effect<MiddlewareResult, never, R>
 
-/** Run once if any router pattern matches the routed pathname without its base. Omit `paths` for all paths; `[]` matches none. */
-export const middleware = <R>(run: Middleware<R>, options?: { readonly paths?: readonly string[] }): Middleware<R> => {
+/** What `middleware` takes: a function returning an Effect, or a `function*` yielding Effects. */
+type MiddlewareBody = (
+  request: Request,
+  base?: string,
+) => Effect.Effect<MiddlewareResult, never, any> | Gen<MiddlewareResult, never, any>
+
+/**
+ * `run` as `Middleware`, a `function*` run as `Effect.gen` runs it. With `paths`, it runs once if any router pattern
+ * matches the routed pathname without its base; omit `paths` for all paths, `[]` matches none.
+ */
+export const middleware = <F extends MiddlewareBody>(
+  run: F,
+  options?: { readonly paths?: readonly string[] },
+): Middleware<Effect.Services<AsEffect<ReturnType<F>>>> => {
   const paths = options?.paths
-  if (!paths) return run
+  const body: Middleware = (request, base) => asEffect(() => run(request, base) as Effect.Effect<MiddlewareResult>)
+  if (!paths) return body
   return (request, base = '') => {
     const path = stripBase(base, new URL(request.url).pathname)
     return path !== undefined && paths.some((pattern) => Option.isSome(match({ rule: pattern }, path)))
-      ? run(request, base)
+      ? body(request, base)
       : Effect.void
   }
 }

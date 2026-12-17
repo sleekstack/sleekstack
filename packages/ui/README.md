@@ -2,7 +2,7 @@
 
 Components as Effects, with JSX. A component is a function or a generator that yields Effects and returns JSX; its services and errors are in its type. Guides: [UI](../../apps/docs/content/docs/ui.mdx), [Atoms](../../apps/docs/content/docs/atoms.mdx) and [Forms](../../apps/docs/content/docs/forms.mdx).
 
-Files that use it start with `/** @jsxImportSource @sleekstack/ui */`.
+Set `"jsx": "react-jsx"` and `"jsxImportSource": "@sleekstack/ui"` in the app's `tsconfig.json`; a file that uses JSX then needs no import.
 
 | Export                                                         | What it is                                                              |
 | -------------------------------------------------------------- | ----------------------------------------------------------------------- |

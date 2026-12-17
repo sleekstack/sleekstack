@@ -1,6 +1,6 @@
 import { Context, Effect, Layer, Logger, Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
-import { eventsLayer, listen, publish } from '../index'
+import { type Events, eventsLayer, listen, publish } from '../index'
 
 class Registered extends Schema.TaggedClass<Registered>()('Registered', { name: Schema.String }) {}
 class Followed extends Schema.TaggedClass<Followed>()('Followed', { name: Schema.String }) {}
@@ -15,11 +15,16 @@ const run = (listeners: Layer.Layer<never, never, any>, effect: Effect.Effect<vo
 
 const record = (line: string) => Effect.flatMap(Log, (log) => Effect.sync(() => log.push(line)))
 
+// A `function*` listener: its services are read from what it yields.
+const audit: Layer.Layer<never, never, Events | Log> = listen(Registered, function* (e) {
+  yield* record(`audit ${e.name}`)
+})
+
 describe('events', () => {
   it("publish runs each listener of the event's class, in order, with the Layer's services", async () => {
     const listeners = Layer.mergeAll(
       listen(Registered, (e) => record(`welcome ${e.name}`)),
-      listen(Registered, (e) => record(`audit ${e.name}`)),
+      audit,
       listen(Followed, (e) => record(`followed ${e.name}`)),
     )
     expect(await run(listeners, publish(new Registered({ name: 'ann' })))).toEqual(['welcome ann', 'audit ann'])

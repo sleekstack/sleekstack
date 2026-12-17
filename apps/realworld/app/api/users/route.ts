@@ -1,22 +1,11 @@
-import type { Events } from '@sleekstack/events'
-import type { Cache, TooManyRequests } from '@sleekstack/cache'
-import type { AuthSecret } from '@sleekstack/auth'
-import { ResponseStatus } from '@sleekstack/start'
-import { Effect } from 'effect'
-import type { ValidationError } from '../../../errors'
+import { accessors, CollectionView } from '@sleekstack/start'
 import type { NewUser, User } from '../../../modules/identity'
-import type { Db } from '../../../modules/shared/services/db'
-import { register } from '../../../modules/identity/services/identity'
+import { Identity } from '../../../modules/identity/services/identity'
 
-/** Registers a user: 201 with the user, token included. */
-export const POST = (input: {
-  readonly body: { readonly user: NewUser }
-}): Effect.Effect<
-  { readonly user: User },
-  ValidationError | TooManyRequests,
-  Db | AuthSecret | Cache | Events | ResponseStatus
-> =>
-  register(input.body.user).pipe(
-    Effect.map((user) => ({ user })),
-    Effect.tap(() => ResponseStatus.set(201)),
-  )
+/** `/api/users`. */
+export default class extends CollectionView({
+  name: ['user', 'users'],
+  serialize: (user: User) => user,
+  /** Registers a user: 201 with the user, token included. */
+  create: ({ body }: { readonly body: NewUser }) => accessors(Identity).register(body),
+}) {}

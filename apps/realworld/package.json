@@ -4,7 +4,6 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "db:generate": "node --experimental-strip-types drizzle/generate.ts",
     "build": "sleekstack build",
     "export": "sleekstack export",
     "check": "sleekstack check",
@@ -31,6 +30,7 @@
     "@sleekstack/query": "workspace:*",
     "@sleekstack/ranger": "workspace:*",
     "@sleekstack/realtime": "workspace:*",
+    "@sleekstack/record": "workspace:*",
     "@sleekstack/router": "workspace:*",
     "@sleekstack/start": "workspace:*",
     "@sleekstack/storage": "workspace:*",
@@ -38,8 +38,8 @@
     "@sleekstack/ui": "workspace:*",
     "@sleekstack/virtual": "workspace:*",
     "@tanstack/table-core": "^9.3.1",
-    "drizzle-orm": "0.45.4",
     "effect": "^4.2.1",
+    "kysely": "0.29.9",
     "sharp": "^0.35.6"
   },
   "devDependencies": {
@@ -47,7 +47,6 @@
     "@sleekstack/ui-vite": "workspace:*",
     "@types/fontkit": "^2.0.9",
     "@types/node": "^22.20.1",
-    "drizzle-kit": "0.31.11",
     "fontkit": "^3.0.0",
     "jsdom": "^29.1.1",
     "playwright": "^1.66.0",

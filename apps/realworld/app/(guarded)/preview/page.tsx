@@ -1,4 +1,3 @@
-/** @jsxImportSource @sleekstack/ui */
 import { loader, notFound, useLoader } from '@sleekstack/router'
 import { Effect, Schema } from 'effect'
 import { ArticleDraft, markdown } from '../../../modules/articles'

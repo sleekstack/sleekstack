@@ -288,22 +288,50 @@ export const queued = <A extends Job>(job: JobClass<A>): Effect.Effect<ReadonlyA
 /** Runs every due job now on the app's `Jobs`: the count run. */
 export const runPending: Effect.Effect<number, never, Jobs> = Effect.flatMap(Jobs, (jobs) => jobs.runPending)
 
+/** The services an Effect, or a `function*`'s generator of Effects, requires. */
+type ServicesOf<T> =
+  T extends Effect.Effect<any, any, infer R>
+    ? R
+    : T extends Generator<infer Y, any, any>
+      ? Y extends Effect.Effect<any, any, infer R>
+        ? R
+        : never
+      : never
+
 /**
- * A job handler as a Layer, for a Layer File's default export: `handler` runs each queued `job`, with the services
- * the Layer was built with. A failure retries it, `attempts` times in all, waiting `backoff` doubled each time.
+ * `f()` as an Effect, called on every run so a retry gets a fresh generator: a generator runs as `Effect.gen` runs it.
+ * An Effect is itself iterable, so it is asked first.
  */
-export const handle = <A extends Job, R>(
+const effectOf = (f: () => Effect.Effect<void, unknown, any> | Effect.fn.Return<void, unknown, any>) =>
+  Effect.suspend(() => {
+    const r = f()
+    return Effect.isEffect(r) ? r : Effect.gen(() => r as Effect.fn.Return<void, unknown, any>)
+  })
+
+/**
+ * A job handler as a Layer, for a Layer File's default export: `handler` (returning an Effect, or a `function*`) runs
+ * each queued `job`, with the services the Layer was built with. A failure retries it, `attempts` times in all,
+ * waiting `backoff` doubled each time.
+ */
+export const handle = <
+  A extends Job,
+  F extends (job: A) => Effect.Effect<void, unknown, any> | Effect.fn.Return<void, unknown, any>,
+>(
   job: JobClass<A>,
-  handler: (job: A) => Effect.Effect<void, unknown, R>,
+  handler: F,
   options: HandleOptions = {},
-): Layer.Layer<never, never, Jobs | R> =>
+): Layer.Layer<never, never, Jobs | ServicesOf<ReturnType<F>>> =>
   Layer.effectDiscard(
     Effect.gen(function* () {
       const jobs = yield* Jobs
-      const context = yield* Effect.context<R>()
+      const context = yield* Effect.context<any>()
       yield* jobs.register(job.identifier, {
         decode: Schema.decodeUnknownEffect(Schema.fromJsonString(job)),
-        run: (j) => Effect.provide(handler(j as A), context),
+        run: (j) =>
+          Effect.provide(
+            effectOf(() => handler(j as A)),
+            context,
+          ),
         attempts: options.attempts ?? 3,
         backoff: Duration.fromInputUnsafe(options.backoff ?? Duration.seconds(10)),
       })

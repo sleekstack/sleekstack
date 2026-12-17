@@ -836,6 +836,7 @@ it(
       const config = JSON.parse(readFileSync(path.join(root, 'tsconfig.json'), 'utf8'))
       config.extends = path.resolve(root, config.extends)
       writeFileSync(path.join(dir, 'tsconfig.json'), JSON.stringify(config))
+      // The detail route declares its `DetailView` inline; its `retrieve` hook holds the GET summary.
       const route = path.join(dir, 'app/api/articles/[slug]/route.ts')
       const original = readFileSync(route, 'utf8')
       let previous: any

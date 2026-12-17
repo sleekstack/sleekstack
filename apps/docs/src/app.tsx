@@ -1,4 +1,3 @@
-/** @jsxImportSource @sleekstack/ui */
 import { router } from '@sleekstack/router'
 import { start } from '@sleekstack/start'
 import { Effect } from 'effect'

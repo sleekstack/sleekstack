@@ -6,7 +6,7 @@
 
 **Rationale and evidence:** `TANSTACK.md` describes a static comparison only. The [collection manifest](https://registry.npmjs.org/@tanstack%2Fquery-db-collection/1.5.4) lists Query Core `^5.90.15` and DB `^1.0.0-rc.0` as peers. The [collection declarations](https://unpkg.com/@tanstack/query-db-collection@1.5.4/dist/esm/query.d.ts) take a QueryClient. The [DB declarations](https://unpkg.com/@tanstack/db@1.0.0-rc.1.8/dist/esm/index.d.ts) expose a live query adapter. Query Core 5.104.1 is already in use. Neither candidate is locked here. Verify peer resolution, one client instance, reactivity, cleanup and rollback in the trial. A version range does not prove these work.
 
-**Alternatives considered:** Reject a second Query client, React bindings, and replacing `packages/db`. Keep the phase 3 Table if a collection needs another mutable article cache or duplicates the removed work.
+**Alternatives considered:** Reject a second Query client, framework bindings, and replacing `packages/db`. Keep the phase 3 Table if a collection needs another mutable article cache or duplicates the removed work.
 
 ## Identity and comparison
 

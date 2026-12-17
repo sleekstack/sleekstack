@@ -2,6 +2,7 @@ import { authSecret } from '@sleekstack/auth'
 import { UnsupportedMediaType } from '@sleekstack/start'
 import { Effect, Layer, Schema } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
+import userRepository from '../modules/identity/services/user-repository.layer'
 import { DbLive } from '../modules/shared/services/db'
 import { wrap } from '../app/api/_defaults'
 
@@ -465,7 +466,9 @@ describe('auth and request errors', () => {
     const answer = async (error: UnsupportedMediaType | Schema.SchemaError) => {
       const request = new Request('http://conduit.test/api/x', { method: 'POST' })
       const response = await Effect.runPromise(
-        wrap(Effect.fail(error), request).pipe(Effect.provide(Layer.merge(DbLive(':memory:'), authSecret()))),
+        wrap(Effect.fail(error), request).pipe(
+          Effect.provide(Layer.merge(Layer.provideMerge(userRepository, DbLive(':memory:')), authSecret())),
+        ),
       )
       return { status: response.status, body: await response.json() }
     }

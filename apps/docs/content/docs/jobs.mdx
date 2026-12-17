@@ -19,11 +19,11 @@ Each Worker reserves one due job at a time. An idle Worker checks every second (
 
 ## Declaring a job
 
-A job is a `Schema.TaggedClass`: its fields are its input, stored as JSON and decoded back when it runs. The app has one, which prunes the tags no article uses:
+A job is a `Schema.TaggedClass`: its fields are its input, stored as JSON and decoded back when it runs. This one prunes the tags no article uses:
 
 <include>../../../realworld/modules/articles/services/prune-tags.ts</include>
 
-`handle(Job, handler, { attempts, backoff })` is a Layer, so a handler is a Layer File, built with the app's services:
+`handle(Job, handler, { attempts, backoff })` is a Layer, so a handler is a Layer File, built with the app's services. The handler returns an Effect or is a `function*`:
 
 <include>../../../realworld/modules/articles/services/prune-tags.layer.ts</include>
 

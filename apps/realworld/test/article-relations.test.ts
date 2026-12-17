@@ -1,30 +1,10 @@
 import { articleDatabases, runArticles } from './article-database'
 import { Effect } from 'effect'
-import { createTableRelationsHelpers, extractTablesRelationalConfig, normalizeRelation } from 'drizzle-orm'
-import { pgRelations, pgSchema, sqliteRelations, sqliteSchema } from '../modules/shared/services/article-schema'
 import { Statement } from 'effect/sql'
 import { expect, it } from 'vitest'
 import { Db } from '../modules/shared/services/db'
 import { articles } from './articles-effects'
 import { actingAs } from './support'
-
-it('maps each Dialect to the author and both ends of the tag link', () => {
-  for (const schema of [
-    { ...pgSchema, ...pgRelations },
-    { ...sqliteSchema, ...sqliteRelations },
-  ]) {
-    const { tables, tableNamesMap } = extractTablesRelationalConfig(schema, createTableRelationsHelpers)
-    for (const [source, key, field, reference] of [
-      ['articles', 'author', schema.articles.author_id, schema.users.id],
-      ['articles', 'links', schema.articles.id, schema.articleTags.article_id],
-      ['articleTags', 'tag', schema.articleTags.tag_id, schema.tags.id],
-    ] as const) {
-      const link = normalizeRelation(tables, tableNamesMap, tables[source]!.relations[key]!)
-      expect(link.fields[0]).toBe(field)
-      expect(link.references[0]).toBe(reference)
-    }
-  }
-})
 
 for (const [name, url] of articleDatabases) {
   for (const distribution of ['shared', 'distinct'] as const) {

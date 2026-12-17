@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import nightly from '../modules/articles/services/prune-tags-nightly.layer'
 import prune from '../modules/articles/services/prune-tags.layer'
+import articleRepository from '../modules/articles/services/article-repository.layer'
 import { jobsLayer, queued, runPending } from '@sleekstack/jobs'
 import { PruneTags } from '../modules/articles/services/prune-tags'
 import { AuthSecret } from '@sleekstack/auth'
@@ -10,62 +11,65 @@ import { Effect, Layer, ManagedRuntime, Schema } from 'effect'
 import { Article, ReadingRequest, ReadingSnapshot, ViewIncrement } from '../modules/articles'
 import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
-import { actingAs, run, testAppOn } from './support'
+import { actingAs, run, testAppOn, drafts, identity } from './support'
 import { articles } from './articles-effects'
-import { addComment } from '../modules/comments/services/comments'
+import { accessors } from '@sleekstack/start'
+import { Comments } from '../modules/comments/services/comments'
 import { Db, DbLive } from '../modules/shared/services/db'
-import { follow } from '../modules/identity/services/identity'
 import { userFactory } from '../modules/identity/services/factories'
 import { articleFactory } from '../modules/articles/services/factories'
 import { demoSeeders } from '../modules/articles/services/demo-seed'
 import { seed } from '@sleekstack/db'
 import { Storage } from '@sleekstack/storage'
-import { savedDraft, saveDraft } from '../modules/articles/services/drafts'
+
+const { add: addComment } = accessors(Comments)
+
+const follow = identity.follow
+const savedDraft = drafts.saved
+const saveDraft = drafts.save
 
 it.each(['interrupt', 'put', 'database'])('compensates a cover stage on %s failure', async (fault) => {
-  await run(
-    Effect.gen(function* () {
-      const { alice } = yield* people
-      const storage = yield* Storage
-      const sql = yield* Db
-      const initial = yield* alice(savedDraft(''))
-      if (fault === 'database')
-        yield* sql`CREATE TRIGGER broken BEFORE INSERT ON drafts BEGIN SELECT RAISE(ABORT, 'failed'); END`
-      let staged = ''
-      const result = yield* Effect.exit(
-        alice(
-          saveDraft(initial, undefined, {
-            name: 'a.png',
-            extension: 'png',
-            type: 'image/png',
-            data: new Uint8Array([137, 80, 78, 71]),
-          }),
-        ).pipe(
-          Effect.provideService(Storage, {
-            ...storage,
-            put: (key, data) => {
-              staged = key
-              return Effect.andThen(
-                storage.put(key, data),
-                fault === 'database' ? Effect.void : fault === 'interrupt' ? Effect.interrupt : Effect.die('disk'),
-              )
-            },
-          }),
-        ),
-      )
-      expect(result._tag).toBe('Failure')
-      expect(staged).toMatch(/^article-images\//)
-      expect((yield* storage.get(staged))._tag).toBe('None')
-      expect(yield* alice(savedDraft(''))).toEqual(initial)
-    }),
-  )
+  await run(function* () {
+    const { alice } = yield* people
+    const storage = yield* Storage
+    const sql = yield* Db
+    const initial = yield* alice(savedDraft(''))
+    if (fault === 'database')
+      yield* sql`CREATE TRIGGER broken BEFORE INSERT ON drafts BEGIN SELECT RAISE(ABORT, 'failed'); END`
+    let staged = ''
+    const result = yield* Effect.exit(
+      alice(
+        saveDraft(initial, undefined, {
+          name: 'a.png',
+          extension: 'png',
+          type: 'image/png',
+          data: new Uint8Array([137, 80, 78, 71]),
+        }),
+      ).pipe(
+        Effect.provideService(Storage, {
+          ...storage,
+          put: (key, data) => {
+            staged = key
+            return Effect.andThen(
+              storage.put(key, data),
+              fault === 'database' ? Effect.void : fault === 'interrupt' ? Effect.interrupt : Effect.die('disk'),
+            )
+          },
+        }),
+      ),
+    )
+    expect(result._tag).toBe('Failure')
+    expect(staged).toMatch(/^article-images\//)
+    expect((yield* storage.get(staged))._tag).toBe('None')
+    expect(yield* alice(savedDraft(''))).toEqual(initial)
+  })
 })
 
 it('decodes an opening separately from the public Article and accepts only a unit target', async () => {
   const article = await run(Effect.flatMap(people, ({ alice }) => alice(articles.create(draft('Read')))))
   const snapshot = { article, id: 1, views: 0 }
   const covered = { ...article, coverUrl: '/covers/version.png' }
-  expect(Schema.decodeUnknownSync(Article.schema)({ ...covered, revision: 'private', cover_key: 'secret' })).toEqual(
+  expect(Schema.decodeUnknownSync(Article.schema)({ ...covered, revision: 'private', coverKey: 'secret' })).toEqual(
     covered,
   )
   expect(Schema.decodeUnknownSync(ReadingSnapshot)(snapshot)).toEqual(snapshot)
@@ -100,7 +104,7 @@ it('two Workers prune only unused tags once each night, including a restart with
     const clock = Layer.effectDiscard(TestClock.setTime(at)).pipe(Layer.provideMerge(TestClock.layer()))
     const runtime = ManagedRuntime.make(
       Layer.merge(nightly, prune).pipe(
-        Layer.provideMerge(jobsLayer({ worker, pollInterval: '1 hour' })),
+        Layer.provideMerge(Layer.merge(jobsLayer({ worker, pollInterval: '1 hour' }), articleRepository)),
         Layer.provideMerge(DbLive(file)),
         Layer.provideMerge(clock),
       ),
@@ -175,36 +179,25 @@ describe('create, get and update', () => {
   })
 
   it('suffixes a colliding slug, and a new title regenerates it', async () => {
-    const slugs = await run(
-      Effect.gen(function* () {
-        const { alice } = yield* people
-        const first = yield* alice(articles.create(draft('Same')))
-        const second = yield* alice(articles.create(draft('same!')))
-        const third = yield* alice(articles.create(draft('Same')))
-        const retitled = yield* alice(articles.update(second.slug, { title: 'Other' }))
-        const kept = yield* alice(articles.update(third.slug, { title: 'Same' }))
-        return [
-          first.slug,
-          second.slug,
-          third.slug,
-          retitled.slug,
-          kept.slug,
-          (yield* anon(articles.get('other'))).slug,
-        ]
-      }),
-    )
+    const slugs = await run(function* () {
+      const { alice } = yield* people
+      const first = yield* alice(articles.create(draft('Same')))
+      const second = yield* alice(articles.create(draft('same!')))
+      const third = yield* alice(articles.create(draft('Same')))
+      const retitled = yield* alice(articles.update(second.slug, { title: 'Other' }))
+      const kept = yield* alice(articles.update(third.slug, { title: 'Same' }))
+      return [first.slug, second.slug, third.slug, retitled.slug, kept.slug, (yield* anon(articles.get('other'))).slug]
+    })
     expect(slugs).toEqual(['same', 'same-2', 'same-3', 'other', 'same-3', 'other'])
   })
 
   it('updates only the given fields and stamps updatedAt', async () => {
-    const [before, after] = await run(
-      Effect.gen(function* () {
-        const { alice } = yield* people
-        const before = yield* alice(articles.create(draft('T', ['x'])))
-        yield* TestClock.adjust(1000)
-        return [before, yield* alice(articles.update('t', { body: 'new' }))] as const
-      }),
-    )
+    const [before, after] = await run(function* () {
+      const { alice } = yield* people
+      const before = yield* alice(articles.create(draft('T', ['x'])))
+      yield* TestClock.adjust(1000)
+      return [before, yield* alice(articles.update('t', { body: 'new' }))] as const
+    })
     expect(after).toEqual({ ...before, body: 'new', updatedAt: new Date(1000).toISOString() })
   })
 
@@ -230,13 +223,11 @@ describe('create, get and update', () => {
     ['deleting an unknown slug', (op: Ops) => op.alice(articles.delete('nope')), { _tag: 'NotFound' }],
     ['favoriting an unknown slug', (op: Ops) => op.alice(articles.favorite('nope')), { _tag: 'NotFound' }],
   ])('rejects %s', async (_, op, expected) => {
-    const error = await run(
-      Effect.gen(function* () {
-        const ops = yield* people
-        yield* ops.alice(articles.create(draft('T')))
-        return yield* Effect.flip(op(ops) as Effect.Effect<unknown, unknown, Db | AuthSecret>)
-      }),
-    )
+    const error = await run(function* () {
+      const ops = yield* people
+      yield* ops.alice(articles.create(draft('T')))
+      return yield* Effect.flip(op(ops) as Effect.Effect<unknown, unknown, Db | AuthSecret>)
+    })
     expect(error).toMatchObject(expected)
   })
 })
@@ -248,7 +239,7 @@ describe('list and feed', () => {
    * Alice writes a (tag x) then c (tags x, y); Bob writes b (tag x) between them; Bob favorites c. A day apart, from
    * 1970-01-01 (the test clock's start).
    */
-  const seeded = Effect.gen(function* () {
+  function* seeded() {
     const ops = yield* people
     yield* ops.alice(articles.create(draft('a', ['x'])))
     yield* TestClock.adjust('1 day')
@@ -257,7 +248,7 @@ describe('list and feed', () => {
     yield* ops.alice(articles.create(draft('c', ['x', 'y'])))
     yield* ops.bob(articles.favorite('c'))
     return ops
-  })
+  }
   const slugsOf = (list: { articles: ReadonlyArray<{ slug: string }>; articlesCount: number }) => [
     list.articles.map((a) => a.slug),
     list.articlesCount,
@@ -279,17 +270,22 @@ describe('list and feed', () => {
     ['published until a day, that day included', { until: '1970-01-02' }, [['b', 'a'], 2]],
     ['published on one day', { since: '1970-01-02', until: '1970-01-02' }, [['b'], 1]],
   ])('lists %s', async (_, query, expected) => {
-    expect(slugsOf(await run(Effect.andThen(seeded, anon(articles.list(query)))))).toEqual(expected)
+    expect(
+      slugsOf(
+        await run(function* () {
+          yield* seeded()
+          return yield* anon(articles.list(query))
+        }),
+      ),
+    ).toEqual(expected)
   })
 
   it('orders articles created at the same instant by id, newest first', async () => {
-    const list = await run(
-      Effect.gen(function* () {
-        const { alice } = yield* people
-        for (const t of ['one', 'two', 'three']) yield* alice(articles.create(draft(t)))
-        return yield* anon(articles.list({}))
-      }),
-    )
+    const list = await run(function* () {
+      const { alice } = yield* people
+      for (const t of ['one', 'two', 'three']) yield* alice(articles.create(draft(t)))
+      return yield* anon(articles.list({}))
+    })
     expect(slugsOf(list)).toEqual([['three', 'two', 'one'], 3])
   })
 
@@ -302,68 +298,65 @@ describe('list and feed', () => {
   })
 
   it('feeds the authors the viewer follows, and needs a viewer', async () => {
-    const [list, error] = await run(
-      Effect.gen(function* () {
-        const { bob } = yield* seeded
-        yield* bob(follow('alice'))
-        return [yield* bob(articles.feed({})), yield* Effect.flip(anon(articles.feed({})))] as const
-      }),
-    )
+    const [list, error] = await run(function* () {
+      const { bob } = yield* seeded()
+      yield* bob(follow('alice'))
+      return [yield* bob(articles.feed({})), yield* Effect.flip(anon(articles.feed({})))] as const
+    })
     expect(slugsOf(list)).toEqual([['c', 'a'], 2])
     expect(list.articles[0]!.author.following).toBe(true)
     expect(error._tag).toBe('Unauthorized')
   })
 
   it('lists the tags in use, sorted', async () => {
-    expect(await run(Effect.andThen(seeded, articles.tags()))).toEqual(['x', 'y'])
+    expect(
+      await run(function* () {
+        yield* seeded()
+        return yield* articles.tags()
+      }),
+    ).toEqual(['x', 'y'])
   })
 
   it('a queued prune removes the tags no article uses and keeps the rest', async () => {
-    const left = await run(
-      Effect.gen(function* () {
-        const { alice } = yield* people
-        yield* alice(articles.create(draft('A', ['x', 'y'])))
-        yield* alice(articles.create(draft('B', ['y'])))
-        yield* alice(articles.delete('a'))
-        const sql = yield* Db
-        const tags = sql<{ name: string }>`SELECT name FROM tags ORDER BY name`.pipe(
-          Effect.map((rows) => rows.map((r) => r.name)),
-          Effect.orDie,
-        )
-        const before = yield* tags
-        const prunes = (yield* queued(PruneTags)).length
-        yield* runPending
-        return [before, prunes, yield* tags]
-      }),
-    )
+    const left = await run(function* () {
+      const { alice } = yield* people
+      yield* alice(articles.create(draft('A', ['x', 'y'])))
+      yield* alice(articles.create(draft('B', ['y'])))
+      yield* alice(articles.delete('a'))
+      const sql = yield* Db
+      const tags = sql<{ name: string }>`SELECT name FROM tags ORDER BY name`.pipe(
+        Effect.map((rows) => rows.map((r) => r.name)),
+        Effect.orDie,
+      )
+      const before = yield* tags
+      const prunes = (yield* queued(PruneTags)).length
+      yield* runPending
+      return [before, prunes, yield* tags]
+    })
     expect(left).toEqual([['x', 'y'], 1, ['y']])
   })
 
   it('the cached tags list is dropped when an article is written', async () => {
-    const seen = await run(
-      Effect.gen(function* () {
-        const { alice } = yield* people
-        const seen = [yield* articles.tags()]
-        yield* alice(articles.create(draft('T', ['x'])))
-        seen.push(yield* articles.tags())
-        yield* alice(articles.update('t', { tagList: ['y'] }))
-        seen.push(yield* articles.tags())
-        yield* alice(articles.delete('t'))
-        return [...seen, yield* articles.tags()]
-      }),
-    )
+    const seen = await run(function* () {
+      const { alice } = yield* people
+      const seen = [yield* articles.tags()]
+      yield* alice(articles.create(draft('T', ['x'])))
+      seen.push(yield* articles.tags())
+      yield* alice(articles.update('t', { tagList: ['y'] }))
+      seen.push(yield* articles.tags())
+      yield* alice(articles.delete('t'))
+      return [...seen, yield* articles.tags()]
+    })
     expect(seen).toEqual([[], ['x'], ['y'], []])
   })
 
   it('round-trips any tag text through the article, the tags list and the tag filter', async () => {
     const odd = 'a\u001fb,"c"'
-    const [article, all, filtered] = await run(
-      Effect.gen(function* () {
-        const { alice } = yield* people
-        const article = yield* alice(articles.create(draft('T', [odd, 'a'])))
-        return [article, yield* articles.tags(), yield* anon(articles.list({ tag: odd }))] as const
-      }),
-    )
+    const [article, all, filtered] = await run(function* () {
+      const { alice } = yield* people
+      const article = yield* alice(articles.create(draft('T', [odd, 'a'])))
+      return [article, yield* articles.tags(), yield* anon(articles.list({ tag: odd }))] as const
+    })
     expect(article.tagList).toEqual(['a', odd])
     expect(all).toEqual(['a', odd])
     expect(filtered.articlesCount).toBe(1)
@@ -372,27 +365,25 @@ describe('list and feed', () => {
 
 describe('favorites and viewer-relative flags', () => {
   it('favorites idempotently with a COUNT-derived count, relative to the viewer', async () => {
-    const seen = await run(
-      Effect.gen(function* () {
-        const { alice, bob } = yield* people
-        yield* alice(articles.create(draft('T')))
-        const flags = (a: { favorited: boolean; favoritesCount: number; author: { following: boolean } }) => [
-          a.favorited,
-          a.favoritesCount,
-          a.author.following,
-        ]
-        yield* bob(follow('alice'))
-        return [
-          flags(yield* bob(articles.favorite('t'))),
-          flags(yield* bob(articles.favorite('t'))),
-          flags(yield* alice(articles.favorite('t'))),
-          flags(yield* anon(articles.get('t'))),
-          flags(yield* alice(articles.get('t'))),
-          flags(yield* bob(articles.unfavorite('t'))),
-          flags(yield* bob(articles.unfavorite('t'))),
-        ]
-      }),
-    )
+    const seen = await run(function* () {
+      const { alice, bob } = yield* people
+      yield* alice(articles.create(draft('T')))
+      const flags = (a: { favorited: boolean; favoritesCount: number; author: { following: boolean } }) => [
+        a.favorited,
+        a.favoritesCount,
+        a.author.following,
+      ]
+      yield* bob(follow('alice'))
+      return [
+        flags(yield* bob(articles.favorite('t'))),
+        flags(yield* bob(articles.favorite('t'))),
+        flags(yield* alice(articles.favorite('t'))),
+        flags(yield* anon(articles.get('t'))),
+        flags(yield* alice(articles.get('t'))),
+        flags(yield* bob(articles.unfavorite('t'))),
+        flags(yield* bob(articles.unfavorite('t'))),
+      ]
+    })
     expect(seen).toEqual([
       [true, 1, true],
       [true, 1, true],
@@ -407,39 +398,35 @@ describe('favorites and viewer-relative flags', () => {
 
 describe('deleteArticle', () => {
   it('cascades to tag links, favorites and comments', async () => {
-    const left = await run(
-      Effect.gen(function* () {
-        const { alice, bob } = yield* people
-        yield* alice(articles.create(draft('T', ['x'])))
-        yield* bob(articles.favorite('t'))
-        yield* bob(addComment('t', { body: 'hi' }))
-        yield* alice(articles.delete('t'))
-        const sql = yield* Db
-        const count = (table: string) =>
-          Effect.map(sql<{ n: number }>`SELECT COUNT(*) AS n FROM ${sql(table)}`.pipe(Effect.orDie), ([r]) => r!.n)
-        return {
-          articles: yield* count('articles'),
-          links: yield* count('article_tags'),
-          favorites: yield* count('favorites'),
-          comments: yield* count('comments'),
-          tags: yield* articles.tags(),
-          get: (yield* Effect.flip(anon(articles.get('t'))))._tag,
-        }
-      }),
-    )
+    const left = await run(function* () {
+      const { alice, bob } = yield* people
+      yield* alice(articles.create(draft('T', ['x'])))
+      yield* bob(articles.favorite('t'))
+      yield* bob(addComment('t', { body: 'hi' }))
+      yield* alice(articles.delete('t'))
+      const sql = yield* Db
+      const count = (table: string) =>
+        Effect.map(sql<{ n: number }>`SELECT COUNT(*) AS n FROM ${sql(table)}`.pipe(Effect.orDie), ([r]) => r!.n)
+      return {
+        articles: yield* count('articles'),
+        links: yield* count('article_tags'),
+        favorites: yield* count('favorites'),
+        comments: yield* count('comments'),
+        tags: yield* articles.tags(),
+        get: (yield* Effect.flip(anon(articles.get('t'))))._tag,
+      }
+    })
     expect(left).toEqual({ articles: 0, links: 0, favorites: 0, comments: 0, tags: [], get: 'NotFound' })
   })
 })
 
 describe('factories and the demo seed', () => {
   it('a factory publishes numbered articles as the viewer', async () => {
-    const list = await run(
-      Effect.gen(function* () {
-        const { alice } = yield* people
-        yield* alice(articleFactory.createMany(2, { tagList: ['x'] }))
-        return yield* anon(articles.list({}))
-      }),
-    )
+    const list = await run(function* () {
+      const { alice } = yield* people
+      yield* alice(articleFactory.createMany(2, { tagList: ['x'] }))
+      return yield* anon(articles.list({}))
+    })
     expect(list.articles.map((a) => [a.title, a.tagList, a.author.username])).toEqual([
       [expect.stringMatching(/^Article \d+$/), ['x'], 'alice'],
       [expect.stringMatching(/^Article \d+$/), ['x'], 'alice'],
@@ -447,16 +434,32 @@ describe('factories and the demo seed', () => {
   })
 
   it('the demo seed writes three writers who follow each other, with two articles each, once', async () => {
-    const result = await run(
-      Effect.gen(function* () {
-        const first = yield* seed(demoSeeders)
-        const again = yield* seed(demoSeeders)
-        const list = yield* anon(articles.list({ limit: 20 }))
-        const sql = yield* Db
-        const [follows] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM follows`
-        return [first, again, list.articlesCount, new Set(list.articles.map((a) => a.author.username)), follows!.n]
-      }),
-    )
+    const result = await run(function* () {
+      const first = yield* seed(demoSeeders)
+      const again = yield* seed(demoSeeders)
+      const list = yield* anon(articles.list({ limit: 20 }))
+      const sql = yield* Db
+      const [follows] = yield* sql<{ n: number }>`SELECT COUNT(*) AS n FROM follows`
+      return [first, again, list.articlesCount, new Set(list.articles.map((a) => a.author.username)), follows!.n]
+    })
     expect(result).toEqual([['0001_demo'], [], 6, new Set(['ada', 'grace', 'linus']), 6])
   })
+})
+
+it('on the server, Article reads and writes through the database as the caller, with no RPC or Store', async () => {
+  await run(
+    Effect.gen(function* () {
+      const { alice, bob } = yield* people
+      const created = yield* alice(
+        Article.create({ title: 'Server side', description: 'd', body: 'b', tagList: ['x'] }),
+      )
+      expect(created).toMatchObject({ slug: 'server-side', tagList: ['x'], author: { username: 'alice' } })
+      expect((yield* Article.find('server-side')).title).toBe('Server side')
+      expect((yield* Article.where({ author: 'alice' })).articlesCount).toBe(1)
+      expect((yield* Effect.flip(bob(Article.delete('server-side'))))._tag).toBe('Forbidden')
+      expect((yield* Effect.flip(Article.update('server-side', { body: 'anon' })))._tag).toBe('Unauthorized')
+      yield* alice(Article.delete('server-side'))
+      expect((yield* Effect.flip(Article.find('server-side')))._tag).toBe('NotFound')
+    }),
+  )
 })

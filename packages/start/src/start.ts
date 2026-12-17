@@ -22,6 +22,7 @@ import { type FormFeedback, PublicOrigin, PublicValues } from './client'
 import type { DiscoveredApp, FormFeedbackRule } from './app'
 import { matchController, serveController } from './controller'
 import { type LocaleDomains, localeRedirect, resolveDomains } from './localeDomains'
+import { asEffect } from './gen'
 import { type Middleware, type MiddlewareResult, withHeaders } from './middleware'
 import {
   type PageCacheOptions,
@@ -199,7 +200,7 @@ const formReturns = (bases: readonly string[] = []) => {
     const url = new URL(request.url)
     // The Base must be known before reading the body: an upload can fail before any text field arrives.
     const requested = url.searchParams.getAll('base')
-    const base = requested.length === 1 ? bases.find((b) => b === requested[0]) ?? '' : ''
+    const base = requested.length === 1 ? (bases.find((b) => b === requested[0]) ?? '') : ''
     const returnPath = withBase(base, rule.path)
     return {
       project: rule.project,
@@ -367,7 +368,8 @@ export const start = <const T extends RouteTable, RP = never>(options: StartOpti
             const { read } = method.multipart
             multipart[id] = { ...method.multipart, read: wrap ? (request) => wrap(read(request), request) : read }
           }
-          if (method.formFeedback && !returns.has(id)) returns.add(id, method.formFeedback, schemas.input, method.multipart?.field)
+          if (method.formFeedback && !returns.has(id))
+            returns.add(id, method.formFeedback, schemas.input, method.multipart?.field)
         }
       const functions = registry(
         [...listed, ...generated.filter((e) => !listed.some((o) => o.tag === e.tag))],
@@ -537,7 +539,7 @@ export const start = <const T extends RouteTable, RP = never>(options: StartOpti
           const clean = new Request(url)
           const own = requestServices(clean)
           const checked = yield* Effect.exit(
-            Effect.suspend(() => middleware(clean, route.base)).pipe(
+            asEffect(() => middleware(clean, route.base)).pipe(
               Effect.provide(own.layer),
               Effect.provideService(Locale, locale),
               Effect.ensuring(Effect.sync(own.runAfter)),
@@ -737,7 +739,11 @@ export const start = <const T extends RouteTable, RP = never>(options: StartOpti
       const incoming = rewritten ? rerouted(request, rewritten.to) : request
       if (!incoming) return new Response(null, { status: 400 })
       const decided: MiddlewareResult = middleware
-        ? yield* Effect.provideService(middleware(incoming, based(new URL(incoming.url).pathname).base), Locale, locale)
+        ? yield* Effect.provideService(
+            asEffect(() => middleware(incoming, based(new URL(incoming.url).pathname).base)),
+            Locale,
+            locale,
+          )
         : undefined
       if (decided instanceof Response) return decided
       privateResponse = decided?.privateResponse === true

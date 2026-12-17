@@ -2,7 +2,7 @@
 
 Full-stack TypeScript on [Effect](https://effect.website). Components, loaders, server methods and HTTP handlers are all Effects, so their services and errors are typed from the page down to the database, and `sleekstack check` reports what would fail before the app runs.
 
-[`apps/realworld`](apps/realworld/README.md) is the reference app: the [RealWorld](https://github.com/realworld-apps/realworld) "Conduit" spec built on SQLite by default or Postgres. Conduit uses [Drizzle for article queries and Migration review](apps/docs/content/docs/database.mdx). Authors can [preview a Saved draft](apps/docs/content/docs/forms.mdx#preview-the-last-save) without publishing it.
+[`apps/realworld`](apps/realworld/README.md) is the reference app: the [RealWorld](https://github.com/realworld-apps/realworld) "Conduit" spec built on SQLite by default or Postgres. Its server [Models](apps/docs/content/docs/database.mdx#models-and-repositories) run one Kysely query for both Dialects. Authors can [preview a Saved draft](apps/docs/content/docs/forms.mdx#preview-the-last-save) without publishing it.
 
 ```sh
 pnpm install
@@ -17,11 +17,12 @@ pnpm --filter docs dev          # the docs site
 | [`@sleekstack/core`](packages/core/README.md)         | Atoms, `Result` and the `AtomStore`                                  |
 | [`@sleekstack/ui`](packages/ui/README.md)             | Components as Effects, JSX, hooks, hydration, responsive AVIF and WebP images, streamed head updates and render outcomes    |
 | [`@sleekstack/router`](packages/router/README.md)     | File routes, Loaders, `Link`, Locale domains and segments, Loading pages, retry, streamed Metadata, path-matched Slots and `onPageShown` for article views                              |
-| [`@sleekstack/model`](packages/model/README.md)       | Models with shared Effect Schemas and validation, Records in an Identity Map, shared `find` calls that respect `push` and `evict`, and Drafts for forms |
+| [`@sleekstack/record`](packages/record/README.md)     | Record Types with shared Effect Schemas and validation, Serializers that take their fields from Models, Records in an Identity Map, shared `find` calls that respect `push` and `evict`, and Drafts for forms |
 | [`@sleekstack/query`](packages/query/README.md)       | TanStack Query with Effect query functions                           |
-| [`@sleekstack/start`](packages/start/README.md)       | RPC Files, Layer Files, multipart Form fallback, Form feedback, After-work, Controllers with OpenAPI summaries and error responses, path-scoped Middleware, conditional request rules, [runtime Public variables](apps/docs/content/docs/config.mdx#public-variables) and Shared pages with localized prerendering, streamed first delivery, complete replay and optional background refresh. Prepares signed-out Pages for export |
+| [`@sleekstack/start`](packages/start/README.md)       | RPC Files, Layer Files, multipart Form fallback, Form feedback, After-work, Controllers with OpenAPI summaries and error responses, ViewSets and generic views, path-scoped Middleware, conditional request rules, [runtime Public variables](apps/docs/content/docs/config.mdx#public-variables) and Shared pages with localized prerendering, streamed first delivery, complete replay and optional background refresh. Prepares signed-out Pages for export |
 | [`@sleekstack/auth`](packages/auth/README.md)         | Password hashes, signed tokens, the session cookie, policies, one-time links             |
-| [`@sleekstack/db`](packages/db/README.md)             | `Db` on `@effect/sql` for SQLite or Postgres, Drizzle statement builders, Migrations, factories and seeders |
+| [`@sleekstack/db`](packages/db/README.md)             | `Db` on `@effect/sql` for SQLite or Postgres, Migrations, factories and seeders |
+| [`@sleekstack/model`](packages/model/README.md)       | Declarative Models of the tables, their Repositories over Kysely queries, and Migrations written from Model changes |
 | [`@sleekstack/observability`](packages/observability/README.md) | Health checks and OpenTelemetry tracing; request logs are in `start` |
 | [`@sleekstack/cache`](packages/cache/README.md) | `Cache` in memory or the database, TTL, conditional writes for prerendered pages, Cache tags across languages, coordinated refresh, Snapshot publication checks and rate limits |
 | [`@sleekstack/events`](packages/events/README.md) | Events as Schema classes, an in-process bus, listeners as Layer Files |

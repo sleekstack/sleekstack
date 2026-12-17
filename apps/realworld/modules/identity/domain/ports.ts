@@ -1,8 +1,7 @@
-import type { RecordAdapter } from '@sleekstack/model'
 import type { DecodeError, NetworkError } from '@sleekstack/start/client'
-import { Context, type Option } from 'effect'
+import { Context, type Effect, type Option } from 'effect'
 import type { NotFound, Unauthorized } from '../../../errors'
-import type { Account } from './model'
+import type { Account, Profile } from './record'
 
 /** A signed-in viewer: their user id and the token they presented. */
 export interface SignedIn {
@@ -18,5 +17,11 @@ export type IdentityError = NotFound | Unauthorized | NetworkError | DecodeError
 /** Finds only the signed-in Account. Other usernames fail with `NotFound`. */
 export class AccountAdapter extends Context.Service<
   AccountAdapter,
-  RecordAdapter<typeof Account.Encoded, IdentityError>
+  { readonly find: (username: string) => Effect.Effect<typeof Account.Encoded, IdentityError> }
 >()('realworld/identity/AccountAdapter') {}
+
+/** The Profile record's Record Adapter; `find` fails as `IdentityApi.profile` does. */
+export class ProfileAdapter extends Context.Service<
+  ProfileAdapter,
+  { readonly find: (username: string) => Effect.Effect<typeof Profile.Encoded, IdentityError> }
+>()('realworld/identity/ProfileAdapter') {}

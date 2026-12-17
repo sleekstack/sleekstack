@@ -1,6 +1,5 @@
-/** @jsxImportSource @sleekstack/ui */
 import { Result } from '@sleekstack/core'
-import { type DraftSpec, useDraft } from '@sleekstack/model'
+import { type DraftSpec, useDraft } from '@sleekstack/record'
 import { useThrottler } from '@sleekstack/pacer'
 import { Base, useLoader } from '@sleekstack/router'
 import { multipartPost } from '@sleekstack/start/client'

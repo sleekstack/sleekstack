@@ -1,65 +1,63 @@
 import { publish } from '@sleekstack/events'
 import { authorize } from '@sleekstack/auth'
-import { Effect } from 'effect'
+import { Service } from '@sleekstack/start'
+import { Effect, Schema } from 'effect'
 import { Forbidden, NotFound } from '../../../errors'
-import { type Comment, CommentAdded, type NewComment, validateNewComment } from '..'
+import { Comment, CommentAdded, CommentSerializer, type NewComment, validateNewComment } from '..'
+import { ProfileSerializer } from '../../identity'
 import { Articles, now, viewerId } from '../../articles/services/articles'
-import { Db } from '../../shared/services/db'
 import { requireViewer } from '../../identity/services/identity'
-import { type CommentRow, deleteCommentRow, insertComment, selectCommentOwner, selectComments } from './comment-queries'
+import { type CommentRow, CommentRepository } from './comment-repository'
 import { commentPolicy } from './policy'
 
-const toComment = (row: CommentRow): Comment => ({
-  id: row.id,
-  createdAt: row.created_at,
-  updatedAt: row.updated_at,
-  body: row.body,
-  author: { username: row.username, bio: row.bio, image: row.image, following: Boolean(row.following) },
-})
+const decodeComment = Schema.decodeUnknownSync(Comment)
 
-/** The comments on the article at `slug`, newest first. */
-export const listComments = (slug: string) =>
-  Effect.gen(function* () {
-    const articles = yield* Articles
-    const { id } = yield* articles.at(slug)
-    const sql = yield* Db
-    const rows = yield* selectComments(sql, yield* viewerId, id).pipe(Effect.orDie)
+/** A joined comment row as the viewer sees it, through its Serializer and its author's. */
+const toComment = (row: CommentRow) =>
+  decodeComment(
+    CommentSerializer.serialize(row, {
+      author: ProfileSerializer.serialize(row, { following: Boolean(row.following) }),
+    }),
+  )
+
+/**
+ * The comments on Conduit's articles: what the comments routes and the RPC File call, so both refuse alike. It is
+ * built over the Repository and `Articles` once; `Comments.Default` is the Layer.
+ */
+export class Comments extends Service<Comments>()('realworld/server/Comments', {
+  comments: CommentRepository,
+  articles: Articles,
+}) {
+  /** The comments on the article at `slug`, newest first; reading is public. */
+  *list(slug: string) {
+    const { id } = yield* this.articles.at(slug)
+    const rows = yield* this.comments.listForArticle(id, yield* viewerId).pipe(Effect.orDie)
     return rows.map(toComment)
-  })
+  }
 
-/** Adds the signed-in viewer's comment to the article at `slug`. */
-export const addComment = (slug: string, fields: NewComment) =>
-  Effect.gen(function* () {
+  /** Adds the signed-in viewer's comment to the article at `slug`, and tells its author. */
+  *add(slug: string, comment: NewComment) {
     const viewer = yield* requireViewer
-    const input = yield* validateNewComment(fields)
-    const articles = yield* Articles
-    const { id } = yield* articles.at(slug)
-    const sql = yield* Db
+    const { body } = yield* validateNewComment(comment)
+    const { id } = yield* this.articles.at(slug)
     const at = yield* now
-    const [inserted] = yield* insertComment(sql, {
-      article_id: id,
-      author_id: viewer.id,
-      body: input.body,
-      created_at: at,
-      updated_at: at,
-    }).pipe(Effect.orDie)
-    yield* publish(new CommentAdded({ commentId: inserted!.id, articleId: id, authorId: viewer.id }))
-    const [row] = yield* selectComments(sql, viewer.id, id, inserted!.id).pipe(Effect.orDie)
-    return toComment(row!)
-  })
+    const { id: commentId } = yield* this.comments
+      .create({ articleId: id, authorId: viewer.id, body, createdAt: at, updatedAt: at })
+      .pipe(Effect.orDie)
+    yield* publish(new CommentAdded({ commentId, articleId: id, authorId: viewer.id }))
+    return toComment(yield* this.comments.getForArticle(id, commentId, viewer.id).pipe(Effect.orDie))
+  }
 
-/** Deletes the viewer's own comment `commentId` on the article at `slug`. */
-export const deleteComment = (slug: string, commentId: number) =>
-  Effect.gen(function* () {
+  /** Deletes the viewer's own comment `id` on the article at `slug`; another's is `Forbidden`. */
+  *delete(slug: string, id: number) {
     const viewer = yield* requireViewer
-    const articles = yield* Articles
-    const article = yield* articles.at(slug)
-    const sql = yield* Db
-    const [row] = yield* selectCommentOwner(sql, article.id, commentId).pipe(Effect.orDie)
-    if (!row) return yield* new NotFound({ resource: 'comment' })
-    yield* Effect.mapError(
-      authorize(commentPolicy, viewer, 'delete', row),
-      () => new Forbidden({ errors: { comment: ['is not yours'] } }),
+    const article = yield* this.articles.at(slug)
+    const target = yield* this.comments.get({ articleId: article.id, id }).pipe(Effect.orDie)
+    if (!target) return yield* new NotFound({ resource: 'comment' })
+    yield* authorize(commentPolicy, viewer, 'delete', target).pipe(
+      Effect.mapError(() => new Forbidden({ errors: { comment: ['is not yours'] } })),
     )
-    yield* deleteCommentRow(sql, row).pipe(Effect.orDie)
-  })
+    // All three ids are in the filter, so a reused id or a moved comment is left alone.
+    yield* this.comments.delete({ id, articleId: target.articleId, authorId: target.authorId }).pipe(Effect.orDie)
+  }
+}

@@ -12,6 +12,7 @@ import {
   type ArticleList,
   type ArticleQuery,
   ArticlePublished,
+  ArticleSerializer,
   type NewArticle,
   type DraftRef,
   type Page,
@@ -19,23 +20,14 @@ import {
   validateNewArticle,
   validateUpdateArticle,
 } from '..'
-import { Viewer } from '../../identity'
+import { ProfileSerializer, Viewer } from '../../identity'
 import { Db } from '../../shared/services/db'
 import { requireViewer } from '../../identity/services/identity'
+import { ArticleRepository, type ArticleRow as Row } from './article-repository'
+import { DraftRepository } from './draft-repository'
+import { cleanCovers, consumeDraft, retire } from './drafts'
 import { lockAuthor, ownedArticle } from './policy'
-import { cleanCovers, consumeDraft, coverUrl, retire } from './drafts'
 import { PruneTags } from './prune-tags'
-import {
-  type ArticleRow as Row,
-  deleteArticle,
-  deleteFavorite,
-  insertArticle,
-  insertFavorite,
-  selectArticles,
-  selectArticleTarget,
-  selectTags,
-  updateArticle,
-} from './article-queries'
 
 /** The viewer's id for SQL, or null (which matches no favorite or follow) when anonymous. */
 export const viewerId = Effect.map(Viewer, (viewer) => Option.getOrNull(Option.map(viewer, (v) => v.id)))
@@ -65,32 +57,27 @@ const measure = (storage: StorageService, key: string, prepare: boolean) =>
     })
   }).pipe(Effect.mapError(() => new ValidationError({ errors: { cover: ['could not be processed'] } })))
 
-const publication = (storage: StorageService, cover_key: string | null) =>
+const publication = (storage: StorageService, coverKey: string | null) =>
   Effect.gen(function* () {
-    const size = cover_key ? yield* measure(storage, cover_key, true) : null
-    return { cover_key, cover_width: size?.width ?? null, cover_height: size?.height ?? null }
+    const size = coverKey ? yield* measure(storage, coverKey, true) : null
+    return { coverKey, coverWidth: size?.width ?? null, coverHeight: size?.height ?? null }
   })
 
-const toArticle = (row: Row, storage: StorageService) =>
+const toArticle = (stored: Row, storage: StorageService) =>
   Effect.gen(function* () {
-    const size = !row.cover_key
-      ? null
-      : row.cover_width && row.cover_height
-        ? { width: row.cover_width, height: row.cover_height }
-        : yield* measure(storage, row.cover_key, false).pipe(Effect.orElseSucceed(() => null))
-    return {
-      slug: row.slug,
-      ...(row.cover_key && size && { coverUrl: coverUrl(row.cover_key), coverDimensions: size }),
-      title: row.title,
-      description: row.description,
-      body: row.body,
+    // A cover stored without its size is measured here; the Model computes the cover fields from the size.
+    const size =
+      stored.coverKey && !(stored.coverWidth && stored.coverHeight)
+        ? yield* measure(storage, stored.coverKey, false).pipe(Effect.orElseSucceed(() => null))
+        : undefined
+    const row =
+      size === undefined ? stored : { ...stored, coverWidth: size?.width ?? null, coverHeight: size?.height ?? null }
+    return ArticleSerializer.serialize(row, {
       tagList: (JSON.parse(row.tags) as string[]).sort(),
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
       favorited: Boolean(row.favorited),
-      favoritesCount: row.favorites_count,
-      author: { username: row.username, bio: row.bio, image: row.image, following: Boolean(row.following) },
-    } satisfies Article
+      favoritesCount: row.favoritesCount,
+      author: ProfileSerializer.serialize(row, { following: Boolean(row.following) }),
+    }) satisfies Article
   })
 
 const param = (name: 'limit' | 'offset', value: string | number | undefined, fallback: number) =>
@@ -128,20 +115,6 @@ const withSlug = <A>(sql: Db, title: string, write: (slug: string) => Effect.Eff
 /** Trimmed, deduped, sorted; blank tags dropped. */
 const cleanTags = (tagList: ReadonlyArray<string>) => [...new Set(tagList.map((t) => t.trim()).filter(Boolean))].sort()
 
-const setTags = (sql: Db, articleId: number, tagList: ReadonlyArray<string>) =>
-  Effect.andThen(
-    sql`DELETE FROM article_tags WHERE article_id = ${articleId}`,
-    Effect.forEach(
-      cleanTags(tagList),
-      (name) =>
-        Effect.andThen(
-          sql`INSERT INTO tags (name) VALUES (${name}) ON CONFLICT DO NOTHING`,
-          sql`INSERT INTO article_tags (article_id, tag_id) SELECT ${articleId}, id FROM tags WHERE name = ${name}`,
-        ),
-      { discard: true },
-    ),
-  )
-
 /** The current time from the Effect `Clock`, as the ISO string the columns hold. */
 /** The cache tag of what depends on the tags in use. */
 const TAGS = 'tags'
@@ -152,20 +125,22 @@ const nextDay = (day: string) => new Date(Date.parse(day) + 86_400_000).toISOStr
 export const now = Effect.map(Clock.currentTimeMillis, (ms) => new Date(ms).toISOString())
 
 /**
- * The articles of the Conduit database: what a Controller or an RPC File calls. It is built over `Db` once, so a method
- * needs only the viewer; `Articles.Default` is the Layer.
+ * The articles of the Conduit database: what a Controller or an RPC File calls. It is built over `Db` and the
+ * Repositories once, so a method needs only the viewer; `Articles.Default` is the Layer.
  */
 export class Articles extends Service<Articles>()('realworld/server/Articles', {
   sql: Db,
+  articles: ArticleRepository,
+  drafts: DraftRepository,
   cache: Cache,
   events: Events,
   jobs: Jobs,
   storage: Storage,
 }) {
   private *published(slug: string) {
-    const [row] = yield* selectArticles(this.sql, yield* viewerId, { slug, limit: 1, offset: 0 }).rows.pipe(
-      Effect.orDie,
-    )
+    const [row] = yield* this.articles
+      .selectArticles(yield* viewerId, { slug, limit: 1, offset: 0 })
+      .rows.pipe(Effect.orDie)
     return row ?? (yield* new NotFound({ resource: 'article' }))
   }
 
@@ -183,12 +158,12 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
   }
 
   recordView(id: number) {
-    return this.sql`UPDATE articles SET views = views + 1 WHERE id = ${id}`.pipe(Effect.orDie, Effect.asVoid)
+    return this.articles.incrementViews(id).pipe(Effect.orDie)
   }
 
   /** The id and author of the article at `slug`, or `NotFound`. */
   *at(slug: string) {
-    const [row] = yield* selectArticleTarget(this.sql, slug).pipe(Effect.orDie)
+    const [row] = yield* this.articles.selectTarget(slug).pipe(Effect.orDie)
     return row ?? (yield* new NotFound({ resource: 'article' }))
   }
 
@@ -201,14 +176,14 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
     // Shared pages use the same path tag across language segments.
     return Effect.andThen(
       Effect.provideService(revalidatePath(...paths), Cache, this.cache),
-      cleanCovers(this.sql, this.storage),
+      cleanCovers(this.drafts, this.storage),
     )
   }
 
   private *page(query: ArticleQuery, order: 'asc' | 'desc', follower?: number) {
     const [since, until] = yield* Effect.all([day('since', query.since), day('until', query.until)])
     const { limit, offset } = yield* paging(query)
-    const selection = selectArticles(this.sql, yield* viewerId, {
+    const selection = this.articles.selectArticles(yield* viewerId, {
       author: query.author,
       tag: query.tag,
       favorited: query.favorited,
@@ -239,7 +214,7 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
 
   /** Every tag in use, sorted: cached until an article is written. */
   *tags() {
-    return yield* selectTags(this.sql).pipe(
+    return yield* this.articles.selectTags().pipe(
       Effect.orDie,
       Effect.map((rows) => rows.map((r) => r.name)),
       this.cache.cached({ key: 'tags', ttl: '1 hour', schema: Schema.Array(Schema.String), tags: [TAGS] }),
@@ -264,25 +239,24 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
     const at = yield* now
     const sql = this.sql
     const [article, id] = yield* Effect.gen({ self: this }, function* () {
-      yield* lockAuthor(sql, viewer.id)
-      const cover_key = yield* consumeDraft(sql, viewer.id, '', null, editor)
-      const cover = yield* publication(this.storage, cover_key)
-      const editor_id = crypto.randomUUID()
-      const [slug, [inserted]] = yield* withSlug(sql, input.title, (slug) =>
-        insertArticle(sql, {
+      yield* lockAuthor(this.articles, viewer.id)
+      const coverKey = yield* consumeDraft(this.drafts, viewer.id, '', null, editor)
+      const cover = yield* publication(this.storage, coverKey)
+      const [slug, inserted] = yield* withSlug(sql, input.title, (slug) =>
+        this.articles.create({
           slug,
-          editor_id,
+          editorId: crypto.randomUUID(),
           ...cover,
           title: input.title.trim(),
           description: input.description,
           body: input.body,
-          author_id: viewer.id,
-          created_at: at,
-          updated_at: at,
+          authorId: viewer.id,
+          createdAt: at,
+          updatedAt: at,
         }),
       )
-      yield* setTags(sql, inserted!.id, input.tagList ?? [])
-      return [yield* this.get(slug), inserted!.id] as const
+      yield* this.articles.replaceTags(inserted.id, cleanTags(input.tagList ?? []))
+      return [yield* this.get(slug), inserted.id] as const
     }).pipe(transaction(sql))
     yield* this.cache.invalidate(TAGS)
     yield* this.refresh(article)
@@ -306,23 +280,23 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
       ...(input.title !== undefined && { title: input.title.trim() }),
       ...(input.description !== undefined && { description: input.description }),
       ...(input.body !== undefined && { body: input.body }),
-      updated_at: at,
+      updatedAt: at,
     }
     const sql = this.sql
     const [before, after] = yield* Effect.gen({ self: this }, function* () {
-      yield* lockAuthor(sql, viewer.id)
-      const current = yield* ownedArticle(sql, viewer, slug, 'update')
+      yield* lockAuthor(this.articles, viewer.id)
+      const current = yield* ownedArticle(this.articles, viewer, slug, 'update')
       const { id } = current
       const before = yield* this.get(slug)
-      const cover_key = yield* consumeDraft(sql, viewer.id, slug, current, editor)
-      const cover = cover_key === current.cover_key ? {} : yield* publication(this.storage, cover_key)
-      yield* updateArticle(sql, id, { ...changes, ...cover })
-      if (input.tagList !== undefined) yield* setTags(sql, id, input.tagList)
+      const coverKey = yield* consumeDraft(this.drafts, viewer.id, slug, current, editor)
+      const cover = coverKey === current.coverKey ? {} : yield* publication(this.storage, coverKey)
+      yield* this.articles.update({ id }, { ...changes, ...cover })
+      if (input.tagList !== undefined) yield* this.articles.replaceTags(id, cleanTags(input.tagList))
       let next = slug
       if (changes.title !== undefined && changes.title !== current.title) {
-        const [renamed] = yield* withSlug(sql, changes.title, (s) => updateArticle(sql, id, { slug: s }))
+        const [renamed] = yield* withSlug(sql, changes.title, (s) => this.articles.update({ id }, { slug: s }))
         next = renamed
-        yield* sql`UPDATE drafts SET target = ${next} WHERE article_id = ${id}`
+        yield* this.drafts.renameTarget(id, next)
       }
       return [before, yield* this.get(next)] as const
     }).pipe(transaction(sql))
@@ -336,13 +310,12 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
     const viewer = yield* requireViewer
     const sql = this.sql
     const before = yield* Effect.gen({ self: this }, function* () {
-      yield* lockAuthor(sql, viewer.id)
-      const { id, cover_key } = yield* ownedArticle(sql, viewer, slug, 'delete')
+      yield* lockAuthor(this.articles, viewer.id)
+      const { id, coverKey } = yield* ownedArticle(this.articles, viewer, slug, 'delete')
       const article = yield* this.get(slug)
-      yield* retire(sql, cover_key)
-      yield* sql`INSERT INTO retired_covers (cover_key) SELECT cover_key FROM drafts
-        WHERE article_id = ${id} AND cover_key IS NOT NULL ON CONFLICT DO NOTHING`
-      yield* deleteArticle(sql, id)
+      yield* retire(this.drafts, coverKey)
+      yield* this.drafts.retireArticleCovers(id)
+      yield* this.articles.delete({ id })
       return article
     }).pipe(transaction(sql))
     yield* this.refresh(before)
@@ -353,7 +326,7 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
   *favorite(slug: string) {
     const viewer = yield* requireViewer
     const { id } = yield* this.at(slug)
-    yield* insertFavorite(this.sql, { user_id: viewer.id, article_id: id }).pipe(Effect.orDie)
+    yield* this.articles.favorite({ userId: viewer.id, articleId: id }).pipe(Effect.orDie)
     return yield* this.get(slug)
   }
 
@@ -361,7 +334,7 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
   *unfavorite(slug: string) {
     const viewer = yield* requireViewer
     const { id } = yield* this.at(slug)
-    yield* deleteFavorite(this.sql, { user_id: viewer.id, article_id: id }).pipe(Effect.orDie)
+    yield* this.articles.unfavorite({ userId: viewer.id, articleId: id }).pipe(Effect.orDie)
     return yield* this.get(slug)
   }
 }

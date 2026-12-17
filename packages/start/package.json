@@ -35,7 +35,7 @@
     "effect": "^4.2.1",
     "@sleekstack/ui": "workspace:*",
     "@sleekstack/router": "workspace:*",
-    "@sleekstack/model": "workspace:*"
+    "@sleekstack/record": "workspace:*"
   },
   "devDependencies": {
     "effect": "^4.2.1",
@@ -44,6 +44,6 @@
     "@sleekstack/ui": "workspace:*",
     "@sleekstack/router": "workspace:*",
     "jsdom": "^29.1.1",
-    "@sleekstack/model": "workspace:*"
+    "@sleekstack/record": "workspace:*"
   }
 }

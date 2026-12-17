@@ -1,4 +1,3 @@
-/** @jsxImportSource @sleekstack/ui */
 import { onPageShown } from '@sleekstack/router'
 import { Effect } from 'effect'
 import { ArticlesApi } from 'virtual:sleek/rpc'

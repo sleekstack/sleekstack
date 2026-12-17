@@ -26,7 +26,7 @@ Extend the existing Middleware helper with optional router patterns. Match the e
 
 ### Before Phase 0: pass
 
-I. Conduit needs public article reads without a guarded login check. II. `start` owns dispatch. Reuse router matching as required by ROADMAP.md instead of a second TanStack router. III. Preserve Middleware Effect requirements, RPC and Controller Schema decoding. IV. Keep Node and SQLite. V. A path match is not authorization. Retain private server checks, browser Loader and Session isolation.
+I. Conduit needs public article reads without a guarded login check. II. `start` owns dispatch. Reuse router matching as required by ROADMAP.md instead of a second router. III. Preserve Middleware Effect requirements, RPC and Controller Schema decoding. IV. Keep Node and SQLite. V. A path match is not authorization. Retain private server checks, browser Loader and Session isolation.
 
 ### After Phase 1: pass for design
 

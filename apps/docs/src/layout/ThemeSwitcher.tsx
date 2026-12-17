@@ -1,4 +1,3 @@
-/** @jsxImportSource @sleekstack/ui */
 import { useEffect, useLocal } from '@sleekstack/ui'
 import { applyChoice, readChoice, themeChoices, type ThemeChoice } from './theme'
 

@@ -19,7 +19,7 @@ Register these plugins separately, as in [Conduit's Vite config](../../apps/real
 | `fonts()` with `unicodeRange` | Validates each file's CSS range and emits `unicode-range`. Supply the Font subsets yourself. The plugin does not split fonts or verify glyph coverage. |
 | `touchIcons({ src, sizes, render, inspect })` | Uses app callbacks to render and inspect a square PNG per distinct size from a public SVG. Serves hashed URLs in development, emits files for the build and adds `apple-touch-icon` links. Wrong dimensions or format fail validation. |
 
-`sleekstack(options?)` returns both plugins: `routes` (`sleekstack:routes`) and `serverServices()` (`sleekstack:server-services`). Files that use ui JSX name `/** @jsxImportSource @sleekstack/ui */` on line 1. `serverServices()` also loads the mode's `.env` files into `process.env` for the server code, never over a variable already set, and gives the browser only `PUBLIC_` variables (`envPrefix`): an app file in the browser build reading another fails the build with its file and line.
+`sleekstack(options?)` returns both plugins: `routes` (`sleekstack:routes`) and `serverServices()` (`sleekstack:server-services`). JSX is compiled for `@sleekstack/ui` when `tsconfig.json` sets `"jsxImportSource": "@sleekstack/ui"`. `serverServices()` also loads the mode's `.env` files into `process.env` for the server code, never over a variable already set, and gives the browser only `PUBLIC_` variables (`envPrefix`): an app file in the browser build reading another fails the build with its file and line.
 
 ## Error overlay
 
@@ -31,14 +31,14 @@ With the local `sleekstack` CLI installed, the plugin runs `sleekstack check --j
 
 | Option              | Default               | What it does                                                                                                   |
 | ------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `appDir`            | `app`                 | The app directory, as in Next.js: pages, layouts and Controllers (`route.ts`), relative to the Vite root.      |
+| `appDir`            | `app`                 | The app directory: pages, layouts and Controllers (`route.ts`), relative to the Vite root.      |
 | `serverDir`         | `server`              | The server directory: the RPC Files (`*.rpc.ts`) and nothing else; any other file fails the build.             |
 | `modulesDir`        | `modules`             | The modules directory: a module's `services/` folder (`modules/<name>/services/`) is server-only.             |
 | `serverDeclaration` | `server.gen.d.ts`     | The declaration of the server modules below.                                                                   |
 
 ## The app directory
 
-`virtual:sleekstack/routes` exports `table`, `pages` and `notFound` from the app directory, laid out as in Next.js: a folder with a `page.tsx` is a route, `layout.tsx` wraps the pages below it, `loading.tsx` is their fallback while they suspend and streams them (their own loaders are `deferred`), `error.tsx` renders in their place when they fail (with `{ error, retry }`), and a root `not-found.tsx` and `global-error.tsx` are the 404 page and the last-resort error page. A layout's or page's `metadata` export becomes its head tags. Folders are names, `[param]`, `[...splat]` or `[[...splat]]` (last only), `(group)`, or a `@slot` beside a layout; a `_` file or folder is private, and any other file is colocated. Any other folder form, two `page` files in a folder, a nested `not-found` or `global-error` and a page and a Controller at one path fail the build, naming the files. A route's name is its folder (`/users/[id]`). `routes.gen.d.ts` is written into the app directory so the routes are typed.
+`virtual:sleekstack/routes` exports `table`, `pages` and `notFound` from the app directory: a folder with a `page.tsx` is a route, `layout.tsx` wraps the pages below it, `loading.tsx` is their fallback while they suspend and streams them (their own loaders are `deferred`), `error.tsx` renders in their place when they fail (with `{ error, retry }`), and a root `not-found.tsx` and `global-error.tsx` are the 404 page and the last-resort error page. A layout's or page's `metadata` export becomes its head tags. Folders are names, `[param]`, `[...splat]` or `[[...splat]]` (last only), `(group)`, or a `@slot` beside a layout; a `_` file or folder is private, and any other file is colocated. Any other folder form, two `page` files in a folder, a nested `not-found` or `global-error` and a page and a Controller at one path fail the build, naming the files. A route's name is its folder (`/users/[id]`). `routes.gen.d.ts` is written into the app directory so the routes are typed.
 
 ### Slot discovery
 

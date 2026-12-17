@@ -1,4 +1,3 @@
-/** @jsxImportSource @sleekstack/ui */
 import { Route } from '@sleekstack/router'
 import { Sidebar } from '../../../../_home'
 

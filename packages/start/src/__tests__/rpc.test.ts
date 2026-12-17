@@ -44,10 +44,10 @@ const methods = {
   attach: (input: typeof Choice.Type) => Effect.map(CheckedUpload, (file) => `${input.count}:${file?.name ?? '-'}`),
   choose: (input: typeof Choice.Type) => Effect.sync(() => choices(input)),
   move: ({ to }: { to: string }) => redirect(to),
-  whoami: (): Effect.Effect<string, never, Store | Viewer> =>
-    Effect.gen(function* () {
-      return `${yield* Viewer} ${(yield* Store).build}`
-    }),
+  // A `function*` method: its errors and services are read from what it yields.
+  *whoami() {
+    return `${yield* Viewer} ${(yield* Store).build}`
+  },
   find: ({ id }: { readonly id: string }): Effect.Effect<string, Missing> => Effect.fail(new Missing({ id })),
   boom: (): Effect.Effect<string, string> => Effect.fail('boom'),
   save: ({ id, note }: { readonly id: string; readonly note: { readonly text: string } }) =>
@@ -373,4 +373,19 @@ describe('forms without JavaScript', () => {
     expect((await start().fetch(new Request(`${origin}/_sleek/form/Comments.save`))).status).toBe(405)
     expect((await post('Comments.nope', 'id=a')).status).toBe(404)
   })
+})
+
+it('runs a `function*` method afresh each time its Effect runs, so a retry is not an exhausted generator', async () => {
+  let runs = 0
+  const counting = {
+    *count() {
+      return ++runs
+    },
+  }
+  class Counter extends Context.Service<Counter, GeneratedServiceShape<typeof counting>>()('Counter') {}
+  const twice = Effect.flatMap(Counter, (counter) => {
+    const once = counter.count()
+    return Effect.andThen(once, once)
+  })
+  expect(await Effect.runPromise(Effect.provide(twice, serviceLayer(Counter, counting)))).toBe(2)
 })

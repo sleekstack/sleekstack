@@ -7,32 +7,32 @@ A SleekStack app has three source folders: `app` for what a URL reaches, `module
 
 ## The project root
 
-| Path             | Holds                                                                         |
-| ---------------- | ----------------------------------------------------------------------------- |
-| `app/`           | The app directory, as in Next.js: pages, layouts, the 404 page and the Controllers |
+| Path             | Holds                                                                                  |
+| ---------------- | -------------------------------------------------------------------------------------- |
+| `app/`           | The app directory: pages, layouts, the 404 page and the Controllers                    |
 | `modules/`       | One folder per domain, with its client layers and its server `services`, and `shared/` |
-| `server/`        | The RPC Files (`*.rpc.ts`) and nothing else                                     |
-| `*.ts`, `*.tsx`  | The entries and composition roots, and the shared errors; see below             |
-| `test/`          | Vitest tests, including the architecture test                                   |
-| `vite.config.ts` | The `routes` and `serverServices` plugins; see [Vite](/docs/vite)              |
-| `index.html`     | The page shell Vite builds from                                                 |
+| `server/`        | The RPC Files (`*.rpc.ts`) and nothing else                                            |
+| `*.ts`, `*.tsx`  | The entries and composition roots, and the shared errors; see below                    |
+| `test/`          | Vitest tests, including the architecture test                                          |
+| `vite.config.ts` | The `routes` and `serverServices` plugins; see [Vite](/docs/vite)                      |
+| `index.html`     | The page shell Vite builds from                                                        |
 
 ## app
 
 A folder is a URL segment, and a file's name says what it serves:
 
-| File            | Is                                                                                   |
-| --------------- | ------------------------------------------------------------------------------------ |
-| `page.tsx`      | The page at its folder's path                                                        |
-| `layout.tsx`    | A wrapper around every page in its folder and below                                  |
-| `not-found.tsx` | The page for an unknown path, at the root only                                      |
-| `loading.tsx`   | Shown while its folder's page loads; see [Routing](/docs/routing#loading-and-error-pages) |
-| `error.tsx`     | Shown inside its layout when a page below it fails; `global-error.tsx` at the root, outside it |
-| `default.tsx`   | A slot's page when its `@slot` folder has none for the path; see [Routing](/docs/routing#slots-and-intercepting-routes) |
-| `opengraph-image.*`, `robots.txt`, `sitemap.xml`, `manifest.webmanifest` | Metadata and site files; see [Routing](/docs/routing#site-files) |
-| `route.ts`      | A [Controller](/docs/controllers): HTTP handlers at its folder's path                 |
-| `_defaults.ts`  | The `wrap` around every Controller in its folder and below                           |
-| `_name.tsx`     | Private: a `_` file or folder is never a route, and holds what nearby pages share    |
+| File                                                                     | Is                                                                                                                      |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `page.tsx`                                                               | The page at its folder's path                                                                                           |
+| `layout.tsx`                                                             | A wrapper around every page in its folder and below                                                                     |
+| `not-found.tsx`                                                          | The page for an unknown path, at the root only                                                                          |
+| `loading.tsx`                                                            | Shown while its folder's page loads; see [Routing](/docs/routing#loading-and-error-pages)                               |
+| `error.tsx`                                                              | Shown inside its layout when a page below it fails; `global-error.tsx` at the root, outside it                          |
+| `default.tsx`                                                            | A slot's page when its `@slot` folder has none for the path; see [Routing](/docs/routing#slots-and-intercepting-routes) |
+| `opengraph-image.*`, `robots.txt`, `sitemap.xml`, `manifest.webmanifest` | Metadata and site files; see [Routing](/docs/routing#site-files)                                                        |
+| `route.ts`                                                               | A [Controller](/docs/controllers): HTTP handlers at its folder's path                                                   |
+| `_defaults.ts`                                                           | The `wrap` around every Controller in its folder and below                                                              |
+| `_name.tsx`                                                              | Private: a `_` file or folder is never a route, and holds what nearby pages share                                       |
 
 Folders are names, `[param]`, `[...rest]` (last only) or `(group)`, which adds a layout and no segment. The realworld app keeps its pages at the top (`article/[slug]/page.tsx`, `(guarded)/settings/page.tsx`) and its REST API under `app/api`, one `route.ts` per path. `routes.gen.d.ts` is generated into `app`. [Routing](/docs/routing) covers the rules.
 
@@ -40,20 +40,22 @@ Folders are names, `[param]`, `[...rest]` (last only) or `(group)`, which adds a
 
 `modules` has one folder per part of the domain: `identity`, `articles` and `comments`. Each module has up to five layers, and its dependencies point inward:
 
-| Folder                  | Holds                                                                         |
-| ----------------------- | ----------------------------------------------------------------------------- |
-| `<name>/domain`         | [Models](/docs/models), standalone Record Types and service Tags. No UI or database code. |
+| Folder                  | Holds                                                                                          |
+| ----------------------- | ---------------------------------------------------------------------------------------------- |
+| `<name>/domain`         | [Record Types](/docs/records) and adapter Tags. No UI or database code.                        |
 | `<name>/application`    | Use cases and UI state over the domain, including Loader and write results pushed into Records |
-| `<name>/infrastructure` | Adapter Layers when a module needs them; its `index` exports the Layers        |
-| `<name>/presentation`   | The module's components                                                        |
-| `<name>/services`       | Server code: the module's server services and its Layer Files (`*.layer.ts`)  |
-| `<name>/index.ts`       | The module's public API: all a page or another module may import               |
+| `<name>/infrastructure` | Adapter Layers when a module needs them; its `index` exports the Layers                        |
+| `<name>/presentation`   | The module's components                                                                        |
+| `<name>/services`       | Server code: services, Repositories, Job handlers and Layer Files (`*.layer.ts`)               |
+| `<name>/index.ts`       | The module's public API: all a page or another module may import                               |
 
 A module imports another only through its `index`, and only `comments → articles → identity`, so there are no cycles. Server code may also import another module's `services`, along the same order.
 
-The articles module defines `Article` with `.withAdapter` in `domain/model.ts`. Its `infrastructure/index.ts` supplies the Layer over `ArticlesApi`. The comments module uses Records on `CommentModel` without an adapter, so it needs no `infrastructure` folder.
+The articles module defines the `Article` Record Type with `.withAdapter` in `domain/record.ts`. The editor and server can both import it through `modules/articles/index.ts`. The `infrastructure/index.ts` Layer calls `ArticlesApi` through RPC. The comments module uses Records on `CommentRecord` without an adapter, so it needs no `infrastructure` folder.
 
-`modules/shared` holds the loaders and form parts that pages share. `shared/services` holds the database and the server's `QueryClient`. For example, the editor and the server both import the article Model through `modules/articles/index.ts`. Only server code imports the [Drizzle tables](/docs/database#queries) from `article-schema.ts` and `comment-schema.ts` in `modules/shared/services/`.
+Repositories live in `services/`, each with a Layer File that provides it over `Db`. The `articles` module has `ArticleRepository` in `article-repository.ts` and `DraftRepository` in `draft-repository.ts`. The `comments` module has `CommentRepository` in `comment-repository.ts`. The `identity` module has `UserRepository` in `user-repository.ts` and `FollowRepository` in `follow-repository.ts`. Each module's operations are a `Service` class over its Repositories, with a Layer File: `Articles` and `Drafts` in `articles`, `Comments` in `comments`, and `Identity` and `Recovery` in `identity`. Controllers, RPC Files and Jobs call those Services. A Controller or a Job can also call a Repository directly, as the published and private cover routes do.
+
+`modules/shared` holds the loaders and form parts that pages share. `modules/shared/services` holds `Db`, its Migrations and the server's `QueryClient`. The [Models](/docs/database#models-and-repositories) in `models.ts` load no driver, so a module's `domain/` Serializers read them; the Repositories that query them are server-only.
 
 ## server
 
@@ -63,14 +65,14 @@ The articles module defines `Article` with `.withAdapter` in `domain/model.ts`. 
 
 | File              | Holds                                                                           |
 | ----------------- | ------------------------------------------------------------------------------- |
-| `errors.ts`       | Tagged errors and [field validation helpers](/docs/models#validate-a-write)     |
-| `layers.ts`       | The client composition root: the only importer of the modules' `infrastructure`  |
-| `app.tsx`         | The router                                                                       |
-| `main.tsx`        | The browser entry                                                                |
-| `server.ts`       | The server entry                                                                 |
-| `middleware.ts`   | Runs on the server before any routing; see [Server](/docs/server#middleware)     |
-| `dev.ts`          | The dev server's middleware                                                      |
-| `server.gen.d.ts` | Generated: the types of the Server Services                                      |
+| `errors.ts`       | Tagged errors and [field validation helpers](/docs/records#validate-a-write)    |
+| `layers.ts`       | The client composition root: the only importer of the modules' `infrastructure` |
+| `app.tsx`         | The router                                                                      |
+| `main.tsx`        | The browser entry                                                               |
+| `server.ts`       | The server entry                                                                |
+| `middleware.ts`   | Runs on the server before any routing; see [Server](/docs/server#middleware)    |
+| `dev.ts`          | The dev server's middleware                                                     |
+| `server.gen.d.ts` | Generated: the types of the Server Services                                     |
 
 `app.tsx` and `server.ts` share a name with the `app` and `server` folders; an import of `./app` or `./server` reaches the file, which comes before a folder.
 

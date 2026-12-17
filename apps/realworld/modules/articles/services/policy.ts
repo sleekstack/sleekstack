@@ -1,29 +1,23 @@
 import { authorize, policy } from '@sleekstack/auth'
-import { Effect } from 'effect'
+import { type Context, Effect } from 'effect'
 import { Forbidden, NotFound } from '../../../errors'
-import type { Db } from '../../shared/services/db'
+import type { ArticleRepository } from './article-repository'
+
+/** The articles' Repository as a Service holds it. */
+type Articles = Context.Service.Shape<typeof ArticleRepository>
 
 /** Who may change an article: its author alone. */
-export const articlePolicy = policy<{ readonly id: number }, { readonly author_id: number }>()({
-  update: (viewer, article) => article.author_id === viewer.id,
-  delete: (viewer, article) => article.author_id === viewer.id,
+export const articlePolicy = policy<{ readonly id: number }, { readonly authorId: number }>()({
+  update: (viewer, article) => article.authorId === viewer.id,
+  delete: (viewer, article) => article.authorId === viewer.id,
 })
 
 // Lock even when no draft exists yet. The same first write serializes SQLite and Postgres transactions.
-export const lockAuthor = (sql: Db, id: number) => sql`UPDATE users SET id = id WHERE id = ${id}`
+export const lockAuthor = (articles: Articles, id: number) => articles.lockAuthor(id)
 
-export const ownedArticle = (sql: Db, viewer: { id: number }, slug: string, action: 'update' | 'delete') =>
+export const ownedArticle = (articles: Articles, viewer: { id: number }, slug: string, action: 'update' | 'delete') =>
   Effect.gen(function* () {
-    const [article] = yield* sql<{
-      id: number
-      author_id: number
-      editor_id: string
-      title: string
-      description: string
-      body: string
-      cover_key: string | null
-    }>`
-      SELECT id, author_id, editor_id, title, description, body, cover_key FROM articles WHERE slug = ${slug}`
+    const [article] = yield* articles.selectOwnerTarget(slug)
     if (!article) return yield* new NotFound({ resource: 'article' })
     yield* Effect.mapError(
       authorize(articlePolicy, viewer, action, article),

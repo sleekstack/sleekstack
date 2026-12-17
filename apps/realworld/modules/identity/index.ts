@@ -10,17 +10,18 @@ export {
 export { UserFollowed, UserRegistered } from './domain/events'
 export {
   Account,
-  AccountModel,
+  AccountRecord,
   LoginUser,
   NewUser,
   Profile,
+  ProfileRecord,
+  ProfileSerializer,
   UpdateUser,
   User,
   validateLoginUser,
   validateNewUser,
   validateUpdateUser,
-} from './domain/model'
+} from './domain/record'
 export { type SignedIn, Viewer } from './domain/ports'
-export { ProfileRecord } from './domain/record'
 export { avatarMode } from './application/avatar-mode'
 export { Avatar } from './presentation/avatar'

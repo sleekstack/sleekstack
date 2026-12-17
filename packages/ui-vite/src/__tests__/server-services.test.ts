@@ -18,8 +18,8 @@ import { discoverControllers, printSchema, serverServices, type ServerServicesOp
 /** A server-only file (a Layer File) for the boundary tests. */
 const PROFILES = `import { Layer } from 'effect'\n\nexport const ProfilesLive = Layer.empty\nexport default ProfilesLive\n`
 const START_CLIENT = path.resolve(import.meta.dirname, '../../../start/src/client.ts')
-/** `@sleekstack/model` is no dependency of ui-vite; a served record's fixture reaches its source. */
-const MODEL = path.resolve(import.meta.dirname, '../../../model/src/index.ts')
+/** `@sleekstack/record` is no dependency of ui-vite; a served record's fixture reaches its source. */
+const RECORD = path.resolve(import.meta.dirname, '../../../record/src/index.ts')
 const CLIENT = 'virtual:sleek/server'
 const REGISTRY = 'virtual:sleek/server-registry'
 const SERVER_APP = 'virtual:sleek/server-app'
@@ -237,7 +237,7 @@ const scaffold = (extra: Record<string, string> = {}) => {
         moduleResolution: 'Bundler',
         skipLibCheck: true,
         noEmit: true,
-        paths: { '@sleekstack/start/client': [START_CLIENT], '@sleekstack/model': [MODEL] },
+        paths: { '@sleekstack/start/client': [START_CLIENT], '@sleekstack/record': [RECORD] },
       },
       // The analyzer reads the Controllers under `app` and `lib` (the `appDir` tests).
       include: ['*.ts', 'src', 'server', 'app', 'lib', 'modules'],
@@ -258,7 +258,7 @@ const config = (root: string, options?: ServerServicesOptions): InlineConfig => 
   configFile: false,
   logLevel: 'silent',
   plugins: [serverServices(options)],
-  resolve: { alias: { '@sleekstack/start/client': START_CLIENT, '@sleekstack/model': MODEL } },
+  resolve: { alias: { '@sleekstack/start/client': START_CLIENT, '@sleekstack/record': RECORD } },
 })
 
 /** A dev server (no file watching: tests emit watcher events) over `scaffold(extra)`. */
@@ -497,6 +497,8 @@ export const n: number = app
     expect(await call('/users/7', json({ name: 'Ann' }))).toEqual([200, '{"id":7,"name":"Ann"}'])
     // The referenced `Name` is `Schema.NonEmptyString`.
     expect(await call('/users/7', json({ name: '' }))).toEqual([422, ''])
+    // A `function*` Controller method runs as the Effect of its `Gen`.
+    expect(await call('/users/7', { method: 'DELETE' })).toEqual([200, '{"deleted":7}'])
     // The module the entry came from.
     expect(await load(SERVER_APP)).toMatchInlineSnapshot(`
       "import { Schema, SchemaTransformation } from 'effect'
@@ -506,7 +508,7 @@ export const n: number = app
       import { Name as Name_2 } from "<root>/src/schemas.ts"
       const options = (file, m) => ({ file, wrap: m.wrap })
       const controllers = [
-        { route: "/users/[id]", pattern: "/users/:id", methods: { GET: { run: $1.GET, params: Schema.Struct({ "id": Schema.String.check(Schema.isPattern(/^-?\\d+(\\.\\d+)?$/)).pipe(Schema.decodeTo(Schema.Finite, SchemaTransformation.numberFromString)) }), query: Schema.Struct({ "tags": Schema.optional(Schema.Union([Schema.Undefined, Schema.Array(Schema.String)])), "full": Schema.optional(Schema.Union([Schema.Undefined, Schema.Literals(['true', 'false']).pipe(Schema.decodeTo(Schema.Boolean, SchemaTransformation.transform({ decode: (s) => s === 'true', encode: String })))])) }), success: Schema.Struct({ "id": Schema.Number, "tags": Schema.Array(Schema.String), "full": Schema.Boolean }) }, PUT: { run: $1.PUT, params: Schema.Struct({ "id": Schema.String.check(Schema.isPattern(/^-?\\d+(\\.\\d+)?$/)).pipe(Schema.decodeTo(Schema.Finite, SchemaTransformation.numberFromString)) }), body: Schema.Struct({ "name": Name_2 }) } }, options: [options("app/_defaults.ts", $0), options("app/users/[id]/route.ts", $1)] },
+        { route: "/users/[id]", pattern: "/users/:id", methods: { GET: { run: $1.GET, params: Schema.Struct({ "id": Schema.String.check(Schema.isPattern(/^-?\\d+(\\.\\d+)?$/)).pipe(Schema.decodeTo(Schema.Finite, SchemaTransformation.numberFromString)) }), query: Schema.Struct({ "tags": Schema.optional(Schema.Union([Schema.Undefined, Schema.Array(Schema.String)])), "full": Schema.optional(Schema.Union([Schema.Undefined, Schema.Literals(['true', 'false']).pipe(Schema.decodeTo(Schema.Boolean, SchemaTransformation.transform({ decode: (s) => s === 'true', encode: String })))])) }), success: Schema.Struct({ "id": Schema.Number, "tags": Schema.Array(Schema.String), "full": Schema.Boolean }) }, PUT: { run: $1.PUT, params: Schema.Struct({ "id": Schema.String.check(Schema.isPattern(/^-?\\d+(\\.\\d+)?$/)).pipe(Schema.decodeTo(Schema.Finite, SchemaTransformation.numberFromString)) }), body: Schema.Struct({ "name": Name_2 }) }, DELETE: { run: $1.DELETE, params: Schema.Struct({ "id": Schema.String.check(Schema.isPattern(/^-?\\d+(\\.\\d+)?$/)).pipe(Schema.decodeTo(Schema.Finite, SchemaTransformation.numberFromString)) }), success: Schema.Struct({ "deleted": Schema.Number }) } }, options: [options("app/_defaults.ts", $0), options("app/users/[id]/route.ts", $1)] },
       ]
       export default {
         controllers,
@@ -596,6 +598,10 @@ export const text: Put = { params: { id: '1' }, body: { name: 'a' } }
 export const forwards: boolean = isControllerPath('/users/1')
 // @ts-expect-error the Controller exports no POST
 export type Post = ControllerModules['/users/[id]']['POST']
+// A \`function*\` is typed as the Effect it runs.
+export const deleted: import('effect').Effect.Effect<{ readonly deleted: number }> = (
+  null as unknown as ControllerModules['/users/[id]']
+).DELETE({ params: { id: 1 } })
 `,
     )
     expect(typeErrors(root)).toEqual([])

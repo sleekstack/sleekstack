@@ -1,5 +1,5 @@
 import { Effect } from 'effect'
-import { Article, type ArticleList } from '../domain/model'
+import { Article, type ArticleList } from '../domain/record'
 
 /** Pushes the `articles` of `loaded`, a page's Loader result, once per Store, except one written after it started. */
 export const enter = (loaded: object, articles: ReadonlyArray<Article>) => Article.enter(loaded, articles)

@@ -14,7 +14,7 @@ declare module 'virtual:sleek/server-app' {
   }
   /** The module of each discovered Controller by its route name. */
   export interface ControllerModules {
-    readonly "/users/[id]": typeof import("./app/users/[id]/route")
+    readonly "/users/[id]": import('@sleekstack/start').ControllerFunctionsOf<typeof import("./app/users/[id]/route")>
   }
   /** Whether a discovered Controller's pattern matches `pathname`, so a dev server forwards it to `start`. */
   export const isControllerPath: (pathname: string) => boolean

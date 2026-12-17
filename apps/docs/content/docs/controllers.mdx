@@ -3,13 +3,15 @@ title: Controllers
 description: HTTP handlers from route.ts files in the app directory.
 ---
 
-A `route.ts` in the app directory answers HTTP requests at its folder's path, as a Next.js route handler does. The folders follow [Routing](/docs/routing#file-names): `app/api/articles/[slug]/route.ts` is `/api/articles/:slug` and `app/api/[...rest]/route.ts` matches the rest. The app serves the RealWorld REST API this way, under `app/api`. A Controller is server code: the browser never imports it (see [Errors](/docs/errors#server-file-errors)).
+A `route.ts` in the app directory answers HTTP requests at its folder's path. The folders follow [Routing](/docs/routing#file-names): `app/api/articles/[slug]/route.ts` is `/api/articles/:slug` and `app/api/[...rest]/route.ts` matches the rest. The app serves the RealWorld REST API this way, under `app/api`. A Controller is server code: the browser never imports it (see [Errors](/docs/errors#server-file-errors)).
 
 ## Function Controllers
 
-Export a function per HTTP method. It takes one object, `{ params, query, body }`, and returns an Effect of the JSON body. The method's input type is the contract: params, query and body are decoded to it, and a request that fails to decode never reaches the method.
+Export a `function*` per HTTP method. It takes one object, `{ params, query, body }`, yields Effects and returns the JSON body; it runs as an Effect, needing no `Effect.gen`, and a caller typed by the app sees that Effect. The method's input type is the contract: params, query and body are decoded to it, and a request that fails to decode never reaches the method. Its return type may be written as `Gen<A, E, R>`: its answer, errors and services. Without one, the errors and services are read from what the method yields:
 
-<include>../../../realworld/app/api/profiles/[username]/route.ts</include>
+<include>../../../realworld/app/uploads/[...key]/route.ts</include>
+
+A method that only hands off to an Effect can be a function returning it:
 
 <include>../../../realworld/app/api/[...rest]/route.ts</include>
 
@@ -17,9 +19,48 @@ Export a function per HTTP method. It takes one object, `{ params, query, body }
 
 A class Controller takes its services once, in `Controller({ ... })`, and reads them as `this.<name>`. Its methods are generators, each with a written `Gen<A, E, R>`. `ResponseStatus.set` sets a status other than 200.
 
-<include>../../../realworld/app/api/tags/route.ts</include>
+<include>../../../realworld/app/api/profiles/[username]/follow/route.ts</include>
+
+## ViewSets and generic views
+
+A ViewSet serves a collection and its records. `viewSet(definition)` from `@sleekstack/start` names the actions to serve, each a hook that takes one object with written types:
+
+| Hook               | Serves                                |
+| ------------------ | ------------------------------------- |
+| `list`             | `GET` on the collection               |
+| `create`           | `POST` on the collection: 201         |
+| `retrieve`         | `GET` on one record                   |
+| `update`           | `PUT` on one record                   |
+| `destroy`          | `DELETE` on one record: 204           |
+| `serialize`        | each row as the answer's record       |
+| `object`           | the row a detail action acts on       |
+| `permission`       | runs first, for every action          |
+| `objectPermission` | runs on the object, after `object`    |
+| `validate`         | the body, before `create` or `update` |
+
+`name` gives the envelope: `['comment', 'comments']` answers `{ comment }` and `{ comments }`, and reads a body under `comment`. A `list` that returns `{ rows, count }` answers `{ comments, commentsCount }`. `viewSet` returns two generic views, `collection` and `detail`, one per route file.
+
+`CollectionView(definition)` and `DetailView(definition)` are one generic view alone. Each serves the actions its definition has. Conduit declares each one in its route file: the route default-exports a class extending it, and the methods are inherited, so the class body stays empty. Each hook calls a `Service` class, which keeps the transactions, ownership checks and policies and returns serialized records, so `serialize` keeps what it returns. The comments' RPC File calls the same `Comments` service, so both APIs refuse alike:
+
+<include>../../../realworld/app/api/articles/[slug]/comments/route.ts</include>
+
+The detail route's folder names the params its hooks read:
+
+<include>../../../realworld/app/api/articles/[slug]/comments/[id]/route.ts</include>
 
 <include>../../../realworld/app/api/articles/route.ts</include>
+
+<include>../../../realworld/app/api/articles/[slug]/route.ts</include>
+
+The tags are a `CollectionView` with only `list`, and a profile is a `DetailView` with only `retrieve`:
+
+<include>../../../realworld/app/api/tags/route.ts</include>
+
+<include>../../../realworld/app/api/profiles/[username]/route.ts</include>
+
+A route that is not a collection or a record, such as signing in, following or favoriting, stays a Controller.
+
+A view over a table needs no hook. Given a `repository` (a [Repository](/docs/database#models-and-repositories)) and a `serializer` (a [Serializer](/docs/records#serializers)), [`CollectionView`](/docs/api/start#collectionview) lists with the Repository's `all` and creates with its `create`, and `DetailView` looks a row up with `get` by `lookup` (`id` by default, the detail route's param), answering the router's `NotFound` (404) when there is none, saves an update's fields and reads the row back, and deletes it. The Serializer serializes each row and validates each body, so a body cannot set the key, and its issues sit at `body.<name>.<field>`, where a failed request decode puts them. A hook the definition writes, such as `permission` or `list`, replaces its default; `validate` replaces each body's check on its own, so giving only `create` leaves updates to the Serializer. Conduit's resources keep their rules in Services, so none of its routes is a bare table.
 
 ## Defaults
 
@@ -35,9 +76,9 @@ An error class declares its HTTP status with Effect's `httpApiStatus` annotation
 
 The build already turns each Controller Method's types into Schemas, to decode its input and encode its answer. `openApi(options)` from `@sleekstack/start` turns the same Schemas into an OpenAPI 3.1 document. Each Method is one operation, with its path parameters, query, JSON body and 200 answer, and a Schema named with an `identifier` annotation becomes a shared component. `prefix` keeps the Controllers under one path. `openApiJson` answers the document as JSON, and `openApiViewer` as a page rendered on the server, with no script.
 
-Write the summary in the JSDoc description on the method itself. Both references show it as plain text. Block tags such as `@param` and `@remarks` stay out of the summary. Without a description, the operation still appears.
+Write the summary in the JSDoc description on the method itself, or for a generic view on its hook in the definition, as the article routes do above. Both references show it as plain text. Block tags such as `@param` and `@remarks` stay out of the summary. Without a description, the operation still appears.
 
-<include>../../../realworld/app/api/articles/[slug]/route.ts</include>
+<include>../../../realworld/app/api/articles/[slug]/favorite/route.ts</include>
 
 By default, the document lists a generic `default` error. To document specific responses, `errorResponse` selects a resolver by folder route and uppercase method. Return `undefined` to keep the default. Conduit documents every operation, taking each status from the error class:
 

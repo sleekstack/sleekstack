@@ -1,4 +1,3 @@
-/** @jsxImportSource @sleekstack/ui */
 import type { Child } from '@sleekstack/ui'
 import { signedIn } from '../../modules/shared/loaders'
 

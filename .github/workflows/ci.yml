@@ -55,11 +55,16 @@ jobs:
       - name: Check realworld
         run: pnpm --filter realworld check
 
+      # The Conduit suite drops all tables, so the article and Model tests get a database of their own.
+      - name: Create the article test database
+        run: psql postgres://postgres:postgres@localhost:5432/postgres -c "CREATE DATABASE conduit_articles"
+
       - name: Test
         run: pnpm test
         env:
           TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres
           CONDUIT_TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/conduit
+          CONDUIT_ARTICLE_TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/conduit_articles
 
       - name: Build realworld
         run: pnpm --filter realworld build

@@ -46,7 +46,21 @@ export {
 export type { CookieJar, CookieOptions, RequestServices } from './services'
 export { DecodeError, readBody } from './wire'
 export { accessors, Controller, Service } from './class'
-export type { Accessors, Call, ControllerMethodsOf, Gen } from './class'
+export type { Accessors, Call, ControllerFunctionsOf, ControllerMethodsOf, Gen } from './class'
+export { CollectionView, DetailView, viewSet } from './views'
+export type {
+  CollectionMethods,
+  DetailMethods,
+  ViewAction,
+  ViewActions,
+  ViewClass,
+  ViewPage,
+  ViewRepository,
+  ResolvedView,
+  ViewSerializer,
+  ViewSet,
+  ViewSetOptions,
+} from './views'
 
 /** A local path as an absolute URL on the site's public origin: the router's, for Controllers. */
 export { absoluteUrl } from '@sleekstack/router'

@@ -1,6 +1,7 @@
 import type { Middleware } from './middleware'
 import type { Router } from '@sleekstack/router'
 import type { Effect, Layer, Schema } from 'effect'
+import type { Gen } from './class'
 import type { Method } from './controller'
 import type { FormFeedback } from './client'
 import type { MultipartMethod } from './serverFn'
@@ -17,8 +18,8 @@ export interface ControllerMethodEntry {
   readonly summary?: string
   /** Server-only identities of declared Schema failures, without their fields. */
   readonly declaredErrors?: readonly { readonly identity: string; readonly tag: string }[]
-  /** The Controller Method: decoded `{ params?, query?, body? }` in, the answer's Effect out. */
-  readonly run: (input: any) => Effect.Effect<unknown, unknown, unknown>
+  /** The Controller Method: decoded `{ params?, query?, body? }` in, the answer's Effect (or `function*` generator) out. */
+  readonly run: (input: any) => Effect.Effect<unknown, unknown, unknown> | Gen<unknown, unknown, unknown>
   /** Decodes `params` from the path's strings. */
   readonly params?: AnySchema
   /** Decodes `query` from the URL's strings. */

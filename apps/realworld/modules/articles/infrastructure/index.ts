@@ -1,8 +1,8 @@
 import { Effect, Layer } from 'effect'
 import { ArticlesApi } from 'virtual:sleek/rpc'
-import { ArticleAdapter } from '../domain/model'
+import { ArticleAdapter } from '../domain/record'
 
-/** The Model's operations use the same Server Service as Forms and other clients. */
+/** The Record Type's operations use the same Server Service as Forms and other clients. */
 export const ArticleAdapterLive = Layer.effect(
   ArticleAdapter,
   Effect.map(ArticlesApi, (api) => ({

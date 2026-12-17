@@ -5,9 +5,8 @@ import { type AtomStore, makeAtomStore } from '@sleekstack/core'
 import { type Navigation, startRouter } from '@sleekstack/router'
 import { flush } from '@sleekstack/testing'
 import sharp from 'sharp'
-import { coverAuthors, run } from './support'
+import { coverAuthors, run, drafts } from './support'
 import { articles } from './articles-effects'
-import { savedDraft, saveDraft } from '../modules/articles/services/drafts'
 import { Db } from '../modules/shared/services/db'
 import { PublicValues, readPublicValues } from '@sleekstack/start/client'
 import { inDocument } from '@sleekstack/start/node'
@@ -19,6 +18,9 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { browser } from '@sleekstack/testing/browser'
 import { layOutRows } from './layout'
 
+const savedDraft = drafts.saved
+const saveDraft = drafts.save
+
 const { counter, holdResponse } = await import('./view-fixture')
 let held: ReturnType<typeof holdResponse> | undefined
 
@@ -26,7 +28,7 @@ const { app } = await import('../server')
 const { pages } = await import('../app')
 const { AppLive, QueriesLive } = await import('../layers')
 const { ProfileRecord } = await import('../modules/identity')
-const { CommentModel } = await import('../modules/comments')
+const { CommentRecord } = await import('../modules/comments')
 const { Article, pushWritten } = await import('../modules/articles')
 const { default: ServerServicesLive } = await import('virtual:sleek/server')
 
@@ -545,12 +547,12 @@ describe('the byline, the profile header and the comments from the map, with the
     await type('.comment-form textarea', 'mine')
     await submit('.comment-form button')
     const id = (await fn('CommentsApi.list', { slug })).value[0].id as number
-    expect([comments(), Option.map(store.get(CommentModel.atom(id)), (c) => c.body)]).toEqual([
+    expect([comments(), Option.map(store.get(CommentRecord.atom(id)), (c) => c.body)]).toEqual([
       ['mine'],
       Option.some('mine'),
     ])
     await submit('.mod-options button')
-    expect([comments(), store.get(CommentModel.atom(id))]).toEqual([[], Option.none()])
+    expect([comments(), store.get(CommentRecord.atom(id))]).toEqual([[], Option.none()])
   })
 
   it('a write the server refuses changes nothing: a follow, a comment and a delete leave the map and the page', async () => {
@@ -562,7 +564,7 @@ describe('the byline, the profile header and the comments from the map, with the
     await open(`/article/${slug}`, store)
     const held = (): ReadonlyArray<Option.Option<unknown>> => [
       store.get(ProfileRecord.atom(writer.name)),
-      store.get(CommentModel.atom(id)),
+      store.get(CommentRecord.atom(id)),
     ]
     const before = held()
     web.cookie = '' // the session is gone: every write is Unauthorized
@@ -673,44 +675,42 @@ describe('editor', () => {
   })
 
   it('pairs dimensions with the publication through 40 MP, including legacy reads', async () => {
-    await run(
-      Effect.gen(function* () {
-        const { author, visitor } = yield* coverAuthors
-        const text = { title: 'Boundary', description: 'd', body: 'b', tagList: [] }
-        const { slug } = yield* author(articles.create(text))
-        const read = () => visitor(articles.get(slug))
-        expect(yield* read()).not.toHaveProperty('coverDimensions')
-        let previous: string | undefined
-        for (const height of [4999, 5000, 5001]) {
-          const data = yield* Effect.promise(() =>
-            sharp({ create: { width: 8000, height, channels: 3, background: 'blue' } })
-              .png()
-              .toBuffer(),
-          )
-          const staged = yield* author(
-            saveDraft(yield* author(savedDraft(slug)), text, {
-              data,
-              name: 'a.png',
-              type: 'image/png',
-              extension: 'png',
-            }),
-          )
-          expect((yield* read()).coverUrl).toBe(previous)
-          const publish = author(articles.publishEdit(slug, text, staged))
-          if (height > 5000) {
-            expect((yield* Effect.flip(publish))._tag).toBe('ValidationError')
-            expect(yield* read()).toMatchObject({ coverUrl: previous, coverDimensions: { width: 8000, height: 5000 } })
-          } else {
-            const published = yield* publish
-            expect(published.coverDimensions).toEqual({ width: 8000, height })
-            previous = published.coverUrl
-            const sql = yield* Db
-            yield* sql`UPDATE articles SET cover_width=NULL, cover_height=NULL WHERE slug=${slug}`
-            expect(yield* read()).toMatchObject({ coverUrl: previous, coverDimensions: { width: 8000, height } })
-          }
+    await run(function* () {
+      const { author, visitor } = yield* coverAuthors()
+      const text = { title: 'Boundary', description: 'd', body: 'b', tagList: [] }
+      const { slug } = yield* author(articles.create(text))
+      const read = () => visitor(articles.get(slug))
+      expect(yield* read()).not.toHaveProperty('coverDimensions')
+      let previous: string | undefined
+      for (const height of [4999, 5000, 5001]) {
+        const data = yield* Effect.promise(() =>
+          sharp({ create: { width: 8000, height, channels: 3, background: 'blue' } })
+            .png()
+            .toBuffer(),
+        )
+        const staged = yield* author(
+          saveDraft(yield* author(savedDraft(slug)), text, {
+            data,
+            name: 'a.png',
+            type: 'image/png',
+            extension: 'png',
+          }),
+        )
+        expect((yield* read()).coverUrl).toBe(previous)
+        const publish = author(articles.publishEdit(slug, text, staged))
+        if (height > 5000) {
+          expect((yield* Effect.flip(publish))._tag).toBe('ValidationError')
+          expect(yield* read()).toMatchObject({ coverUrl: previous, coverDimensions: { width: 8000, height: 5000 } })
+        } else {
+          const published = yield* publish
+          expect(published.coverDimensions).toEqual({ width: 8000, height })
+          previous = published.coverUrl
+          const sql = yield* Db
+          yield* sql`UPDATE articles SET cover_width=NULL, cover_height=NULL WHERE slug=${slug}`
+          expect(yield* read()).toMatchObject({ coverUrl: previous, coverDimensions: { width: 8000, height } })
         }
-      }),
-    )
+      }
+    })
   }, 30000)
 
   it.each(['', '/de'])('previews, publishes and removes a cover under %s', async (base) => {

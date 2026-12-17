@@ -10,7 +10,7 @@ import {
 import { Effect, type Schema, SchemaIssue } from 'effect'
 import { restErrors, type Forbidden, type NotFound, type Unauthorized, type ValidationError } from '../../errors'
 import type { Viewer } from '../../modules/identity'
-import type { Db } from '../../modules/shared/services/db'
+import type { UserRepository } from '../../modules/identity/services/user-repository'
 import { ViewerLive } from '../../modules/identity/services/identity'
 
 /** What a Controller under `/api/` fails with, its HTTP face's routing and decode failures included. */
@@ -89,7 +89,7 @@ const tokenOf = (request: Request) => {
 export const wrap = (
   next: Effect.Effect<Response, Failure, Viewer>,
   request: Request,
-): Effect.Effect<Response, never, Db | AuthSecret> => {
+): Effect.Effect<Response, never, UserRepository | AuthSecret> => {
   const token = tokenOf(request)
   return next.pipe(
     Effect.provide(ViewerLive(token)),

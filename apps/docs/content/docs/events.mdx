@@ -25,7 +25,7 @@ The bus is a Layer File exporting `eventsLayer`:
 
 <include>../../../realworld/modules/shared/services/events.layer.ts</include>
 
-`listen(Event, handler)` is a Layer, so a listener is a Layer File too: it is built with the app's other services and its handler runs with them. The app's audit log listens to all three events:
+`listen(Event, handler)` is a Layer, so a listener is a Layer File too: it is built with the app's other services and its handler (an Effect-returning function or a `function*`) runs with them. The app's audit log listens to registrations, publications and follows:
 
 <include>../../../realworld/modules/shared/services/audit.layer.ts</include>
 

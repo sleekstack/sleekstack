@@ -1,9 +1,10 @@
-import { Controller, type Gen } from '@sleekstack/start'
+import { accessors, CollectionView } from '@sleekstack/start'
 import { Articles } from '../../../modules/articles/services/articles'
 
-export default class extends Controller({ articles: Articles }) {
+/** `/api/tags`. */
+export default class extends CollectionView({
+  name: ['tag', 'tags'],
+  serialize: (tag: string) => tag,
   /** Every tag in use, by name. */
-  *GET(): Gen<{ readonly tags: readonly string[] }> {
-    return { tags: yield* this.articles.tags() }
-  }
-}
+  list: () => accessors(Articles).tags(),
+}) {}

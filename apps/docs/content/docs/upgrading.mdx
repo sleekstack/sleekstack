@@ -3,23 +3,58 @@ title: Upgrading
 description: What an app changes for each breaking change, newest first.
 ---
 
-This guide lists breaking changes and how to handle them. It also explains how to adopt the unified Model if your app has separate Model and Record definitions for the same data.
+This guide lists breaking changes and how to handle them, newest first.
+
+## Set the JSX source in tsconfig.json
+
+Set `"jsxImportSource": "@sleekstack/ui"` beside `"jsx": "react-jsx"` in the app's `tsconfig.json`, then delete the `/** @jsxImportSource @sleekstack/ui */` line at the top of each file. Files that keep the line still work, but the files `make:page` and `make:mail` write no longer have it, so they need the setting.
+
+## Replace Drizzle statements with Models and Repositories
+
+`@sleekstack/db` no longer builds queries: `sqliteBuilder`, `pgBuilder` and `drizzleStatement` are removed. Each table is a Model of `@sleekstack/model`, and its Repository runs Kysely queries through `Db`. No database Schema or Migration change is required.
+
+1. Declare each table once, for both Dialects, as a class, `class X extends Model<X>()(table, fields)` from `@sleekstack/model`: camelCase fields from `field.id()`, `field.text()`, `field.integer()`, `field.choice(values)` and `field.foreignKey(model)`, each column named in snake_case. Export them as `models` from `modules/shared/models.ts`, and type the Repositories with `Database<typeof models>`.
+2. Replace each set of Drizzle query functions with a Repository, `class Xs extends Repository<Xs, Tables>()(X)` from `@sleekstack/model/server`, and export `Xs.Default` from a Layer File. Use the default `all`, `filter`, `get`, `create`, `update` and `delete` where an equality filter is enough; they return Model instances. Write the other queries as methods: build them with `this.query`, by field names, and run them with `this.run(query)`, which runs the SQL through `Db` in the current transaction. Rows have camelCase keys, so `row.created_at` becomes `row.createdAt`. Check `this.dialect` only where the SQL differs. Get a Repository with `yield* Xs`, or declare it as a service's dependency, and name it instead of `Db` in written requirements.
+3. Remove the Drizzle table definitions, `drizzle-orm` and `drizzle-kit`. Run `sleekstack make:migration baseline` once: beside existing Migrations it records the Models in `migrations/models.json` and writes no Migration. From then on, `make:migration` writes the DDL of each Model change.
+
+Conduit replaced `article-schema.ts` and `comment-schema.ts` with `modules/shared/models.ts` and removed `db:generate` and the `drizzle/` folder. `test/models.test.ts` checks the Models against the snapshot and the migrated database. See [Models and Repositories](/docs/database#models-and-repositories).
+
+## Rename shared Models to Record Types
+
+"Model" now names a table's declaration in `@sleekstack/model` (see above). The definition the browser and server share is a Record Type, in `@sleekstack/record`. No database Schema or Migration change is required.
+
+1. Replace the `@sleekstack/model` imports of `defineModel(name, definition)` and its types with `@sleekstack/record`.
+2. Replace `defineModel(name, definition)` with `defineRecord(type, definition)`. `id` is now required: name the field that keys the Records. The result's `name` is now `type`.
+3. Replace `defineRecord(type, { fields, adapter: Tag })` with `defineRecord(type, { id: 'id', fields }).withAdapter(Tag)`. The key no longer has to be a string field named `id`: key by an existing field, such as `id: 'username'`, and drop a copied `id` field. Conduit's `ProfileRecord` dropped `profileWire` this way.
+4. A Record Type without `writable` is read-only. It has no `createSchema`, `updateSchema`, `draftSchema` or `draft`, and `.withAdapter` exposes no `create` or `update`.
+5. `RecordAdapter` is now the operations contract that `ModelAdapter` was: `RecordAdapter<Id, Wire, Create, Update, Query>`. Declare an adapter Tag's service with only the operations it supplies, for example `{ readonly find: (id: string) => Effect.Effect<Wire, E> }`. `ModelAdapter`, `ModelRecords`, `ModelDefinition`, `AdapterTag`, `FindError`, `AdaptedRecord` and `RecordFields` are removed.
+
+Conduit renamed `CommentModel` to `CommentRecord`, `AccountModel` to `AccountRecord` and each module's `domain/model.ts` to `domain/record.ts`, and `make:module` now writes `domain/record.ts`. See [Records](/docs/records).
+
+## Run a Migration, Seeder or Metadata that may be a `function*`
+
+Controllers, RPC methods, Middleware, `metadata`, Migrations, Seeders, job handlers, listeners and `testRunner` now also take a `function*` that yields Effects, so most `Effect.gen` wrappers can go. Two things can break:
+
+1. The `Migration`, `Seeder` and `MetadataExport` types now include a `function*`, so code that runs one directly with `yield* migration` stops compiling. Run it as `Effect.isEffect(m) ? m : Effect.gen(m)`.
+2. `middleware`, `handle`, `listen` and `seed` read their services from the function or record you pass, not from a type parameter. Remove explicit type arguments such as `handle<Job, Db>(...)`.
 
 ## Adopt the unified Model
+
+The names in this section have changed since: `defineModel` is now `defineRecord`. If you upgrade past both, follow [Rename shared Models to Record Types](#rename-shared-models-to-record-types) instead.
 
 This change is optional. No database Schema or Migration change is required. `defineRecord` still works, including for a standalone Record Type such as Conduit's `ProfileRecord`.
 
 1. Set `id` in `defineModel` to the existing required string or number field. Use the Model's `atom`, `push` and `evict` instead of a separate Record Type. For example, Conduit keys `Article` by slug and `CommentModel` by its numeric id. Neither needs a synthetic string id.
 2. If you need operations such as `find`, use `.withAdapter` and supply only the operations you implement. Use `.schema` when a caller expects an Effect Schema. In Conduit, `ArticleSchema` is the alias for the RPC contract, not the Model to use in pages.
-3. Keep explicit Record changes after acknowledged writes. A successful `create`, `update` or `delete` does not push or evict a Record. Continue to [guard late Loader and list pushes](/docs/models#when-a-write-overtakes-an-article-load).
+3. Keep explicit Record changes after acknowledged writes. A successful `create`, `update` or `delete` does not push or evict a Record. Continue to [guard late Loader and list pushes](/docs/records#when-a-write-overtakes-an-article-load).
 
-See [Model Adapter](/docs/models#model-adapter) for input validation, adapter results and paging.
+See [Record Adapter](/docs/records#record-adapter) for input validation, adapter results and paging.
 
 ## Handle interrupted record finds
 
 Do not assume that a successful Record Adapter response always returns a record to `find(id)` callers. A `push` or `evict` for that id supersedes a pending find, even when the slot was empty. A late success now interrupts all waiting callers instead of overwriting the map. A different decoded id also causes interruption. Make each adapter return the requested id. Keep interruption separate from typed adapter and Schema failures.
 
-Read `Record.atom(id)` for the current value or start a new `find` if you need a fresh read. After a confirmed rename, evict the old id and push the accepted record. After a confirmed delete, evict that id. If you also push Loader or list results, [guard those pushes separately](/docs/models#when-a-write-overtakes-an-article-load).
+Read `Record.atom(id)` for the current value or start a new `find` if you need a fresh read. After a confirmed rename, evict the old id and push the accepted record. After a confirmed delete, evict that id. If you also push Loader or list results, [guard those pushes separately](/docs/records#when-a-write-overtakes-an-article-load).
 
 ## Handle file and request limits separately
 

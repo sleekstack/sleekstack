@@ -21,6 +21,13 @@ export const later = async (x: string): Promise<string> => x // @error RpcMethod
 export const traced = Effect.fn('traced')(function* (x: string) { return x }) // @error RpcMethodShape
 // Its return type is inferred: the success Schema comes from `A`.
 export const untyped = (x: string) => Effect.succeed(x)
+// A `function*`: the success Schema from what it returns, `E` and `R` from what it yields.
+export function* stepped(id: string) {
+  const text = yield* get(id)
+  yield* Effect.log(text)
+  return text
+}
+export function* counted() { yield 1 } // @error RpcMethodShape
 export const loose = (x: any): Effect.Effect<void> => Effect.log(x) // @error RpcMethodShape
 export const two = (a: string, b: string): Effect.Effect<void> => Effect.log(a, b) // @error RpcMethodShape
 export const date = (): Effect.Effect<Date> => Effect.succeed(new Date()) // @error ServerServiceTypeNotSerializable

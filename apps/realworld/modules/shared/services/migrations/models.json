@@ -1,0 +1,269 @@
+{
+  "users": {
+    "columns": {
+      "id": {
+        "type": "integer",
+        "identity": true
+      },
+      "email": {
+        "type": "text",
+        "unique": true,
+        "nocase": true
+      },
+      "username": {
+        "type": "text",
+        "unique": true,
+        "nocase": true
+      },
+      "password_hash": {
+        "type": "text"
+      },
+      "bio": {
+        "type": "text",
+        "null": true
+      },
+      "image": {
+        "type": "text",
+        "null": true
+      },
+      "email_verified_at": {
+        "type": "text",
+        "null": true
+      },
+      "session_epoch": {
+        "type": "integer",
+        "default": 0
+      }
+    },
+    "primaryKey": ["id"]
+  },
+  "follows": {
+    "columns": {
+      "follower_id": {
+        "type": "integer",
+        "references": {
+          "table": "users",
+          "column": "id",
+          "onDelete": "cascade"
+        }
+      },
+      "followed_id": {
+        "type": "integer",
+        "references": {
+          "table": "users",
+          "column": "id",
+          "onDelete": "cascade"
+        }
+      }
+    },
+    "primaryKey": ["follower_id", "followed_id"]
+  },
+  "articles": {
+    "columns": {
+      "id": {
+        "type": "integer",
+        "identity": true
+      },
+      "slug": {
+        "type": "text",
+        "unique": true
+      },
+      "title": {
+        "type": "text"
+      },
+      "description": {
+        "type": "text"
+      },
+      "body": {
+        "type": "text"
+      },
+      "author_id": {
+        "type": "integer",
+        "references": {
+          "table": "users",
+          "column": "id",
+          "onDelete": "cascade"
+        }
+      },
+      "created_at": {
+        "type": "text"
+      },
+      "updated_at": {
+        "type": "text"
+      },
+      "views": {
+        "type": "integer",
+        "default": 0
+      },
+      "cover_key": {
+        "type": "text",
+        "null": true,
+        "unique": true
+      },
+      "editor_id": {
+        "type": "text",
+        "null": true,
+        "unique": true
+      },
+      "cover_width": {
+        "type": "integer",
+        "null": true
+      },
+      "cover_height": {
+        "type": "integer",
+        "null": true
+      }
+    },
+    "primaryKey": ["id"]
+  },
+  "tags": {
+    "columns": {
+      "id": {
+        "type": "integer",
+        "identity": true
+      },
+      "name": {
+        "type": "text",
+        "unique": true
+      }
+    },
+    "primaryKey": ["id"]
+  },
+  "article_tags": {
+    "columns": {
+      "article_id": {
+        "type": "integer",
+        "references": {
+          "table": "articles",
+          "column": "id",
+          "onDelete": "cascade"
+        }
+      },
+      "tag_id": {
+        "type": "integer",
+        "references": {
+          "table": "tags",
+          "column": "id",
+          "onDelete": "cascade"
+        }
+      }
+    },
+    "primaryKey": ["article_id", "tag_id"]
+  },
+  "favorites": {
+    "columns": {
+      "user_id": {
+        "type": "integer",
+        "references": {
+          "table": "users",
+          "column": "id",
+          "onDelete": "cascade"
+        }
+      },
+      "article_id": {
+        "type": "integer",
+        "references": {
+          "table": "articles",
+          "column": "id",
+          "onDelete": "cascade"
+        }
+      }
+    },
+    "primaryKey": ["user_id", "article_id"]
+  },
+  "comments": {
+    "columns": {
+      "id": {
+        "type": "integer",
+        "identity": true
+      },
+      "article_id": {
+        "type": "integer",
+        "references": {
+          "table": "articles",
+          "column": "id",
+          "onDelete": "cascade"
+        }
+      },
+      "author_id": {
+        "type": "integer",
+        "references": {
+          "table": "users",
+          "column": "id",
+          "onDelete": "cascade"
+        }
+      },
+      "body": {
+        "type": "text"
+      },
+      "created_at": {
+        "type": "text"
+      },
+      "updated_at": {
+        "type": "text"
+      }
+    },
+    "primaryKey": ["id"]
+  },
+  "drafts": {
+    "columns": {
+      "author_id": {
+        "type": "integer",
+        "references": {
+          "table": "users",
+          "column": "id",
+          "onDelete": "cascade"
+        }
+      },
+      "target": {
+        "type": "text"
+      },
+      "article_id": {
+        "type": "integer",
+        "references": {
+          "table": "articles",
+          "column": "id",
+          "onDelete": "cascade"
+        },
+        "null": true
+      },
+      "title": {
+        "type": "text"
+      },
+      "description": {
+        "type": "text"
+      },
+      "body": {
+        "type": "text"
+      },
+      "tag_list": {
+        "type": "text"
+      },
+      "updated_at": {
+        "type": "text"
+      },
+      "revision": {
+        "type": "text"
+      },
+      "cover_action": {
+        "type": "text",
+        "choices": ["keep", "remove", "replace"],
+        "default": "keep"
+      },
+      "cover_key": {
+        "type": "text",
+        "null": true,
+        "unique": true
+      }
+    },
+    "primaryKey": ["author_id", "target"]
+  },
+  "retired_covers": {
+    "columns": {
+      "cover_key": {
+        "type": "text"
+      }
+    },
+    "primaryKey": ["cover_key"]
+  }
+}

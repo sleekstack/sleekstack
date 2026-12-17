@@ -55,7 +55,7 @@ Fix: add a `key` unique among the siblings, such as the item's id.
 
 ### ControllerMethodShape
 
-A Controller method is not of a shape the server can call. A function Controller exports `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` or `OPTIONS`, each a function of one object `{ params?, query?, body? }` that returns an Effect. A class Controller is a default export extending `Controller(...)`, with generator methods and a written `Gen`.
+A Controller method is not of a shape the server can call. A function Controller exports `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` or `OPTIONS`, each a `function*` of one object `{ params?, query?, body? }`, its return type a `Gen<A, E, R>` when written, or a function of that object that returns an Effect. A class Controller is a default export extending `Controller(...)`, with generator methods and a written `Gen`, or extending a [generic view](/docs/controllers#viewsets-and-generic-views), which supplies the methods.
 
 Fix: name the export in capitals, take one object with only `params`, `query` and `body`, and in a class write each method as `*GET(input): Gen<A, E, R>`.
 

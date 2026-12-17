@@ -1,37 +1,26 @@
 # @sleekstack/model
 
-Define Effect Schemas, Drafts, reactive Records and optional adapter operations on one Model. Guides: [Models](../../apps/docs/content/docs/models.mdx) and [Forms](../../apps/docs/content/docs/forms.mdx).
+The app's Models: each declares its table's fields once, for SQLite and Postgres. A guide is at [`/docs/database`](../../apps/docs/content/docs/database.mdx); Conduit's [Models](../../apps/realworld/modules/shared/models.ts) are the example.
 
-| Export                                             | What it does                                                                                           |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `defineModel(name, definition)`, `ModelDefinition` | Derive read, create, update, Draft, query and list Schemas. Set `id` to add Records.                   |
-| `ModelRecords`, `ModelAdapter`                     | Reactive Record access and the contract for optional operations supplied to `.withAdapter`             |
-| `fieldErrors(error)`                               | Group an Effect Schema failure by field path, including nested fields and array indexes                |
-| `defineRecord(type, { fields, adapter? })`         | A standalone Record Type. Its optional adapter adds `find(id)`.                                        |
-| `RecordAdapter`, `AdapterTag`, `FindError`         | Types for the read adapter of a standalone Record Type                                                 |
-| `useForm(schema, initial, send)`, `Form`           | A form whose Draft is sent as it is: the Draft, its `submit` action, `outcome`, `result` and `pending` |
-| `useDraft(spec, source)`, `DraftSpec`, `Draft`     | A form's values: `field(name)` atoms, `toDto()` to validate and convert, `reset()`                     |
+| Export                                                                                             | What it does                                                                                                                                                                                                                                                                                                 |
+| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `class X extends Model<X>()(table, fields, { primaryKey, computed })`                              | A Model: the `Schema.Class` of its row, with its SQL `table`, its `columns`, `insert` and `update` Schemas, and its `primaryKey` (the `id()` field by default); its getters are computed fields, each with a Schema in `{ computed }` for the Serializers; a generator method of the class runs as an Effect |
+| `field.id()`, `field.text()`, `field.integer()`, `field.choice(values)`, `field.foreignKey(model)` | Fields, with `null`, `default` and `unique`; `nocase` for text, `onDelete` for a foreign key                                                                                                                                                                                                                 |
+| `Database<typeof models>`, `Row`                                                                   | The Kysely interface of the Models' tables: what a Repository's queries are typed by                                                                                                                                                                                                                         |
+| `columnName(field)`                                                                                | A field's column: `createdAt` is `created_at`                                                                                                                                                                                                                                                                |
+| `class Xs extends Repository<Xs, Tables>()(X, deps)` (`/server`)                                   | A Repository: a Service over `Db` with the default `all`, `filter`, `get`, `create`, `update`, `delete`, then the Model's own Kysely queries as methods                                                                                                                                                      |
+| `snapshotOf(models)`, `migrationOf(before, after)` (`/migrations`)                                 | What `sleekstack make:migration` stores, and the DDL from one snapshot to the next for each Dialect                                                                                                                                                                                                          |
 
-## Model validation
+The main entry loads no driver, so a browser Serializer (`@sleekstack/record`) can read a Model. `@sleekstack/model/server` loads Kysely.
 
-Declare `fields` and a non-empty `writable` list. Only these keys enter `createSchema`, `updateSchema` and `draftSchema`. Override individual fields with `create`, `update` or `draft`. Updates inherit create rules but each field is optional by default. `schema` includes read-only `relations`; `listSchema` describes an array of those values. `querySchema` includes optional `limit`, `offset` and `filterable` fields, with `query` for custom fields.
+## Names
 
-Use `useDraft(model.draft, seed)` for a create form. Supply the encoded field values, not the decoded values of a transforming Schema. `toDto()` decodes them with `createSchema`. Use a custom `DraftSpec` for other conversions or local inputs. Validate again in the Server Service and use the decoded result, not the original object. See [Conduit's article Model](../../apps/realworld/modules/articles/domain/model.ts).
+Fields are camelCase and columns snake_case. A Repository's `query` is a compile-only [Kysely](https://kysely.dev) builder with its `CamelCasePlugin`: a query names fields (`'a.createdAt'`), the SQL names columns (`"a"."created_at"`), and `run` names the rows' columns back as fields. Tables keep their SQL names (`selectFrom('article_tags')`).
 
-## Records and adapter operations
+## Repositories
 
-Set `id` to a required read field that decodes to a string or number. `atom(id)` returns an `Option` atom. `push(wire)` decodes the read Schema's encoded value and stores the result under its decoded id. `evict(id)` clears the Record. Both return Effects for the current Store, with no SQL access.
+A Repository is a `Service` of `@sleekstack/start`: the class is its Tag (`yield* Comments`), `Comments.Default` is its Layer over `Db` and the declared `deps` (each on `this`), and a generator method runs as an Effect, typed as one for whoever `yield*`s the Repository (`Context.Service.Shape<typeof Comments>` names that type). The defaults decode each row into the Model's class and check `create` and `update` values with its `insert` and `update` Schemas (a rejected value or row is a defect); they are generator methods typed as the Effects they run, so an override keeps that type (a plain method returning an Effect) and may call them with `super`. `this.selectFrom()`, `this.updateTable()`, `this.insertInto()` and `this.deleteFrom()` start a Kysely query of the Model's table; `this.query` starts any other. `this.run(query)` compiles a query for the Dialect of `Db` and runs it through `db.unsafe` in the current transaction; calling `.execute()` on the builder dies. `this.dialect` is `'pg'` or `'sqlite'` for the SQL that differs. A default `update` or `delete` refuses an empty filter, and every default refuses an `undefined` filter value, since either would match every row. The table names the Tag, so a Model has one Repository.
 
-Use `.withAdapter({ ... })`, or `.withAdapter(Tag)` to forward to a service, to get a Model with the supplied operations and the same Identity Map. Each operation returns an Effect and preserves the adapter's typed errors and services.
+## Migrations
 
-- `find(id)` decodes the adapter's wire result and puts it into the live Store.
-- `where(query)` checks decoded query input and returns the adapter's result unchanged. The adapter validates that result and can include totals. `all()` is one `where({})` call, subject to the adapter's default pagination.
-- `create(input)` and `update(id, input)` check decoded input, such as the result of `draft.toDto()`, then decode the adapter's wire result. `delete(id)` delegates to the adapter.
-
-Lists and writes do not change Records. After an acknowledged save, push the accepted value in encoded form. Encode it first if you have a decoded result from a transforming Schema. Evict the old id after a rename and the deleted id after an acknowledged delete. If a Loader or list also pushes Records, guard late results separately. See [Conduit's article Record helpers](../../apps/realworld/modules/articles/application/record.ts).
-
-## When a write overtakes `find(id)`
-
-On both a Model and a standalone Record Type, concurrent calls share one adapter request for the same live Store, Record Type and id until `push` or `evict` replaces that slot. Even evicting an empty slot counts. The next `find` starts a new request without waiting for the old one.
-
-If an older request succeeds after its slot changed, all its waiters receive an Effect interruption. They do not receive the old record, and the Store never publishes it. The same rule applies if the **decoded** id differs from the requested id: neither slot is written. Adapter and Schema failures keep their typed errors. Disposing the Store interrupts pending requests.
+`sleekstack make:migration <name>` loads the Models from `modules/shared/models.ts` (its `models` export) and diffs them against `models.json` in the migrations folder. It writes the DDL for both Dialects: new tables, added and dropped columns, dropped tables. A change it cannot write (a changed column, a column added without a default, a foreign key column added with one, what may be a rename) makes the Migration throw until it is written by hand. With no `models.json` beside existing Migrations, it records the Models as the baseline and writes no Migration.

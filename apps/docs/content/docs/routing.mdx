@@ -3,7 +3,7 @@ title: Routing
 description: File routes, layouts, loaders, redirects and links.
 ---
 
-Routing is `@sleekstack/router`, with the `sleekstack:routes` plugin of `@sleekstack/ui-vite`. The `app` folder at the project root is the app directory, laid out as in a Next.js app directory: a folder is a URL segment, and the files in it with special names say what it serves. The `sleekstack:routes` Vite plugin reads it and serves `virtual:sleekstack/routes`, with `table` (the patterns), `pages` (each route's module, loaded on first use) and `notFound`. `router(...)` builds the router from them; see [Getting started](/docs/getting-started#the-router).
+Routing is `@sleekstack/router`, with the `sleekstack:routes` plugin of `@sleekstack/ui-vite`. The `app` folder at the project root is the app directory: a folder is a URL segment, and the files in it with special names say what it serves. The `sleekstack:routes` Vite plugin reads it and serves `virtual:sleekstack/routes`, with `table` (the patterns), `pages` (each route's module, loaded on first use) and `notFound`. `router(...)` builds the router from them; see [Getting started](/docs/getting-started#the-router).
 
 ## File names
 
@@ -88,7 +88,7 @@ Home and tag feeds share an Error page. Try again repeats the failed visit witho
 
 A layout or page exports `metadata`: a title, description, canonical URL and Open Graph tags. The server writes them into the document head, and the browser keeps them up to date on navigation. A page's tags replace its layouts' tags of the same name, and Open Graph's title and description default to the page's own. The root layout sets the site's title and description; see [Layouts](#layouts).
 
-`metadata` can also be an Effect that reads loaders. The article page takes its title and description from its article. It is read beside the page, so a failed load renders the error page. On the streamed route, the shell contains the layout's title and description. When the article arrives, the stream script applies its title, description, canonical URL and Open Graph tags before hydration. Hydration reuses these tags and the article Loader result.
+`metadata` can also be an Effect, or a `function*` that yields Effects, that reads loaders. The article page takes its title and description from its article. It is read beside the page, so a failed load renders the error page. On the streamed route, the shell contains the layout's title and description. When the article arrives, the stream script applies its title, description, canonical URL and Open Graph tags before hydration. Hydration reuses these tags and the article Loader result.
 
 <include>../../../realworld/app/article/[slug]/_metadata.ts</include>
 

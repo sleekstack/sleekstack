@@ -3,27 +3,12 @@ import type { Jobs } from '@sleekstack/jobs'
 import type { AuthSecret } from '@sleekstack/auth'
 import type { Cache, TooManyRequests } from '@sleekstack/cache'
 import type { Storage } from '@sleekstack/storage'
-import { CheckedUpload, Cookies, type Request, type RpcOptions } from '@sleekstack/start'
+import { CheckedUpload, type Cookies, type Request, type RpcOptions, type Gen } from '@sleekstack/start'
 import { Effect } from 'effect'
 import type { Forbidden, NotFound, Unauthorized, ValidationError } from '../errors'
 import type { Account, LoginUser, NewUser, Profile, UpdateUser, Viewer } from '../modules/identity'
-import type { Db } from '../modules/shared/services/db'
-import {
-  currentUser,
-  follow as followUser,
-  registrationFeedback,
-  login as loginUser,
-  profile as profileOf,
-  register as registerUser,
-  revokeSessions,
-  unfollow as unfollowUser,
-  updateUser,
-} from '../modules/identity/services/identity'
-import {
-  requestPasswordReset as requestReset,
-  resetPassword as resetUserPassword,
-  verifyEmail as verifyUserEmail,
-} from '../modules/identity/services/recovery'
+import { Identity, registrationFeedback } from '../modules/identity/services/identity'
+import { Recovery } from '../modules/identity/services/recovery'
 import { Avatars } from '../modules/identity/services/avatars.layer'
 import { AVATAR, readSettings } from '../modules/identity/services/avatar'
 import { conduitSession, signIn } from '../modules/identity/services/session'
@@ -41,81 +26,98 @@ export const avatarResizeEnabled = (): Effect.Effect<boolean, never, Avatars> =>
   Effect.map(Avatars, ({ policy }) => policy.enabled)
 
 /** Registers a user and signs them in on this browser. */
-export const register = (
+export function* register(
   input: NewUser,
-): Effect.Effect<Account, ValidationError | TooManyRequests, Db | AuthSecret | Cache | Events | Cookies | Request> =>
-  Effect.flatMap(registerUser(input), signIn)
+): Gen<Account, ValidationError | TooManyRequests, Identity | AuthSecret | Cache | Events | Cookies | Request> {
+  return yield* signIn(yield* (yield* Identity).register(input))
+}
 
 /** Signs a user in on this browser; an unknown email and a wrong password fail alike. */
-export const login = (
+export function* login(
   input: LoginUser,
-): Effect.Effect<Account, ValidationError | Forbidden | TooManyRequests, Db | AuthSecret | Cache | Cookies | Request> =>
-  Effect.flatMap(loginUser(input), signIn)
+): Gen<Account, ValidationError | Forbidden | TooManyRequests, Identity | AuthSecret | Cache | Cookies | Request> {
+  return yield* signIn(yield* (yield* Identity).login(input))
+}
 
 /** Signs out: every session of the viewer ends (their tokens stop working) and this browser's cookie is cleared. */
-export const logout = (): Effect.Effect<void, never, Cookies | Db | Viewer> =>
-  Effect.andThen(revokeSessions, conduitSession.end)
+export function* logout(): Gen<void, never, Cookies | Identity | Viewer> {
+  yield* (yield* Identity).revokeSessions()
+  yield* conduitSession.end
+}
 
 /** The signed-in user. */
-export const current = (): Effect.Effect<Account, Unauthorized, Db | AuthSecret | Viewer> => currentUser
+export function* current(): Gen<Account, Unauthorized, Identity | Viewer> {
+  return yield* (yield* Identity).current()
+}
 
 /** Updates the signed-in user's given fields; after a new password, this browser keeps its session with the new token. */
-export const update = (
+export function* update(
   input: UpdateUser,
-): Effect.Effect<Account, ValidationError | Unauthorized, Db | AuthSecret | Viewer | Cookies | Request | Storage> =>
-  updateUser(input, undefined, (account) => conduitSession.start(account.token))
+): Gen<Account, ValidationError | Unauthorized, Identity | AuthSecret | Viewer | Cookies | Request | Storage> {
+  return yield* (yield* Identity).updateUser(input, undefined, (account) => conduitSession.start(account.token))
+}
 
-export const settings = (input: {
+export function* settings(input: {
   readonly username: string
   readonly email: string
   readonly password: string
   readonly bio: string
   readonly imageUrl?: string
-}): Effect.Effect<Account, ValidationError | Unauthorized, Db | AuthSecret | Viewer | Cookies | Request | Storage> =>
-  Effect.gen(function* () {
-    const file = yield* CheckedUpload
-    const current = yield* currentUser
-    const image = input.imageUrl?.trim() || null
-    return yield* updateUser(
-      {
-        username: input.username,
-        email: input.email,
-        password: input.password,
-        bio: input.bio.trim() ? input.bio : null,
-        ...(input.imageUrl !== undefined && image !== current.image && { image }),
-      },
-      file,
-      (account) => conduitSession.start(account.token),
-    )
-  })
+}): Gen<Account, ValidationError | Unauthorized, Identity | AuthSecret | Viewer | Cookies | Request | Storage> {
+  const identity = yield* Identity
+  const file = yield* CheckedUpload
+  const current = yield* identity.current()
+  const image = input.imageUrl?.trim() || null
+  return yield* identity.updateUser(
+    {
+      username: input.username,
+      email: input.email,
+      password: input.password,
+      bio: input.bio.trim() ? input.bio : null,
+      ...(input.imageUrl !== undefined && image !== current.image && { image }),
+    },
+    file,
+    (account) => conduitSession.start(account.token),
+  )
+}
 
 /** `username`'s profile as the viewer sees it. */
-export const profile = (input: {
+export function* profile(input: {
   readonly username: string
-}): Effect.Effect<Profile, Unauthorized | NotFound, Db | AuthSecret | Viewer> => profileOf(input.username)
+}): Gen<Profile, Unauthorized | NotFound, Identity | Viewer> {
+  return yield* (yield* Identity).profile(input.username)
+}
 
 /** Follows `username`. */
-export const follow = (input: {
+export function* follow(input: {
   readonly username: string
-}): Effect.Effect<Profile, ValidationError | Unauthorized | NotFound, Db | AuthSecret | Events | Viewer> =>
-  followUser(input.username)
+}): Gen<Profile, ValidationError | Unauthorized | NotFound, Identity | Events | Viewer> {
+  return yield* (yield* Identity).follow(input.username)
+}
 
 /** Unfollows `username`. */
-export const unfollow = (input: {
+export function* unfollow(input: {
   readonly username: string
-}): Effect.Effect<Profile, Unauthorized | NotFound, Db | AuthSecret | Viewer> => unfollowUser(input.username)
+}): Gen<Profile, Unauthorized | NotFound, Identity | Viewer> {
+  return yield* (yield* Identity).unfollow(input.username)
+}
 
 /** Mails a link to reset the password of the account that uses `email`, if one does: the answer is the same either way. */
-export const requestPasswordReset = (input: {
+export function* requestPasswordReset(input: {
   readonly email: string
-}): Effect.Effect<void, TooManyRequests, Db | Cache | Jobs> => requestReset(input.email)
+}): Gen<void, TooManyRequests, Recovery | Cache | Jobs> {
+  yield* (yield* Recovery).requestPasswordReset(input.email)
+}
 
 /** Sets a new password with the link's token; the link is spent. */
-export const resetPassword = (input: {
+export function* resetPassword(input: {
   readonly token: string
   readonly password: string
-}): Effect.Effect<void, ValidationError, Db | AuthSecret> => resetUserPassword(input)
+}): Gen<void, ValidationError, Recovery | AuthSecret> {
+  yield* (yield* Recovery).resetPassword(input)
+}
 
 /** Confirms the email the link was sent to; the link is spent. */
-export const verifyEmail = (input: { readonly token: string }): Effect.Effect<void, ValidationError, Db | AuthSecret> =>
-  verifyUserEmail(input)
+export function* verifyEmail(input: { readonly token: string }): Gen<void, ValidationError, Recovery | AuthSecret> {
+  yield* (yield* Recovery).verifyEmail(input)
+}

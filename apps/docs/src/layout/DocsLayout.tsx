@@ -1,4 +1,3 @@
-/** @jsxImportSource @sleekstack/ui */
 import { useLocal, type Child } from '@sleekstack/ui'
 import { PageFooter } from './PageFooter'
 import { SearchDialog } from '../search/SearchDialog'

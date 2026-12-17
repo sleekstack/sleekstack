@@ -250,7 +250,7 @@ describe('make', () => {
       'created app/api/reports/route.ts',
       'created server/reports-api.rpc.ts',
       'created modules/billing/index.ts',
-      'created modules/billing/domain/model.ts',
+      'created modules/billing/domain/record.ts',
       'created modules/billing/services/send-invoice.ts',
       'created modules/billing/services/send-invoice.layer.ts',
       'created modules/billing/services/invoice-ready.tsx',
@@ -259,7 +259,7 @@ describe('make', () => {
     expect(read('modules/billing/services/send-invoice.layer.ts')).toContain(
       'export default handle(SendInvoice, sendInvoice)',
     )
-    expect(read('modules/billing/domain/model.ts')).toContain('export const Billing = Schema.Struct')
+    expect(read('modules/billing/domain/record.ts')).toContain('export const Billing = Schema.Struct')
     expect(read('modules/billing/services/on-paid.layer.ts')).toContain("import { InvoicePaid } from '..'")
     expect(read('app/reports/[id]/page.tsx')).toContain('<h1>Id</h1>')
   })
@@ -278,6 +278,44 @@ describe('make', () => {
       'error: app/x/page.tsx already exists',
     ])
     expect(read('modules/shared/services/migrations/0002_more.ts')).toContain("'0002_more: not written yet'")
+  })
+
+  it("writes a migration from the Models' changes since the stored snapshot", async () => {
+    fs.writeFileSync(path.join(cwd, 'package.json'), '{}')
+    fs.mkdirSync(path.join(cwd, 'node_modules/@sleekstack'), { recursive: true })
+    fs.symlinkSync(path.resolve(__dirname, '../../../model'), path.join(cwd, 'node_modules/@sleekstack/model'))
+    const models = (fields: string) => {
+      fs.mkdirSync(path.join(cwd, 'modules/shared'), { recursive: true })
+      fs.writeFileSync(
+        path.join(cwd, 'modules/shared/models.ts'),
+        `import { field, Model } from '@sleekstack/model'
+export class Note extends Model<Note>()('notes', { id: field.id(), ${fields} }) {}
+export const models = { Note }`,
+      )
+    }
+    const migrations = 'modules/shared/services/migrations'
+    models('body: field.text()')
+    fs.mkdirSync(path.join(cwd, migrations), { recursive: true })
+    fs.writeFileSync(path.join(cwd, migrations, '0001_init.ts'), '')
+    expect(await main(['make:migration', 'baseline'], io())).toBe(0)
+    expect(JSON.parse(read(`${migrations}/models.json`)).notes.columns.body).toEqual({ type: 'text' })
+
+    models('body: field.text(), pinnedAt: field.text({ null: true }), title: field.text()')
+    expect(await main(['make:migration', 'pin'], io())).toBe(0)
+    expect(await main(['make:migration', 'data'], io())).toBe(0)
+    expect(out).toEqual([
+      `recorded the Models in ${migrations}/models.json as the baseline: the migrations there already make them`,
+      `updated ${migrations}/models.json`,
+      `created ${migrations}/0002_pin.ts`,
+      `created ${migrations}/0003_data.ts`,
+    ])
+    const pin = read(`${migrations}/0002_pin.ts`)
+    expect(pin).toContain('  // - notes.title: added without a default, so the rows already there need a value\n')
+    expect(pin).toContain(`throw new Error('0002_pin: has changes to write by hand')`)
+    expect(pin).toContain('      "ALTER TABLE \\"notes\\" ADD COLUMN \\"pinned_at\\" TEXT",')
+    expect(JSON.parse(read(`${migrations}/models.json`)).notes.columns.pinned_at).toEqual({ type: 'text', null: true })
+    // No change since the snapshot: the hand-written stub.
+    expect(read(`${migrations}/0003_data.ts`)).toContain("'0003_data: not written yet'")
   })
 
   it('prints the usage for a malformed argument or an unknown command', async () => {

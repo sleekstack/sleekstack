@@ -2,7 +2,7 @@ import { type SqlError, transaction, unique } from '@sleekstack/db'
 import { type AuthSecret, hashPassword, signToken, verifyPassword, verifyToken } from '@sleekstack/auth'
 import { rateLimit, TooManyRequests } from '@sleekstack/cache'
 import { publish } from '@sleekstack/events'
-import { clientAddress, type FormFeedback } from '@sleekstack/start'
+import { clientAddress, type FormFeedback, Service } from '@sleekstack/start'
 import { Storage, type Upload } from '@sleekstack/storage'
 import { removeAvatar, withAvatar } from './avatar'
 import { Effect, Layer, Option } from 'effect'
@@ -11,6 +11,7 @@ import {
   type LoginUser,
   type NewUser,
   type Profile,
+  ProfileSerializer,
   type UpdateUser,
   type User,
   UserFollowed,
@@ -21,55 +22,13 @@ import {
   Viewer,
 } from '..'
 import { Db } from '../../shared/services/db'
-import {
-  deleteFollow,
-  insertFollow,
-  insertUser,
-  selectFollow,
-  selectPicture,
-  selectUserByField,
-  selectUserById,
-  updateUserRow,
-  type UserChanges,
-  type UserField,
-  type UserRow as Row,
-} from './identity-queries'
+import { type Account, accountWire } from '../domain/record'
+import { FollowRepository } from './follow-repository'
+import { type UserField, UserRepository, type UserRow } from './user-repository'
 
-/** The first row of `query`, a SQL failure being a defect. */
-const one = <A>(query: Effect.Effect<ReadonlyArray<A>, SqlError>) =>
-  Effect.map(Effect.orDie(query), (rows): A | undefined => rows[0])
-
-const byId = (id: number) => Effect.flatMap(Db, (sql) => one(selectUserById(sql, id)))
-// NOCASE on SQLite and citext on Postgres make both lookups case-insensitive.
-export const byField = (field: UserField, value: string) =>
-  Effect.flatMap(Db, (sql) => one(selectUserByField(sql, field, value)))
-
-const toUser = (row: Row, token: string): User => ({
-  email: row.email,
-  token,
-  username: row.username,
-  bio: row.bio,
-  image: row.image,
-})
+const toUser = (row: Account, token: string): User => ({ ...accountWire(row), token })
 
 const TAKEN = ['has already been taken']
-
-/** `has already been taken` for each of `fields` another user (not `self`) holds. */
-const requireFree = (fields: Pick<UpdateUser, UserField>, self?: number) =>
-  Effect.gen(function* () {
-    const errors: Record<string, ReadonlyArray<string>> = {}
-    for (const field of ['email', 'username'] as const) {
-      const value = fields[field]
-      if (value === undefined) continue
-      const row = yield* byField(field, value)
-      if (row && row.id !== self) errors[field] = TAKEN
-    }
-    if (Object.keys(errors).length)
-      return yield* new ValidationError({
-        errors,
-        reasons: Object.fromEntries(Object.keys(errors).map((k) => [k, 'taken' as const])),
-      })
-  })
 
 // A concurrent write can take the email or username between the check and the write; the unique index catches it.
 const write = <A>(query: Effect.Effect<A, SqlError>) =>
@@ -80,24 +39,14 @@ const write = <A>(query: Effect.Effect<A, SqlError>) =>
   )
 
 /** A token naming the user and their session epoch: it stops working once the epoch moves on. */
-const signed = (row: Row): Effect.Effect<string, never, AuthSecret> => signToken(`${row.id}.${row.session_epoch}`)
+const signed = (row: Pick<UserRow, 'id' | 'sessionEpoch'>): Effect.Effect<string, never, AuthSecret> =>
+  signToken(`${row.id}.${row.sessionEpoch}`)
 
 /** The user id and session epoch a token's subject names; a subject of another shape (an older token) is `undefined`. */
 const subjectOf = (subject: number | string) => {
   const match = typeof subject === 'string' ? /^(\d+)\.(\d+)$/.exec(subject) : null
   return match ? { id: Number(match[1]), epoch: Number(match[2]) } : undefined
 }
-
-/**
- * Ends every session of the signed-in viewer, on every device and API client: their tokens stop working. Nothing for
- * an anonymous viewer.
- */
-export const revokeSessions = Effect.gen(function* () {
-  const viewer = yield* Viewer
-  if (Option.isNone(viewer)) return
-  const sql = yield* Db
-  yield* sql`UPDATE users SET session_epoch = session_epoch + 1 WHERE id = ${viewer.value.id}`.pipe(Effect.orDie)
-})
 
 /**
  * At most 20 attempts at `action` a minute from one address, and 5 for one email, so a password cannot be guessed by
@@ -118,52 +67,12 @@ export const registrationFeedback = (error: unknown): FormFeedback => {
   return { issues: [], reason: 'Failure' }
 }
 
-/** Registers a user and signs them in. */
-export const register = (fields: NewUser) =>
-  Effect.gen(function* () {
-    yield* throttle('register', fields.email ?? '')
-    const input = yield* validateNewUser(fields)
-    const email = input.email.trim()
-    const username = input.username.trim()
-    yield* requireFree({ email, username })
-    const hash = yield* hashPassword(input.password)
-    const sql = yield* Db
-    const [inserted] = yield* write(insertUser(sql, { email, username, password_hash: hash }))
-    const row = (yield* byId(inserted!.id))!
-    yield* publish(new UserRegistered({ userId: row.id, username: row.username, email: row.email }))
-    return toUser(row, yield* signed(row))
-  })
-
 const WRONG_LOGIN = new Forbidden({ errors: { 'email or password': ['is invalid'] } })
-
-/** Signs a user in; an unknown email and a wrong password fail alike. */
-export const login = (fields: LoginUser) =>
-  Effect.gen(function* () {
-    yield* throttle('login', fields.email ?? '')
-    const input = yield* validateLoginUser(fields)
-    const row = yield* byField('email', input.email.trim())
-    // An unknown email still pays for a hash, so timing does not tell which emails exist.
-    const ok = row
-      ? yield* verifyPassword(input.password, row.password_hash)
-      : yield* hashPassword(input.password).pipe(Effect.as(false))
-    if (!row || !ok) return yield* WRONG_LOGIN
-    return toUser(row, yield* signed(row))
-  })
 
 /** The signed-in viewer, or `Unauthorized`. */
 export const requireViewer = Effect.flatMap(Viewer, (viewer) =>
   Option.match(viewer, { onNone: () => Effect.fail(new Unauthorized()), onSome: Effect.succeed }),
 )
-
-const viewerRow = Effect.gen(function* () {
-  const viewer = yield* requireViewer
-  const row = yield* byId(viewer.id)
-  if (!row) return yield* new Unauthorized()
-  return { row, token: viewer.token }
-})
-
-/** The signed-in user, with the token they presented. */
-export const currentUser = Effect.map(viewerRow, ({ row, token }) => toUser(row, token))
 
 /** A linked URL or another viewer's key never belongs to this replacement. */
 const dropAvatar = (id: number, previous: string | null) =>
@@ -172,34 +81,116 @@ const dropAvatar = (id: number, previous: string | null) =>
     return previous?.startsWith(storage.url(`avatars/${id}-`)) ? removeAvatar(previous.slice(root.length)) : Effect.void
   })
 
-export const updateUser = <R = never>(
-  fields: UpdateUser,
-  file?: Upload,
-  refresh?: (user: User) => Effect.Effect<void, never, R>,
-) =>
-  Effect.gen(function* () {
-    const { row, token } = yield* viewerRow
+/**
+ * The accounts, sessions and follows of Conduit: what a Controller, an RPC File or a Job calls. It is built over `Db`
+ * and the Repositories once; `Identity.Default` is the Layer.
+ */
+export class Identity extends Service<Identity>()('realworld/server/Identity', {
+  sql: Db,
+  users: UserRepository,
+  follows: FollowRepository,
+}) {
+  private byId(id: number) {
+    return this.users.byId(id).pipe(Effect.orDie)
+  }
+
+  /** The user whose `field` is `value`, compared case-insensitively. */
+  private byField(field: UserField, value: string) {
+    return this.users.byField(field, value).pipe(Effect.orDie)
+  }
+
+  /** `has already been taken` for each of `fields` another user (not `self`) holds. */
+  private *requireFree(fields: Pick<UpdateUser, UserField>, self?: number) {
+    const errors: Record<string, ReadonlyArray<string>> = {}
+    for (const field of ['email', 'username'] as const) {
+      const value = fields[field]
+      if (value === undefined) continue
+      const row = yield* this.byField(field, value)
+      if (row && row.id !== self) errors[field] = TAKEN
+    }
+    if (Object.keys(errors).length)
+      return yield* new ValidationError({
+        errors,
+        reasons: Object.fromEntries(Object.keys(errors).map((k) => [k, 'taken' as const])),
+      })
+  }
+
+  /**
+   * Ends every session of the signed-in viewer, on every device and API client: their tokens stop working. Nothing for
+   * an anonymous viewer.
+   */
+  *revokeSessions() {
+    const viewer = yield* Viewer
+    if (Option.isNone(viewer)) return
+    yield* this.users.revokeSessions(viewer.value.id).pipe(Effect.orDie)
+  }
+
+  /** Registers a user and signs them in. */
+  *register(fields: NewUser) {
+    yield* throttle('register', fields.email ?? '')
+    const input = yield* validateNewUser(fields)
+    const email = input.email.trim()
+    const username = input.username.trim()
+    yield* this.requireFree({ email, username })
+    const hash = yield* hashPassword(input.password)
+    const inserted = yield* write(this.users.create({ email, username, passwordHash: hash }))
+    const row = (yield* this.byId(inserted.id))!
+    yield* publish(new UserRegistered({ userId: row.id, username: row.username, email: row.email }))
+    return toUser(row, yield* signed(row))
+  }
+
+  /** Signs a user in; an unknown email and a wrong password fail alike. */
+  *login(fields: LoginUser) {
+    yield* throttle('login', fields.email ?? '')
+    const input = yield* validateLoginUser(fields)
+    const row = yield* this.byField('email', input.email.trim())
+    // An unknown email still pays for a hash, so timing does not tell which emails exist.
+    const ok = row
+      ? yield* verifyPassword(input.password, row.passwordHash)
+      : yield* hashPassword(input.password).pipe(Effect.as(false))
+    if (!row || !ok) return yield* WRONG_LOGIN
+    return toUser(row, yield* signed(row))
+  }
+
+  private *viewerRow() {
+    const viewer = yield* requireViewer
+    const row = yield* this.byId(viewer.id)
+    if (!row) return yield* new Unauthorized()
+    return { row, token: viewer.token }
+  }
+
+  /** The signed-in user, with the token they presented. */
+  *current() {
+    const { row, token } = yield* this.viewerRow()
+    return toUser(row, token)
+  }
+
+  /**
+   * Updates the signed-in user's given fields, and stores `file` as their avatar; `refresh` runs with the saved account
+   * before a replaced avatar is removed. A new password ends the other sessions and answers with a new token.
+   */
+  *updateUser<R = never>(fields: UpdateUser, file?: Upload, refresh?: (user: User) => Effect.Effect<void, never, R>) {
+    const { row, token } = yield* this.viewerRow()
     const input = yield* validateUpdateUser(fields)
     const email = input.email?.trim()
     const username = input.username?.trim()
-    yield* requireFree({ email, username }, row.id)
+    yield* this.requireFree({ email, username }, row.id)
     const hash = input.password ? yield* hashPassword(input.password) : undefined
-    const sql = yield* Db
     const commit = (image: string | null | undefined) =>
-      Effect.gen(function* () {
-        const previous = yield* one(selectUserById(sql, row.id, 'update'))
-        if (!previous || previous.session_epoch !== row.session_epoch) return yield* new Unauthorized()
-        const changes: UserChanges = {
-          ...(email && { email }),
-          ...(username && { username }),
-          ...(hash && { password_hash: hash, session_epoch: previous.session_epoch + 1 }),
-          ...(input.bio !== undefined && { bio: input.bio }),
-          ...(image !== undefined && { image }),
-        }
-        if (Object.keys(changes).length) yield* write(updateUserRow(sql, row.id, changes))
-        const updated = (yield* byId(row.id))!
-        return { account: toUser(updated, hash ? yield* signed(updated) : token), previous: previous.image }
-      }).pipe(transaction(sql))
+      Effect.gen({ self: this }, function* () {
+        const updated = yield* write(
+          this.users.updateSettings(row.id, row.sessionEpoch, {
+            ...(email && { email }),
+            ...(username && { username }),
+            ...(hash && { passwordHash: hash }),
+            ...(input.bio !== undefined && { bio: input.bio }),
+            ...(image !== undefined && { image }),
+          }),
+        )
+        if (!updated) return yield* new Unauthorized()
+        const next = updated.row
+        return { account: toUser(next, hash ? yield* signed(next) : token), previous: updated.previousImage }
+      }).pipe(transaction(this.sql))
     const finish = ({ account, previous }: { account: User; previous: string | null }) =>
       Effect.gen(function* () {
         if (refresh) yield* refresh(account)
@@ -209,50 +200,49 @@ export const updateUser = <R = never>(
       ? yield* withAvatar(row.id, file, commit, finish)
       : yield* commit(input.image).pipe(Effect.tap(finish), Effect.uninterruptible)
     return result.account
-  })
+  }
 
-export const publicPicture = (username: string) =>
-  Effect.flatMap(Db, (sql) => Effect.map(one(selectPicture(sql, username)), (row) => row?.image ?? null))
+  /** `username`'s avatar URL, or null. */
+  *publicPicture(username: string) {
+    return yield* this.users.picture(username).pipe(Effect.orDie)
+  }
 
-const profileRow = (username: string) =>
-  Effect.flatMap(byField('username', username), (row) =>
-    row ? Effect.succeed(row) : Effect.fail(new NotFound({ resource: 'profile' })),
-  )
+  private *profileRow(username: string) {
+    const row = yield* this.byField('username', username)
+    return row ?? (yield* new NotFound({ resource: 'profile' }))
+  }
 
-const toProfile = (row: Row) =>
-  Effect.gen(function* () {
+  private *toProfile(row: Pick<UserRow, 'id' | 'username' | 'bio' | 'image'>) {
     const viewer = yield* Viewer
-    const sql = yield* Db
     const following =
       Option.isSome(viewer) &&
-      (yield* one(selectFollow(sql, { follower_id: viewer.value.id, followed_id: row.id }))) !== undefined
-    return { username: row.username, bio: row.bio, image: row.image, following } satisfies Profile
-  })
+      (yield* this.follows.get({ followerId: viewer.value.id, followedId: row.id }).pipe(Effect.orDie)) !== undefined
+    return ProfileSerializer.serialize(row, { following }) satisfies Profile
+  }
 
-/** `username`'s profile as the viewer sees it. */
-export const profile = (username: string) => Effect.flatMap(profileRow(username), toProfile)
+  /** `username`'s profile as the viewer sees it. */
+  *profile(username: string) {
+    return yield* this.toProfile(yield* this.profileRow(username))
+  }
 
-/** Follows `username`; following twice is a no-op, following yourself a `ValidationError`. */
-export const follow = (username: string) =>
-  Effect.gen(function* () {
+  /** Follows `username`; following twice is a no-op, following yourself a `ValidationError`. */
+  *follow(username: string) {
     const viewer = yield* requireViewer
-    const row = yield* profileRow(username)
+    const row = yield* this.profileRow(username)
     if (row.id === viewer.id) return yield* new ValidationError({ errors: { username: ['cannot follow yourself'] } })
-    const sql = yield* Db
-    const inserted = yield* insertFollow(sql, { follower_id: viewer.id, followed_id: row.id }).pipe(Effect.orDie)
-    if (inserted.length) yield* publish(new UserFollowed({ followerId: viewer.id, followedId: row.id }))
-    return yield* toProfile(row)
-  })
+    const inserted = yield* this.follows.follow(viewer.id, row.id).pipe(Effect.orDie)
+    if (inserted) yield* publish(new UserFollowed({ followerId: viewer.id, followedId: row.id }))
+    return yield* this.toProfile(row)
+  }
 
-/** Unfollows `username`; unfollowing twice is a no-op. */
-export const unfollow = (username: string) =>
-  Effect.gen(function* () {
+  /** Unfollows `username`; unfollowing twice is a no-op. */
+  *unfollow(username: string) {
     const viewer = yield* requireViewer
-    const row = yield* profileRow(username)
-    const sql = yield* Db
-    yield* deleteFollow(sql, { follower_id: viewer.id, followed_id: row.id }).pipe(Effect.orDie)
-    return yield* toProfile(row)
-  })
+    const row = yield* this.profileRow(username)
+    yield* this.follows.delete({ followerId: viewer.id, followedId: row.id }).pipe(Effect.orDie)
+    return yield* this.toProfile(row)
+  }
+}
 
 /**
  * The `Viewer` for a request presenting `token`: anonymous without one, `Unauthorized` for a malformed, tampered or
@@ -266,8 +256,8 @@ export const ViewerLive = (token: string | undefined) =>
       ? Effect.succeedNone
       : Effect.gen(function* () {
           const subject = subjectOf(yield* Effect.mapError(verifyToken(token), () => new Unauthorized()))
-          const row = subject && (yield* byId(subject.id))
-          if (!row || row.session_epoch !== subject.epoch) return yield* new Unauthorized()
+          const row = subject && (yield* (yield* UserRepository).byId(subject.id).pipe(Effect.orDie))
+          if (!row || row.sessionEpoch !== subject.epoch) return yield* new Unauthorized()
           return Option.some({ id: row.id, token })
         }),
   )

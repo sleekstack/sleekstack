@@ -20,9 +20,9 @@ vi.hoisted(() => {
 const { app, SESSION } = await import('../server')
 const { pages } = await import('../app')
 const { AppLive, QueriesLive } = await import('../layers')
-const { AccountModel, ProfileRecord, pushAccount } = await import('../modules/identity')
+const { AccountRecord, ProfileRecord, pushAccount } = await import('../modules/identity')
 const { Article } = await import('../modules/articles')
-const { CommentModel } = await import('../modules/comments')
+const { CommentRecord } = await import('../modules/comments')
 const { default: ServerServicesLive } = await import('virtual:sleek/server')
 
 // Node's File, taken before the window replaces it: the app reads uploads in Node's realm.
@@ -130,7 +130,7 @@ describe('task language', () => {
     expect(calls.mock.calls.filter(([path]) => path.endsWith('IdentityApi.settings') || path === '/uploads')).toEqual([
       ['IdentityApi.settings'],
     ])
-    expect(Option.getOrThrow(store.get(AccountModel.atom('scriptpic')))).toMatchObject({
+    expect(Option.getOrThrow(store.get(AccountRecord.atom('scriptpic')))).toMatchObject({
       bio: 'one submission',
       image: expect.stringMatching(/\.gif$/),
     })
@@ -328,11 +328,11 @@ describe('auth pages', () => {
 
 // As main.tsx runs the app: one Store, so the Account record outlives a page.
 describe('the Account record, with the app Store', () => {
-  const account = (store: AtomStore, name: string) => store.get(AccountModel.atom(name))
+  const account = (store: AtomStore, name: string) => store.get(AccountRecord.atom(name))
 
   it('register, login and the settings page push the Account through accountWire: no pushed wire carries a token', async () => {
-    const push = vi.spyOn(AccountModel, 'push')
-    const enter = vi.spyOn(AccountModel, 'enter')
+    const push = vi.spyOn(AccountRecord, 'push')
+    const enter = vi.spyOn(AccountRecord, 'enter')
     const store = makeAtomStore()
     await open('/register', store)
     type('Username', 'eve')
@@ -461,7 +461,7 @@ describe('every record is evicted when the viewer changes, with the app Store', 
       Option.none(),
     ])
     // Neither is pushed again on `/`: the article page's comment and the settings page's Account.
-    expect([store.get(CommentModel.atom(comment)), store.get(AccountModel.atom(reader))]).toEqual([
+    expect([store.get(CommentRecord.atom(comment)), store.get(AccountRecord.atom(reader))]).toEqual([
       Option.none(),
       Option.none(),
     ])
@@ -527,7 +527,7 @@ describe('every record is evicted when the viewer changes, with the app Store', 
     await click('/settings')
     type('Your Name', `${name}x`)
     await submit('.settings-page .btn-primary')
-    const account = Option.isSome(store.get(AccountModel.atom(`${name}x`)))
+    const account = Option.isSome(store.get(AccountRecord.atom(`${name}x`)))
     expect([pushed, location.pathname, following(store, name), account]).toEqual([
       Option.some(false),
       '/',

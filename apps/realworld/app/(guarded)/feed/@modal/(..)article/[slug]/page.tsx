@@ -1,4 +1,3 @@
-/** @jsxImportSource @sleekstack/ui */
 import { ArticleViews } from '../../../../../_article-views'
 import { tasks } from '../../../../../_messages'
 import { Base, useLoader, withBase } from '@sleekstack/router'

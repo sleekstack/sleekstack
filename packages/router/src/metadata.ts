@@ -24,9 +24,10 @@ export interface Metadata {
 
 /**
  * A layout's or page's `metadata` export: the tags as they are, or an Effect that reads them, from loaders say
- * (`Effect.map(useLoader(article), (a) => ({ title: a.title }))`).
+ * (`Effect.map(useLoader(article), (a) => ({ title: a.title }))`), or a `function*` that yields Effects and returns them.
  */
-export type MetadataExport<E = never, R = never> = Metadata | Effect.Effect<Metadata, E, R>
+export type MetadataExport<E = never, R = never> =
+  Metadata | Effect.Effect<Metadata, E, R> | (() => Effect.fn.Return<Metadata, E, R>)
 
 const resolved = (m: Metadata): Effect.Effect<Metadata> =>
   Effect.gen(function* () {
@@ -59,6 +60,10 @@ const tags = (m: Metadata): Array<Effect.Effect<Node>> => {
   ]
 }
 
+// A Tag is a class and an Effect, so `isEffect` is asked before `typeof`.
+const read = (m: MetadataExport<any, any>): Effect.Effect<Metadata, any, any> =>
+  Effect.isEffect(m) ? m : typeof m === 'function' ? Effect.gen(m) : Effect.succeed(m)
+
 /**
  * The `Head` tags of one `metadata` export. The router renders one per layout and page, outer first, so a page's
  * tag replaces its layouts' with the same name. A page's sits beside it, inside its `error` and `loading` files, so a
@@ -66,7 +71,6 @@ const tags = (m: Metadata): Array<Effect.Effect<Node>> => {
  * browser.
  */
 export const MetadataHead = (props: { readonly metadata: MetadataExport<any, any> }): Effect.Effect<Node> =>
-  Effect.flatMap(
-    Effect.flatMap(Effect.isEffect(props.metadata) ? props.metadata : Effect.succeed(props.metadata), resolved),
-    (m) => jsx(Head, { children: tags(m) }),
+  Effect.flatMap(Effect.flatMap(read(props.metadata), resolved), (m) =>
+    jsx(Head, { children: tags(m) }),
   ) as Effect.Effect<Node>

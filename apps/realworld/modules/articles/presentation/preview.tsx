@@ -1,9 +1,8 @@
-/** @jsxImportSource @sleekstack/ui */
 import { Link } from '@sleekstack/router'
 import { useAction, useAtomValue, useDerivedAtom, useFormStatus, useOptimistic } from '@sleekstack/ui'
 import { Effect, Option } from 'effect'
 import { pushWritten, useArticleRecord } from '../application/record'
-import { Article } from '../domain/model'
+import { Article } from '../domain/record'
 import { Avatar } from '../../identity'
 import { previewMessages } from './messages'
 

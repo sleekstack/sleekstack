@@ -1,4 +1,3 @@
-/** @jsxImportSource @sleekstack/ui */
 import type { Atom } from '@sleekstack/core'
 import { useSetAtom } from '@sleekstack/ui'
 

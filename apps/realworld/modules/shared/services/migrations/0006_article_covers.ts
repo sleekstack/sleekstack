@@ -1,7 +1,6 @@
 import { Db } from '@sleekstack/db'
-import { Effect } from 'effect'
 
-export default Effect.gen(function* () {
+export default function* () {
   const sql = yield* Db
   yield* sql`ALTER TABLE articles ADD COLUMN cover_key TEXT`
   yield* sql`CREATE UNIQUE INDEX article_cover ON articles(cover_key)`
@@ -32,4 +31,4 @@ export default Effect.gen(function* () {
   }
   yield* sql`DROP TABLE old_drafts`
   yield* sql`CREATE TABLE retired_covers (cover_key TEXT PRIMARY KEY)`
-})
+}

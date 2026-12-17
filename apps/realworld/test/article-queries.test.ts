@@ -1,32 +1,29 @@
 import { articleDatabases, runArticles } from './article-database'
-import { eq } from 'drizzle-orm'
 import { Effect } from 'effect'
+import type { Kysely } from 'kysely'
 import { expect, it } from 'vitest'
-import { follow } from '../modules/identity/services/identity'
-import { pgSchema, sqliteSchema } from '../modules/shared/services/article-schema'
+import type { Tables } from '../modules/shared/models'
 import { Db } from '../modules/shared/services/db'
 import { articles } from './articles-effects'
-import { coverAuthors } from './support'
+import { coverAuthors, identity } from './support'
 
+const follow = identity.follow
+
+// One Model types each query for both Dialects, by field names; the checks run when the file type checks.
+declare const query: Kysely<Tables>
 function comparisons() {
-  eq(sqliteSchema.articles.author_id, 7)
-  // @ts-expect-error SQLite has no author column.
-  eq(sqliteSchema.articles.author, 7)
-  // @ts-expect-error SQLite author keys are numeric.
-  eq(sqliteSchema.articles.author_id, '7')
-
-  eq(pgSchema.articles.author_id, 7)
-  // @ts-expect-error Postgres has no author column.
-  eq(pgSchema.articles.author, 7)
-  // @ts-expect-error Postgres author keys are numeric.
-  eq(pgSchema.articles.author_id, '7')
+  query.selectFrom('articles').where('authorId', '=', 7)
+  // @ts-expect-error A query names the field, not the column.
+  query.selectFrom('articles').where('author_id', '=', 7)
+  // @ts-expect-error Author keys are numeric.
+  query.selectFrom('articles').where('authorId', '=', '7')
 }
 
 for (const [name, url] of articleDatabases) {
   it.skipIf(!url)(`${name} applies only pagination to the followed feed`, async () => {
     await runArticles(url!)(
       Effect.gen(function* () {
-        const { author, other } = yield* coverAuthors
+        const { author, other } = yield* coverAuthors()
         for (const title of ['one', 'two', 'three'])
           yield* author(articles.create({ title, description: 'd', body: 'b' }))
         yield* other(follow('writer'))
@@ -46,7 +43,7 @@ for (const [name, url] of articleDatabases) {
   it.skipIf(!url)(`${name} validates list dates before pagination`, async () => {
     await runArticles(url!)(
       Effect.gen(function* () {
-        const { visitor } = yield* coverAuthors
+        const { visitor } = yield* coverAuthors()
         for (const field of ['since', 'until'] as const) {
           const query = { [field]: '2026-02-30', limit: 'invalid', offset: 'invalid' }
           const error = yield* Effect.flip(visitor(articles.list(query)))
@@ -59,7 +56,7 @@ for (const [name, url] of articleDatabases) {
     await runArticles(url!)(
       Effect.gen(function* () {
         const db = yield* Db
-        const { author, other, visitor } = yield* coverAuthors
+        const { author, other, visitor } = yield* coverAuthors()
         const draft = { title: 'First', description: 'd', body: 'b', tagList: ['old'] }
         const first = yield* author(articles.create(draft))
         expect(yield* visitor(articles.get(first.slug))).toEqual(first)
@@ -91,7 +88,7 @@ for (const [name, url] of articleDatabases) {
     await runArticles(url!)(
       Effect.gen(function* () {
         const db = yield* Db
-        const { author, other, visitor } = yield* coverAuthors
+        const { author, other, visitor } = yield* coverAuthors()
         const draft = { description: 'd', body: 'b' }
         for (const title of ['one', 'two', 'three', 'four', 'five']) yield* author(articles.create({ ...draft, title }))
         yield* other(articles.create({ ...draft, title: 'foreign' }))

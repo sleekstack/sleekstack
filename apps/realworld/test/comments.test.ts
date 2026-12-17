@@ -2,12 +2,17 @@ import { AuthSecret } from '@sleekstack/auth'
 import { Effect } from 'effect'
 import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
-import { actingAs, run } from './support'
+import { actingAs, run, identity } from './support'
 import { articles } from './articles-effects'
-import { addComment, deleteComment, listComments } from '../modules/comments/services/comments'
-import { deleteCommentRow } from '../modules/comments/services/comment-queries'
+import { accessors } from '@sleekstack/start'
+import { Comments } from '../modules/comments/services/comments'
+import { CommentRepository } from '../modules/comments/services/comment-repository'
 import { Db } from '../modules/shared/services/db'
-import { follow, register } from '../modules/identity/services/identity'
+
+const { list: listComments, add: addComment, delete: deleteComment } = accessors(Comments)
+
+const follow = identity.follow
+const register = identity.register
 
 const anon = actingAs(undefined)
 
@@ -15,25 +20,23 @@ const user = (name: string) =>
   Effect.map(register({ username: name, email: `${name}@x.io`, password: 'secret' }), (u) => actingAs(u.token))
 
 /** Alice's article `t` and a first comment on it by Bob. */
-const seeded = Effect.gen(function* () {
+function* seeded() {
   const alice = yield* user('alice')
   const bob = yield* user('bob')
   yield* alice(articles.create({ title: 'T', description: 'd', body: 'b' }))
   const first = yield* bob(addComment('t', { body: 'first' }))
   return { alice, bob, first }
-})
+}
 
 describe('comments', () => {
   it('lists newest first, with following relative to the viewer', async () => {
-    const [asAlice, asAnon] = await run(
-      Effect.gen(function* () {
-        const { alice } = yield* seeded
-        yield* TestClock.adjust(1000)
-        yield* alice(addComment('t', { body: 'second' }))
-        yield* alice(follow('bob'))
-        return [yield* alice(listComments('t')), yield* anon(listComments('t'))] as const
-      }),
-    )
+    const [asAlice, asAnon] = await run(function* () {
+      const { alice } = yield* seeded()
+      yield* TestClock.adjust(1000)
+      yield* alice(addComment('t', { body: 'second' }))
+      yield* alice(follow('bob'))
+      return [yield* alice(listComments('t')), yield* anon(listComments('t'))] as const
+    })
     const view = (list: typeof asAlice) => list.map((c) => [c.body, c.author.username, c.author.following])
     expect(view(asAlice)).toEqual([
       ['second', 'alice', false],
@@ -46,48 +49,40 @@ describe('comments', () => {
   })
 
   it('scopes deletes to the article and orders comments with equal timestamps by id', async () => {
-    await run(
-      Effect.gen(function* () {
-        const { alice, bob, first } = yield* seeded
-        yield* alice(articles.create({ title: 'Other', description: 'd', body: 'b' }))
-        const input = { body: "It's mine", id: first.id, article_id: 999, author_id: 999 }
-        const second = yield* bob(addComment('t', input))
-        expect(second.author.username).toBe('bob')
-        expect(second.body).toBe(input.body)
-        expect(yield* Effect.flip(bob(deleteComment('other', first.id)))).toMatchObject({
-          _tag: 'NotFound',
-          resource: 'comment',
-        })
-        const rows = yield* anon(listComments('t'))
-        expect(rows.map((c) => c.id)).toEqual([second.id, first.id])
-        expect(yield* anon(listComments('other'))).toEqual([])
-      }),
-    )
+    await run(function* () {
+      const { alice, bob, first } = yield* seeded()
+      yield* alice(articles.create({ title: 'Other', description: 'd', body: 'b' }))
+      const input = { body: "It's mine", id: first.id, articleId: 999, authorId: 999 }
+      const second = yield* bob(addComment('t', input))
+      expect(second.author.username).toBe('bob')
+      expect(second.body).toBe(input.body)
+      expect(yield* Effect.flip(bob(deleteComment('other', first.id)))).toMatchObject({
+        _tag: 'NotFound',
+        resource: 'comment',
+      })
+      const rows = yield* anon(listComments('t'))
+      expect(rows.map((c) => c.id)).toEqual([second.id, first.id])
+      expect(yield* anon(listComments('other'))).toEqual([])
+    })
   })
 
   it('does not delete a reused comment id if the article or author has changed since authorization', async () => {
-    await run(
-      Effect.gen(function* () {
-        const { first } = yield* seeded
-        const db = yield* Db
-        const [row] = yield* db<{ article_id: number; author_id: number }>`
-          SELECT article_id, author_id FROM comments WHERE id = ${first.id}`
-        const { article_id, author_id } = row!
-        yield* deleteCommentRow(db, { id: first.id, article_id: article_id + 1, author_id })
-        yield* deleteCommentRow(db, { id: first.id, article_id, author_id: author_id + 1 })
-        expect(yield* anon(listComments('t'))).toEqual([first])
-      }),
-    )
+    await run(function* () {
+      const { first } = yield* seeded()
+      const repository = yield* CommentRepository
+      const { articleId, authorId } = (yield* repository.get({ id: first.id }))!
+      yield* repository.delete({ id: first.id, articleId: articleId + 1, authorId })
+      yield* repository.delete({ id: first.id, articleId, authorId: authorId + 1 })
+      expect(yield* anon(listComments('t'))).toEqual([first])
+    })
   })
 
   it('lets the author delete their comment', async () => {
-    const left = await run(
-      Effect.gen(function* () {
-        const { bob, first } = yield* seeded
-        yield* bob(deleteComment('t', first.id))
-        return yield* anon(listComments('t'))
-      }),
-    )
+    const left = await run(function* () {
+      const { bob, first } = yield* seeded()
+      yield* bob(deleteComment('t', first.id))
+      return yield* anon(listComments('t'))
+    })
     expect(left).toEqual([])
   })
 
@@ -112,11 +107,11 @@ describe('comments', () => {
       { _tag: 'NotFound', resource: 'comment' },
     ],
   ])('rejects %s', async (_, op, expected) => {
-    const error = await run(
-      Effect.flatMap(seeded, (s) => Effect.flip(op(s) as Effect.Effect<unknown, unknown, Db | AuthSecret>)),
-    )
+    const error = await run(function* () {
+      return yield* Effect.flip(op(yield* seeded()) as Effect.Effect<unknown, unknown, Db | AuthSecret>)
+    })
     expect(error).toMatchObject(expected)
   })
 })
 
-type Seeded = Effect.Success<typeof seeded>
+type Seeded = ReturnType<typeof seeded> extends Generator<any, infer A> ? A : never

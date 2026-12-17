@@ -1,6 +1,7 @@
-import { bind, segments } from '@sleekstack/router'
+import { bind, NotFound, segments } from '@sleekstack/router'
 import { Data, Effect, Schema, SchemaAST, SchemaIssue } from 'effect'
 import type { ControllerEntry, ControllerMethodEntry } from './app'
+import { asEffect } from './gen'
 import { BODY_LIMIT, DecodeError, decodeError, readBody } from './wire'
 
 /** The HTTP methods in canonical (`Allow`) order. */
@@ -155,11 +156,11 @@ const encode = (method: ControllerMethodEntry, value: unknown, set: number | und
 
 /**
  * The HTTP status an error, or its class, declares: the Schema class's `httpApiStatus` annotation (Effect's HttpApi key, as in
- * `Schema.TaggedError<E>()('E', fields, { httpApiStatus: 404 })`), or `start`'s own routing and body errors. `undefined`
- * for anything else.
+ * `Schema.TaggedError<E>()('E', fields, { httpApiStatus: 404 })`), or `start`'s own routing and body errors, and the
+ * router's `NotFound` (a generic view's missing object). `undefined` for anything else.
  */
 export const statusOf = (error: unknown): number | undefined => {
-  if (error instanceof InvalidPathEncoding) return 404
+  if (error instanceof InvalidPathEncoding || error instanceof NotFound) return 404
   if (error instanceof MethodNotAllowed) return 405
   if (error instanceof BodyTooLarge) return 413
   if (error instanceof UnsupportedMediaType) return 415
@@ -212,7 +213,8 @@ export const serveController = (
       return yield* new MethodNotAllowed({ allowed })
     }
     if (Object.values(params).some((v) => v.includes(MALFORMED))) return yield* new InvalidPathEncoding()
-    const value = yield* run.run(yield* decodeInput(run, request, params, bodyLimit))
+    const input = yield* decodeInput(run, request, params, bodyLimit)
+    const value = yield* asEffect(() => run.run(input))
     return yield* encode(run, value, status())
   })
   const wrapped = entry.options.reduceRight<Effect.Effect<Response, unknown, unknown>>(

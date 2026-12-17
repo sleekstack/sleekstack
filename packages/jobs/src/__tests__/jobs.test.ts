@@ -285,7 +285,10 @@ describe('jobs', () => {
   it('the worker runs due jobs by itself', async () => {
     const seen: string[] = []
     const queue = jobsLayer({ pollInterval: '10 millis' }).pipe(Layer.provideMerge(sqlite({ filename: ':memory:' })))
-    const layer = handle(Greet, (job) => Effect.sync(() => void seen.push(job.name))).pipe(Layer.provideMerge(queue))
+    const greet = handle(Greet, function* (job) {
+      seen.push(job.name)
+    })
+    const layer = greet.pipe(Layer.provideMerge(queue))
     await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {

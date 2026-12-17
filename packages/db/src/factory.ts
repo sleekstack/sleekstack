@@ -1,5 +1,5 @@
 import { Clock, Effect, Schema } from 'effect'
-import { Db, type SqlError } from './sqlite.js'
+import { Db, type Effectful, type EffectOf, effectOf, type SqlError } from './sqlite.js'
 
 /** Builds records of one kind for tests and seeds: valid defaults, numbered so each is unique, with overrides. */
 export interface Factory<A, B, E, R> {
@@ -44,17 +44,22 @@ export const factory = <A, I, B, E, R>(options: FactoryOptions<A, I, B, E, R>): 
   }
 }
 
-/** A seeder: an Effect that writes data, run once per database. */
-export type Seeder<E = unknown, R = never> = Effect.Effect<void, E, R>
+/** A seeder: an Effect that writes data, or a `function*` that yields such Effects, run once per database. */
+export type Seeder<E = unknown, R = never> = Effectful<void, E, R>
 
 /**
  * Runs the `seeders` by `<id>_<name>` (`0001_demo`) not yet run on this database, in id order, each in a transaction:
  * the ids that ran. The ids run are kept in the `sleek_seeds` table, so a seeder runs once, like a migration.
  */
-export const seed = <E, R>(
-  seeders: Readonly<Record<string, Seeder<E, R>>>,
-): Effect.Effect<ReadonlyArray<string>, E | SqlError, Db | R> =>
-  Effect.gen(function* () {
+export const seed = <S extends Readonly<Record<string, Seeder<unknown, any>>>>(
+  seeders: S,
+): Effect.Effect<
+  ReadonlyArray<string>,
+  Effect.Error<EffectOf<S[keyof S]>> | SqlError,
+  Db | Effect.Services<EffectOf<S[keyof S]>>
+> =>
+  // `S` is opaque here: its errors and services are only the declared type's.
+  Effect.gen(function* (): Effect.fn.Return<ReadonlyArray<string>, any, any> {
     const sql = yield* Db
     yield* sql`CREATE TABLE IF NOT EXISTS sleek_seeds (id TEXT PRIMARY KEY, ran_at TEXT NOT NULL)`
     const done = new Set((yield* sql<{ id: string }>`SELECT id FROM sleek_seeds`).map((r) => r.id))
@@ -63,7 +68,10 @@ export const seed = <E, R>(
       if (done.has(id)) continue
       const at = new Date(yield* Clock.currentTimeMillis).toISOString()
       yield* sql.withTransaction(
-        Effect.andThen(seeders[id]!, sql`INSERT INTO sleek_seeds ${sql.insert({ id, ran_at: at })}`),
+        Effect.andThen(
+          effectOf<void, unknown, any>(seeders[id]!),
+          sql`INSERT INTO sleek_seeds ${sql.insert({ id, ran_at: at })}`,
+        ),
       )
       ran.push(id)
     }

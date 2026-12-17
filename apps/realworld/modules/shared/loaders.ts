@@ -1,9 +1,9 @@
 import { type Loader, loader, notFound, redirect, Route, useLoader } from '@sleekstack/router'
-import { stampLoad } from '@sleekstack/model'
+import { stampLoad } from '@sleekstack/record'
 import { Effect, Schema } from 'effect'
 import { ArticlesApi, CommentsApi, DraftsApi, IdentityApi, NotificationsApi } from 'virtual:sleek/rpc'
 import { Article, EditorState, ArticleList, ReadingSnapshot } from '../articles'
-import { CommentModel } from '../comments'
+import { CommentRecord } from '../comments'
 import { Account, Profile } from '../identity'
 
 // The loaders that a link on another page names, apart from the pages so any page imports them without a cycle.
@@ -111,7 +111,7 @@ export const reading = loader(
 /** The article's comments, newest first. */
 export const comments = loader(
   'comments',
-  CommentModel.listSchema,
+  CommentRecord.listSchema,
   Effect.flatMap(Effect.zip(CommentsApi, slug), ([api, s]) => api.list({ slug: s })).pipe(
     Effect.catchTag('NotFound', notFound),
   ),

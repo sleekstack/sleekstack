@@ -10,21 +10,35 @@ import { notificationsLayer } from '@sleekstack/notifications'
 import { memoryRealtime } from '@sleekstack/realtime'
 import { memoryStorage } from '@sleekstack/storage'
 import { testRunner } from '@sleekstack/testing'
+import { accessors } from '@sleekstack/start'
+import type { Upload } from '@sleekstack/storage'
 import { Effect, Layer, Redacted } from 'effect'
+import articleAdapter from '../modules/articles/services/article-adapter.layer'
+import articleRepository from '../modules/articles/services/article-repository.layer'
 import { Articles } from '../modules/articles/services/articles'
 import digest from '../modules/articles/services/digest.layer'
+import draftRepository from '../modules/articles/services/draft-repository.layer'
 import pruneTags from '../modules/articles/services/prune-tags.layer'
+import commentRepository from '../modules/comments/services/comment-repository.layer'
 import notifyComment from '../modules/comments/services/notify-comment.layer'
 import { userFactory } from '../modules/identity/services/factories'
-import { ViewerLive } from '../modules/identity/services/identity'
+import { Identity, ViewerLive } from '../modules/identity/services/identity'
+import { Recovery } from '../modules/identity/services/recovery'
+import { Drafts } from '../modules/articles/services/drafts'
+import { Comments } from '../modules/comments/services/comments'
+import type { UpdateUser, User } from '../modules/identity'
 import notifyFollowed from '../modules/identity/services/notify-followed.layer'
-import recovery from '../modules/identity/services/recovery.layer'
+import recoveryJobs from '../modules/identity/services/recovery.layer'
+import followRepository from '../modules/identity/services/follow-repository.layer'
+import userRepository from '../modules/identity/services/user-repository.layer'
 import welcome from '../modules/identity/services/welcome.layer'
 import { DbLive } from '../modules/shared/services/db'
 
 /** The test app over the database at `url`: `:memory:` (SQLite, the default) or a `postgres://` URL. */
 export const testAppOn = (url: string) =>
-  Layer.mergeAll(Articles.Default, pruneTags, welcome, recovery, digest, notifyFollowed, notifyComment).pipe(
+  Layer.mergeAll(articleAdapter, pruneTags, welcome, recoveryJobs, digest, notifyFollowed, notifyComment).pipe(
+    Layer.provideMerge(Comments.Default),
+    Layer.provideMerge(Layer.mergeAll(Articles.Default, Identity.Default, Drafts.Default)),
     Layer.provideMerge(notificationsLayer),
     Layer.provideMerge(
       Layer.mergeAll(
@@ -37,16 +51,19 @@ export const testAppOn = (url: string) =>
         Layer.succeed(AuthSecret, Redacted.make('s')),
       ),
     ),
+    Layer.provideMerge(
+      Layer.mergeAll(articleRepository, draftRepository, commentRepository, userRepository, followRepository),
+    ),
     Layer.provideMerge(DbLive(url)),
   )
 
 export const testApp = testAppOn(':memory:')
 
-export const coverAuthors = Effect.gen(function* () {
+export function* coverAuthors() {
   const author = yield* userFactory.create({ username: 'writer' })
   const other = yield* userFactory.create({ username: 'reader' })
   return { author: actingAs(author.token), other: actingAs(other.token), visitor: actingAs(undefined) }
-})
+}
 
 /** Runs `effect` in a fresh test app. */
 export const run = testRunner(testApp)
@@ -56,3 +73,18 @@ export const actingAs =
   (token: string | undefined) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     Effect.provide(effect, ViewerLive(token))
+
+/** The services' operations as Effects that ask for the service, for tests. */
+export const identity = accessors(Identity)
+export const recovery = accessors(Recovery)
+export const drafts = accessors(Drafts)
+
+/** `Identity.updateUser`, keeping the requirements of its `refresh`, which `accessors` cannot. */
+export const updateUser = <R = never>(
+  fields: UpdateUser,
+  file?: Upload,
+  refresh?: (user: User) => Effect.Effect<void, never, R>,
+) =>
+  Effect.gen(function* () {
+    return yield* (yield* Identity).updateUser(fields, file, refresh)
+  })

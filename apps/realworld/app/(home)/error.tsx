@@ -1,4 +1,3 @@
-/** @jsxImportSource @sleekstack/ui */
 import type { ErrorProps } from '@sleekstack/router'
 import { shell } from '../_messages'
 

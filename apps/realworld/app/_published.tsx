@@ -1,4 +1,3 @@
-/** @jsxImportSource @sleekstack/ui */
 import { useRanger } from '@sleekstack/ranger'
 import { useLocal, useRef } from '@sleekstack/ui'
 import { shell } from './_messages'

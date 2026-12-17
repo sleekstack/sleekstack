@@ -1,4 +1,3 @@
-/** @jsxImportSource @sleekstack/ui */
 import { useLoader } from '@sleekstack/router'
 import { Image } from '@sleekstack/ui'
 import { Effect } from 'effect'

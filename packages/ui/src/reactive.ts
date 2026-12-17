@@ -392,7 +392,7 @@ const track = (
 type YieldedContext<Y> = Y extends Effect.Effect<any, any, infer R> ? R : never
 
 /**
- * `useEffect(fn, deps?)`, as in React: `fn` runs after the DOM of an instance's first run is committed and again when `deps` change (every run when
+ * `useEffect(fn, deps?)`: `fn` runs after the DOM of an instance's first run is committed and again when `deps` change (every run when
  * omitted; once for `[]`). Its returned cleanup runs before the next `fn` and when the instance is removed or the mount
  * disposed (not awaited). `fn` may be an Effect itself (or return one): it runs with the run's context in its own `Scope`
  * (`Effect.addFinalizer` / `acquireRelease` work), and is interrupted as the cleanup. A throw or failure goes to `onError`.
@@ -564,7 +564,7 @@ export function useDerivedAtom(source: any): Effect.Effect<Atom.Atom<any>, never
 }
 
 /**
- * `useRef(initial?)`, as in React: a `{ current }` box that is the same object on every run of the instance and that
+ * `useRef(initial?)`: a `{ current }` box that is the same object on every run of the instance and that
  * changing never re-runs it. Pass it as a host element's `ref` prop: `current` is the DOM element once it is attached
  * (before this commit's effects run) and `null` after it is removed. Takes a slot like `useLocal`, so call it unconditionally.
  */
@@ -590,7 +590,7 @@ export type BoundAction<R = never> = (event: ActionEvent) => Effect.Effect<void,
 const actionRuns = new WeakMap<Atom.Atom<any>, { run: (event: ActionEvent) => unknown; latest?: object }>()
 
 /**
- * `useAction(run)`, like React's `useActionState`: `[result, action]`. Pass `action` as a form's `action` prop; `result` is
+ * `useAction(run)`: `[result, action]`. Pass `action` as a form's `action` prop; `result` is
  * a `Result` atom of `run`'s outcome — `Initial`, `waiting` (the last value kept) while a run is in flight, then `Success`
  * or `Failure` (a typed failure, such as a Schema `SchemaError` from decoding `formData`). A failure is not reported to the
  * mount's `onError`. `run` is an Effect-returning or generator function; the newest closure runs. Takes a slot like `useLocal`.
@@ -673,7 +673,7 @@ interface OptimisticBox<A, C> {
 const optimisticViews = new WeakMap<Atom.Atom<any>, OptimisticBox<any, any>>()
 
 /**
- * `useOptimistic(source, apply)`, like React's: `[value, optimistic]`. `value` is an atom of `source` with every pending
+ * `useOptimistic(source, apply)`: `[value, optimistic]`. `value` is an atom of `source` with every pending
  * change applied by `apply`; `optimistic(change, effect)` shows `change` while `effect` runs and drops it when `effect`
  * ends, whether it succeeds, fails or is interrupted — before a `useAction` around it records the outcome. A new `source`
  * atom replaces the old one; the newest `apply` is used on the next recompute. Takes a slot like `useLocal`.

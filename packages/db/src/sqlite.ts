@@ -17,8 +17,31 @@ export type SqlError = SqlErrorClass
 /** A piece of SQL to put inside another query: a `sql` template, or one of its helpers such as `sql.and([...])`. */
 export type Fragment = Statement.Fragment
 
-/** A migration: an Effect over the database, run once. */
-export type Migration = Effect.Effect<void, unknown, Db>
+/** A migration: an Effect over the database, or a `function*` that yields Effects over it, run once. */
+export type Migration = Effectful<void, unknown, Db>
+
+/** An Effect, or a `function*` that yields Effects and returns `A`. */
+export type Effectful<A, E, R> = Effect.Effect<A, E, R> | (() => Effect.fn.Return<A, E, R>)
+
+/** The Effect an `Effectful` runs as: a `function*`'s `E` and `R` are read from what it yields. */
+export type EffectOf<T> =
+  T extends Effect.Effect<any, any, any>
+    ? T
+    : T extends () => Generator<infer Y, infer A, any>
+      ? Effect.Effect<
+          A,
+          Y extends Effect.Effect<any, infer E, any> ? E : never,
+          Y extends Effect.Effect<any, any, infer R> ? R : never
+        >
+      : never
+
+/** `e` as an Effect: a `function*` runs as `Effect.gen` runs it. A Tag is a function and an Effect, so it is asked first. */
+export const effectOf = <A, E, R>(e: Effectful<A, E, R>): Effect.Effect<A, E, R> =>
+  Effect.isEffect(e) ? e : Effect.gen(e)
+
+/** The Migrator's loader over `migrations`. */
+export const migrationLoader = (migrations: Readonly<Record<string, Migration>>) =>
+  Migrator.fromRecord(Object.fromEntries(Object.entries(migrations).map(([id, m]) => [id, effectOf(m)])))
 
 /** The options of `sqlite`. */
 export interface SqliteOptions {
@@ -157,7 +180,7 @@ export const sqlite = (options: SqliteOptions): Layer.Layer<Db, SqlError | Migra
     Effect.gen(function* () {
       const client = yield* makeSqlite(options.filename)
       if (options.migrations)
-        yield* Migrator.make({})({ loader: Migrator.fromRecord({ ...options.migrations }) }).pipe(
+        yield* Migrator.make({})({ loader: migrationLoader(options.migrations) }).pipe(
           Effect.provideService(Db, client),
         )
       return client

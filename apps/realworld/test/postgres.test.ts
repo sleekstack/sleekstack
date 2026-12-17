@@ -1,5 +1,5 @@
 // The Postgres cases drop all tables. Point CONDUIT_TEST_POSTGRES_URL only at a disposable test database.
-import { database, dropAllTables } from '@sleekstack/db'
+import { database, dropAllTables, type Migration } from '@sleekstack/db'
 import { runPending } from '@sleekstack/jobs'
 import { SentMail } from '@sleekstack/mail'
 import { Notifications } from '@sleekstack/notifications'
@@ -15,13 +15,26 @@ import type { EditorState } from '../modules/articles'
 import { checkCoverExport, checkPublishedCover, coverPaths, liveDimensions } from './cover-export'
 
 import { articleFactory } from '../modules/articles/services/factories'
-import { addComment, deleteComment, listComments } from '../modules/comments/services/comments'
+import { accessors } from '@sleekstack/start'
+import { Comments } from '../modules/comments/services/comments'
 import { userFactory } from '../modules/identity/services/factories'
 import { Db, DbLive, migrations } from '../modules/shared/services/db'
-import { follow, login, profile, register, unfollow, updateUser } from '../modules/identity/services/identity'
 import { articles } from './articles-effects'
-import { readCover, savedDraft, saveDraft } from '../modules/articles/services/drafts'
-import { actingAs, coverAuthors, testAppOn } from './support'
+import { readCover } from '../modules/articles/services/drafts'
+import { actingAs, coverAuthors, testAppOn, drafts, identity, updateUser } from './support'
+
+const { list: listComments, add: addComment, delete: deleteComment } = accessors(Comments)
+
+const follow = identity.follow
+const login = identity.login
+const profile = identity.profile
+const register = identity.register
+const unfollow = identity.unfollow
+const savedDraft = drafts.saved
+const saveDraft = drafts.save
+
+// A Migration is an Effect or a `function*`.
+const migrate = (m: Migration) => (Effect.isEffect(m) ? m : Effect.gen(m))
 
 // Effect's default ConfigProvider snapshots the environment on first use, before the second Dialect runs.
 let httpDatabase = ':memory:'
@@ -56,12 +69,12 @@ describe.each([
         const sql = yield* Db
         if (dialect === 'Postgres') yield* dropAllTables
         const steps = Object.entries(migrations).sort(([a], [b]) => a.localeCompare(b))
-        for (const [, step] of steps.slice(0, 5)) yield* step
+        for (const [, step] of steps.slice(0, 5)) yield* migrate(step)
         yield* sql`INSERT INTO users (id,email,username,password_hash) VALUES (1,'a','a','h'),(2,'b','b','h')`
         yield* sql`INSERT INTO articles (slug,title,description,body,author_id,created_at,updated_at) VALUES ('old','t','d','b',1,'','')`
         yield* sql`INSERT INTO drafts VALUES (1,'old','mine','','','[]',''),(2,'old','foreign','','','[]',''),(1,'gone','gone','','','[]','')`
         expect(steps[5]?.[0]).toContain('article_covers')
-        yield* steps[5]![1]
+        yield* migrate(steps[5]![1])
         expect(yield* sql`SELECT cover_key FROM articles`).toEqual([{ cover_key: null }])
         const rows = yield* sql<{
           article_id: number | null
@@ -94,111 +107,105 @@ describe.each([
   const text = { title: 'Original', description: 'd', body: 'b', tagList: ['travel'] }
   it.skipIf(!url)('publishes the acknowledged cover and keeps it on plain edits and rename', async () => {
     const run = await scenario()
-    await run(
-      Effect.gen(function* () {
-        const { author, other, visitor } = yield* coverAuthors
-        const empty = yield* author(savedDraft(''))
-        expect(empty).toMatchObject({ revision: '', draft: null })
-        const plain = yield* other(articles.create(text))
-        expect(plain).not.toHaveProperty('coverUrl')
-        const saved = yield* author(saveDraft(empty, text, file))
-        const published = yield* author(articles.publishNew(text, saved))
-        expect(published.coverUrl).toMatch(/^\/covers\//)
-        expect((yield* author(savedDraft(''))).draft).toBeNull()
-        const renamed = yield* author(articles.update(published.slug, { title: 'Moved' }))
-        expect((yield* visitor(articles.get(renamed.slug))).coverUrl).toBe(published.coverUrl)
-        expect((yield* Effect.flip(visitor(articles.get(published.slug))))._tag).toBe('NotFound')
-        const edit = yield* other(savedDraft(plain.slug))
-        const staged = yield* other(saveDraft(edit, text, file))
-        expect((yield* other(articles.publishEdit(plain.slug, text, staged))).coverUrl).toMatch(/^\/covers\//)
-      }),
-    )
+    await run(function* () {
+      const { author, other, visitor } = yield* coverAuthors()
+      const empty = yield* author(savedDraft(''))
+      expect(empty).toMatchObject({ revision: '', draft: null })
+      const plain = yield* other(articles.create(text))
+      expect(plain).not.toHaveProperty('coverUrl')
+      const saved = yield* author(saveDraft(empty, text, file))
+      const published = yield* author(articles.publishNew(text, saved))
+      expect(published.coverUrl).toMatch(/^\/covers\//)
+      expect((yield* author(savedDraft(''))).draft).toBeNull()
+      const renamed = yield* author(articles.update(published.slug, { title: 'Moved' }))
+      expect((yield* visitor(articles.get(renamed.slug))).coverUrl).toBe(published.coverUrl)
+      expect((yield* Effect.flip(visitor(articles.get(published.slug))))._tag).toBe('NotFound')
+      const edit = yield* other(savedDraft(plain.slug))
+      const staged = yield* other(saveDraft(edit, text, file))
+      expect((yield* other(articles.publishEdit(plain.slug, text, staged))).coverUrl).toMatch(/^\/covers\//)
+    })
   })
 
   it.skipIf(!url)('accepts only one concurrent save for an acknowledged revision', async () => {
     const run = await scenario()
-    await run(
-      Effect.gen(function* () {
-        const { author } = yield* coverAuthors
-        const ref = yield* author(saveDraft(yield* author(savedDraft('')), text))
-        const results = yield* Effect.all(
-          [Effect.result(author(saveDraft(ref, text, file))), Effect.result(author(saveDraft(ref, text, 'remove')))],
-          { concurrency: 'unbounded' },
-        )
-        expect(results.map((r) => r._tag).sort()).toEqual(['Failure', 'Success'])
-        const current = yield* author(savedDraft(''))
-        for (const result of results) {
-          if (result._tag === 'Success') expect(current).toEqual(result.success)
-          else expect(result.failure._tag).toBe('DraftConflict')
-        }
-      }),
-    )
+    await run(function* () {
+      const { author } = yield* coverAuthors()
+      const ref = yield* author(saveDraft(yield* author(savedDraft('')), text))
+      const results = yield* Effect.all(
+        [Effect.result(author(saveDraft(ref, text, file))), Effect.result(author(saveDraft(ref, text, 'remove')))],
+        { concurrency: 'unbounded' },
+      )
+      expect(results.map((r) => r._tag).sort()).toEqual(['Failure', 'Success'])
+      const current = yield* author(savedDraft(''))
+      for (const result of results) {
+        if (result._tag === 'Success') expect(current).toEqual(result.success)
+        else expect(result.failure._tag).toBe('DraftConflict')
+      }
+    })
   })
 
   it.skipIf(!url)('retires only displaced covers and sizes, including retries, discard and delete', async () => {
     const run = await scenario()
-    await run(
-      Effect.gen(function* () {
-        const { author, other, visitor } = yield* coverAuthors
-        const storage = yield* Storage
-        const sql = yield* Db
-        const key = (url: string) => `article-images/${url.split('/').pop()}`
-        const bytes = (url: string) =>
-          Effect.gen(function* () {
-            const path = key(url)
-            const size = yield* storage.serve(new Request('http://x/?w=32'), path)
-            return [
-              Option.isSome(yield* storage.get(path)),
-              size.status,
-              Option.isSome(yield* storage.get(`_sized/32/${path}.webp`)),
-            ]
-          })
-        const present = [true, 200, true]
-        const absent = [false, 404, false]
-        const empty = yield* author(savedDraft(''))
-        const first = yield* author(saveDraft(empty, text, file))
-        const live = yield* author(articles.publishNew(text, first))
-        const control = yield* other(articles.publishNew(text, yield* other(saveDraft(empty, text, file))))
-        expect(yield* bytes(live.coverUrl!)).toEqual(present)
-        const edit = yield* author(savedDraft(live.slug))
-        const pending = yield* author(saveDraft(edit, text, file))
-        const preview = (state: typeof pending) => (state.cover.action === 'replace' ? state.cover.previewUrl : '')
-        expect(yield* bytes(preview(pending))).toEqual(present)
-        const next = yield* author(saveDraft(pending, text, file))
-        expect(yield* bytes(preview(pending))).toEqual(absent)
-        expect((yield* Effect.flip(author(saveDraft(pending, text, file))))._tag).toBe('DraftConflict')
-        expect((yield* Effect.flip(author(articles.publishEdit(live.slug, text, pending))))._tag).toBe('DraftConflict')
-        expect((yield* Effect.flip(author(articles.publishEdit(live.slug, { title: '' }, next))))._tag).toBe(
-          'ValidationError',
-        )
-        expect(yield* author(savedDraft(live.slug))).toEqual(next)
-        expect(yield* bytes(live.coverUrl!)).toEqual(present)
-        const replaced = yield* author(articles.publishEdit(live.slug, text, next))
-        expect(yield* bytes(live.coverUrl!)).toEqual(absent)
-        expect(yield* bytes(replaced.coverUrl!)).toEqual(present)
-        const proposed = yield* author(saveDraft(edit, text, file))
-        yield* author(saveDraft(proposed, undefined, 'discard')).pipe(
-          Effect.provideService(Storage, { ...storage, delete: () => Effect.die('disk offline') }),
-        )
-        expect(yield* sql`SELECT * FROM retired_covers`).toHaveLength(1)
-        const removal = yield* author(saveDraft(edit, text, 'remove'))
-        expect(yield* bytes(preview(proposed))).toEqual(absent)
-        expect(yield* bytes(replaced.coverUrl!)).toEqual(present)
-        expect(yield* author(articles.publishEdit(live.slug, text, removal))).not.toHaveProperty('coverUrl')
-        expect(yield* bytes(replaced.coverUrl!)).toEqual(absent)
-        const again = yield* author(articles.publishEdit(live.slug, text, yield* author(saveDraft(edit, text, file))))
-        const last = yield* author(saveDraft(edit, text, file))
-        const moved = yield* author(articles.update(live.slug, { title: 'Moved' }))
-        expect((yield* author(savedDraft(moved.slug))).cover).toEqual(last.cover)
-        expect((yield* Effect.flip(author(saveDraft(last, text, file))))._tag).toBe('NotFound')
-        yield* author(articles.delete(moved.slug))
-        expect(yield* bytes(again.coverUrl!)).toEqual(absent)
-        expect(yield* bytes(preview(last))).toEqual(absent)
-        yield* author(articles.create(text))
-        expect((yield* Effect.flip(author(saveDraft(edit, text, file))))._tag).toBe('DraftConflict')
-        expect(yield* bytes((yield* visitor(articles.get(control.slug))).coverUrl!)).toEqual(present)
-      }),
-    )
+    await run(function* () {
+      const { author, other, visitor } = yield* coverAuthors()
+      const storage = yield* Storage
+      const sql = yield* Db
+      const key = (url: string) => `article-images/${url.split('/').pop()}`
+      const bytes = (url: string) =>
+        Effect.gen(function* () {
+          const path = key(url)
+          const size = yield* storage.serve(new Request('http://x/?w=32'), path)
+          return [
+            Option.isSome(yield* storage.get(path)),
+            size.status,
+            Option.isSome(yield* storage.get(`_sized/32/${path}.webp`)),
+          ]
+        })
+      const present = [true, 200, true]
+      const absent = [false, 404, false]
+      const empty = yield* author(savedDraft(''))
+      const first = yield* author(saveDraft(empty, text, file))
+      const live = yield* author(articles.publishNew(text, first))
+      const control = yield* other(articles.publishNew(text, yield* other(saveDraft(empty, text, file))))
+      expect(yield* bytes(live.coverUrl!)).toEqual(present)
+      const edit = yield* author(savedDraft(live.slug))
+      const pending = yield* author(saveDraft(edit, text, file))
+      const preview = (state: typeof pending) => (state.cover.action === 'replace' ? state.cover.previewUrl : '')
+      expect(yield* bytes(preview(pending))).toEqual(present)
+      const next = yield* author(saveDraft(pending, text, file))
+      expect(yield* bytes(preview(pending))).toEqual(absent)
+      expect((yield* Effect.flip(author(saveDraft(pending, text, file))))._tag).toBe('DraftConflict')
+      expect((yield* Effect.flip(author(articles.publishEdit(live.slug, text, pending))))._tag).toBe('DraftConflict')
+      expect((yield* Effect.flip(author(articles.publishEdit(live.slug, { title: '' }, next))))._tag).toBe(
+        'ValidationError',
+      )
+      expect(yield* author(savedDraft(live.slug))).toEqual(next)
+      expect(yield* bytes(live.coverUrl!)).toEqual(present)
+      const replaced = yield* author(articles.publishEdit(live.slug, text, next))
+      expect(yield* bytes(live.coverUrl!)).toEqual(absent)
+      expect(yield* bytes(replaced.coverUrl!)).toEqual(present)
+      const proposed = yield* author(saveDraft(edit, text, file))
+      yield* author(saveDraft(proposed, undefined, 'discard')).pipe(
+        Effect.provideService(Storage, { ...storage, delete: () => Effect.die('disk offline') }),
+      )
+      expect(yield* sql`SELECT * FROM retired_covers`).toHaveLength(1)
+      const removal = yield* author(saveDraft(edit, text, 'remove'))
+      expect(yield* bytes(preview(proposed))).toEqual(absent)
+      expect(yield* bytes(replaced.coverUrl!)).toEqual(present)
+      expect(yield* author(articles.publishEdit(live.slug, text, removal))).not.toHaveProperty('coverUrl')
+      expect(yield* bytes(replaced.coverUrl!)).toEqual(absent)
+      const again = yield* author(articles.publishEdit(live.slug, text, yield* author(saveDraft(edit, text, file))))
+      const last = yield* author(saveDraft(edit, text, file))
+      const moved = yield* author(articles.update(live.slug, { title: 'Moved' }))
+      expect((yield* author(savedDraft(moved.slug))).cover).toEqual(last.cover)
+      expect((yield* Effect.flip(author(saveDraft(last, text, file))))._tag).toBe('NotFound')
+      yield* author(articles.delete(moved.slug))
+      expect(yield* bytes(again.coverUrl!)).toEqual(absent)
+      expect(yield* bytes(preview(last))).toEqual(absent)
+      yield* author(articles.create(text))
+      expect((yield* Effect.flip(author(saveDraft(edit, text, file))))._tag).toBe('DraftConflict')
+      expect(yield* bytes((yield* visitor(articles.get(control.slug))).coverUrl!)).toEqual(present)
+    })
   })
 
   it.skipIf(!url)(
@@ -256,7 +263,7 @@ describe.each([
             const response = await get(path, session)
             expect(response.status, path).toBe(200)
             const body = await response.text()
-            expect(body).not.toMatch(/draft-covers|article-images|previewUrl|cover_action/)
+            expect(body).not.toMatch(/draft-covers|article-images|previewUrl|cover_action|coverAction/)
             if (secret) expect(body).not.toContain(secret)
             if (session && !path.startsWith('/api'))
               expect(response.headers.get('cache-control')).toBe('private, no-store')
@@ -460,60 +467,56 @@ describe.each([
 
   it.skipIf(!url)('keeps comment ownership and follow status across account edits', async () => {
     const run = await scenario()
-    await run(
-      Effect.gen(function* () {
-        const { author, other, visitor } = yield* coverAuthors
-        const { slug } = yield* author(articles.create(text))
-        const comment = yield* other(addComment(slug, { body: "It's readable" }))
-        yield* author(follow('reader'))
-        yield* other(updateUser({ username: 'Editor', bio: 'New bio', password: '' }))
-        const [row] = yield* author(listComments(slug))
-        expect(row).toEqual({
-          ...comment,
-          author: { username: 'Editor', bio: 'New bio', image: null, following: true },
-        })
-        yield* author(unfollow('editor'))
-        expect(yield* author(listComments(slug))).toEqual(yield* visitor(listComments(slug)))
-        expect((yield* Effect.flip(author(deleteComment(slug, comment.id))))._tag).toBe('Forbidden')
-        yield* other(deleteComment(slug, comment.id))
-        expect(yield* visitor(listComments(slug))).toEqual([])
-      }),
-    )
+    await run(function* () {
+      const { author, other, visitor } = yield* coverAuthors()
+      const { slug } = yield* author(articles.create(text))
+      const comment = yield* other(addComment(slug, { body: "It's readable" }))
+      yield* author(follow('reader'))
+      yield* other(updateUser({ username: 'Editor', bio: 'New bio', password: '' }))
+      const [row] = yield* author(listComments(slug))
+      expect(row).toEqual({
+        ...comment,
+        author: { username: 'Editor', bio: 'New bio', image: null, following: true },
+      })
+      yield* author(unfollow('editor'))
+      expect(yield* author(listComments(slug))).toEqual(yield* visitor(listComments(slug)))
+      expect((yield* Effect.flip(author(deleteComment(slug, comment.id))))._tag).toBe('Forbidden')
+      yield* other(deleteComment(slug, comment.id))
+      expect(yield* visitor(listComments(slug))).toEqual([])
+    })
   })
 
   it.skipIf(!url)('creates and reads a tagged article, favorited, followed and commented', async () => {
     const run = testRunner(testAppOn(url!))
     if (dialect === 'Postgres') await run(dropAllTables)
-    const result = await run(
-      Effect.gen(function* () {
-        const ann = yield* userFactory.create({ username: 'Ann' })
-        const bob = yield* userFactory.create({ username: 'bob' })
-        // Logins and profile lookups ignore case in both dialects.
-        yield* login({ email: ann.email.toUpperCase(), password: 'password' })
-        yield* actingAs(bob.token)(follow('ANN'))
-        const first = yield* actingAs(ann.token)(articleFactory.create({ title: 'Same', tagList: ['b', 'a'] }))
-        const second = yield* actingAs(ann.token)(articleFactory.create({ title: 'Same', tagList: [] }))
-        yield* actingAs(bob.token)(articles.favorite(first.slug))
-        yield* actingAs(bob.token)(addComment(first.slug, { body: 'Nice' }))
-        const tagged = yield* actingAs(bob.token)(articles.list({ tag: 'a' }))
-        return {
-          slugs: [first.slug, second.slug],
-          tagged: tagged.articles.map((a) => [a.slug, a.tagList, a.favorited, a.favoritesCount, a.author.following]),
-          count: tagged.articlesCount,
-          untagged: (yield* actingAs(undefined)(articles.get(second.slug))).tagList,
-          comments: (yield* actingAs(bob.token)(listComments(first.slug))).map((c) => [c.body, c.author.following]),
-          following: (yield* actingAs(bob.token)(profile('ann'))).following,
-          // The queued welcome mails and the follow and comment notifications, run by the queue in the same database.
-          jobs: yield* runPending,
-          mails: (yield* SentMail).length,
-          unread: yield* Effect.flatMap(Effect.zip(Db, Notifications), ([sql, n]) =>
-            Effect.flatMap(sql<{ id: number }>`SELECT id FROM users WHERE username = 'Ann'`, ([row]) =>
-              n.unread(row!.id),
-            ),
+    const result = await run(function* () {
+      const ann = yield* userFactory.create({ username: 'Ann' })
+      const bob = yield* userFactory.create({ username: 'bob' })
+      // Logins and profile lookups ignore case in both dialects.
+      yield* login({ email: ann.email.toUpperCase(), password: 'password' })
+      yield* actingAs(bob.token)(follow('ANN'))
+      const first = yield* actingAs(ann.token)(articleFactory.create({ title: 'Same', tagList: ['b', 'a'] }))
+      const second = yield* actingAs(ann.token)(articleFactory.create({ title: 'Same', tagList: [] }))
+      yield* actingAs(bob.token)(articles.favorite(first.slug))
+      yield* actingAs(bob.token)(addComment(first.slug, { body: 'Nice' }))
+      const tagged = yield* actingAs(bob.token)(articles.list({ tag: 'a' }))
+      return {
+        slugs: [first.slug, second.slug],
+        tagged: tagged.articles.map((a) => [a.slug, a.tagList, a.favorited, a.favoritesCount, a.author.following]),
+        count: tagged.articlesCount,
+        untagged: (yield* actingAs(undefined)(articles.get(second.slug))).tagList,
+        comments: (yield* actingAs(bob.token)(listComments(first.slug))).map((c) => [c.body, c.author.following]),
+        following: (yield* actingAs(bob.token)(profile('ann'))).following,
+        // The queued welcome mails and the follow and comment notifications, run by the queue in the same database.
+        jobs: yield* runPending,
+        mails: (yield* SentMail).length,
+        unread: yield* Effect.flatMap(Effect.zip(Db, Notifications), ([sql, n]) =>
+          Effect.flatMap(sql<{ id: number }>`SELECT id FROM users WHERE username = 'Ann'`, ([row]) =>
+            n.unread(row!.id),
           ),
-        }
-      }),
-    )
+        ),
+      }
+    })
     expect(result).toEqual({
       slugs: ['same', 'same-2'],
       tagged: [['same', ['a', 'b'], true, 1, true]],

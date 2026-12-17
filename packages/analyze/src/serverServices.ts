@@ -93,14 +93,44 @@ const writesAny = (sig: ts.SignatureDeclaration) =>
   [...(sig.typeParameters ?? []), ...sig.parameters.map((p) => p.type), sig.type].some((n) => n && hasAny(n))
 const isAny = (t: ts.Type) => !!(t.flags & ts.TypeFlags.Any)
 
+// shortcut: `getUnionType` is the checker's internal API (there since TypeScript 2); replace it if a release drops it.
+const unionOf = (checker: ts.TypeChecker, types: readonly ts.Type[]): ts.Type =>
+  (checker as unknown as { getUnionType(types: readonly ts.Type[]): ts.Type }).getUnionType(types)
+
+/**
+ * `A`, `E` and `R` of an inferred `function*` return type `Generator<Y, A, N>`: `E` and `R` are the unions of each
+ * yielded Effect's, as `Effect.gen` reads them. Undefined when it is not a `Generator` or yields a non-Effect.
+ */
+const generatorTypes = (t: ts.Type, checker: ts.TypeChecker): readonly ts.Type[] | undefined => {
+  if (t.getSymbol()?.getName() !== 'Generator') return undefined
+  const [yielded, success] = checker.getTypeArguments(t as ts.TypeReference)
+  if (!yielded || !success) return undefined
+  const effects = membersOf(yielded).map((m) =>
+    libId(m.aliasSymbol ?? m.getSymbol(), checker) === EFFECT ? checker.getTypeArguments(m as ts.TypeReference) : [],
+  )
+  if (effects.some((args) => args.length < 3)) return undefined
+  return [
+    success,
+    unionOf(
+      checker,
+      effects.map((a) => a[1]!),
+    ),
+    unionOf(
+      checker,
+      effects.map((a) => a[2]!),
+    ),
+  ]
+}
+
 /**
  * The signature reader Controller and RPC methods share: `sig` as written, one parameter or none,
- * no `any`, returning a written `Effect.Effect<A, E, R>`, or, for a generator method of a class, a written `Gen<A, E, R>`
- * (`E` and `R` default to `never`). With `returns: 'optional'` an Effect return type may be left out: the inferred one
- * must still be an Effect, and there is no success Schema. With `returns: 'inferred'` the success Schema is read from
- * the inferred `A` instead: the same Schema encodes it on the server and decodes it in the client, so its structural
- * type is the wire's. A refusal is `Unreadable` (the method's shape) or
- * `NotSerializable`.
+ * no `any`, returning a written `Effect.Effect<A, E, R>`, or, for a generator (a class's generator method or a
+ * `function*`), a written `Gen<A, E, R>` (`E` and `R` default to `never`). With `returns: 'optional'` the return type
+ * of a function or a `function*` may be left out: the inferred one must still be an Effect, or a `Generator` of Effects
+ * (`E` and `R` read from what it yields, as `Effect.gen` reads them), and there is no success Schema. With
+ * `returns: 'inferred'` the success Schema is read from the inferred `A` instead: the same Schema encodes it on the
+ * server and decodes it in the client, so its structural type is the wire's. A class's generator method writes its
+ * `Gen` either way. A refusal is `Unreadable` (the method's shape) or `NotSerializable`.
  */
 export function readSignature(
   ctx: SignatureContext,
@@ -133,14 +163,20 @@ export function readSignature(
   const input = param ? checker.getTypeAtLocation(param) : undefined
   const at = sig.type ?? sig
   let types: readonly (ts.Type | undefined)[]
-  if (ts.isMethodDeclaration(sig) && sig.asteriskToken) {
-    // A generator method's `Gen<A, E, R>` is read from its written type arguments: the type it names is a `Generator`.
+  const generator =
+    (ts.isMethodDeclaration(sig) || ts.isFunctionDeclaration(sig) || ts.isFunctionExpression(sig)) &&
+    !!sig.asteriskToken
+  const writeGen =
+    'does not return a written `Gen<A, E, R>`; write the return type `Gen<A, E, R>` imported from `@sleekstack/start`'
+  if (generator && !sig.type && !ts.isMethodDeclaration(sig)) {
+    const inferred = checker.getSignatureFromDeclaration(sig)
+    const read = inferred && generatorTypes(checker.getReturnTypeOfSignature(inferred), checker)
+    if (!read) return new Unreadable(at, 'yields something other than an Effect')
+    types = read
+  } else if (generator) {
+    // A generator's `Gen<A, E, R>` is read from its written type arguments: the type it names is a `Generator`.
     const gen = sig.type && genOf(sig.type, checker)
-    if (!gen)
-      return new Unreadable(
-        at,
-        'does not return a written `Gen<A, E, R>`; write the return type `Gen<A, E, R>` imported from `@sleekstack/start`',
-      )
+    if (!gen) return new Unreadable(at, writeGen)
     const [a, e, r] = gen.typeArguments ?? []
     types = [a, e, r].map((n) => (n ? checker.getTypeFromTypeNode(n) : checker.getNeverType()))
   } else {
@@ -170,6 +206,37 @@ export function readSignature(
   return schema instanceof NotSerializable || schema instanceof Unreadable
     ? schema
     : { input, success, error, requires, schema }
+}
+
+/**
+ * The types of a Controller Method a class inherits from a generic view, read as `readSignature` reads a written one:
+ * its one input and its `Gen<A, E, R>`. `cls` is the inheriting class, where a refusal points.
+ */
+export function readInherited(
+  ctx: SignatureContext,
+  cls: ts.ClassLikeDeclaration,
+  method: ts.Signature,
+  accept: Accept,
+): MethodSignature | Unreadable | NotSerializable {
+  const { checker } = ctx
+  const [param, extra] = method.parameters
+  if (extra) return new Unreadable(cls, 'inherits a method that takes more than one parameter')
+  const input = param ? checker.getTypeOfSymbol(param) : undefined
+  const types = generatorTypes(checker.getReturnTypeOfSignature(method), checker)
+  if (!types) return new Unreadable(cls, 'inherits a method that does not return a `Gen<A, E, R>`')
+  const [success, error, requires] = types as [ts.Type, ts.Type, ts.Type]
+  if ([input, success, error, requires].some((t) => t && isAny(t)))
+    return new Unreadable(cls, 'inherits a method typed with `any`; write out the types of its definition')
+  const refused = input && accept.input?.(input)
+  if (refused) return new Unreadable(cls, refused)
+  const schema = methodSchema(
+    { ...ctx, serverOnly: (file) => isServerOnly(file, ctx) },
+    { input, success, error: accept.errors === 'any' ? undefined : error, written: cls },
+  )
+  // With no written signature, the success Schema is always read.
+  return schema instanceof NotSerializable || schema instanceof Unreadable
+    ? schema
+    : { input, success, error, requires, schema: schema as MethodSchema<TypeSchema> }
 }
 
 /** `n`'s location, its file relative to `root`. */

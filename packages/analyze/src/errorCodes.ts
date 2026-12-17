@@ -95,7 +95,7 @@ export const ERROR_CODES: Readonly<Record<AnalyzeCode, ErrorHelp>> = {
     docs: FILES,
   },
   ControllerMethodShape: {
-    rule: 'A Controller method is a named export GET, HEAD, POST, PUT, PATCH, DELETE or OPTIONS: a function of one object `{ params?, query?, body? }` (body only on POST, PUT, PATCH, DELETE) returning an Effect, no `any`; params and query decode from strings. Or the default export is one class extending `Controller(...)` directly, its HTTP-named members generator methods with a written `Gen`, beside no named method.',
+    rule: 'A Controller method is a named export GET, HEAD, POST, PUT, PATCH, DELETE or OPTIONS: a function of one object `{ params?, query?, body? }` (body only on POST, PUT, PATCH, DELETE), a `function*` (its written return type a `Gen`) or a function returning an Effect, no `any`; params and query decode from strings. Or the default export is one class extending `Controller(...)` directly, its HTTP-named members generator methods with a written `Gen`, or extending a generic view (`viewSet`, `CollectionView`, `DetailView`), beside no named method.',
     fix: [
       'Name the export in capitals (`GET`, not `get`), or give a helper another name',
       'Take one object with only params, query and body',

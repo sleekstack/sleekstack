@@ -73,7 +73,7 @@ describe('migrationsFrom and dropAllTables', () => {
     })
     const left = await run(
       Effect.gen(function* () {
-        yield* seed({ '0001_a': Effect.void })
+        yield* seed({ *'0001_a'() {} })
         yield* dropAllTables
         return yield* Effect.flatMap(Db, (sql) => sql`SELECT name FROM sqlite_master WHERE type = 'table'`)
       }),

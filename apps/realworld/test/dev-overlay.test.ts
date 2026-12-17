@@ -424,7 +424,7 @@ it(
     inject(
       dir,
       'modules/articles/services/articles.ts',
-      'const selection = selectArticles(',
+      'const selection = this.articles.selectArticles(',
       `yield* Effect.sleep(100)\n  yield* Effect.die(new Error('overlay-secret-late'))`,
     )
     execFileSync(join(dir, 'node_modules/.bin/sleekstack'), ['build'], { cwd: dir, timeout: 150000 })

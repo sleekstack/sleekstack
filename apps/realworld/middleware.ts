@@ -17,11 +17,9 @@ const login = middleware(
 )
 
 // Browser navigations still need the guarded layout's signedIn Loader.
-export default middleware((request, base = '') =>
-  Effect.gen(function* () {
-    const locale = yield* Locale
-    const decided = locale ? { headers: { 'content-language': locale } } : language.middleware(request, base)
-    if (decided instanceof Response) return decided
-    return (yield* login(request, base)) ?? decided
-  }),
-)
+export default middleware(function* (request, base = '') {
+  const locale = yield* Locale
+  const decided = locale ? { headers: { 'content-language': locale } } : language.middleware(request, base)
+  if (decided instanceof Response) return decided
+  return (yield* login(request, base)) ?? decided
+})

@@ -1,4 +1,4 @@
-import { absoluteUrl, notFound, redirect } from '@sleekstack/router'
+import { absoluteUrl, NotFound as RouteNotFound, notFound, redirect } from '@sleekstack/router'
 import { Effect, Schema, SchemaTransformation } from 'effect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -265,13 +265,14 @@ describe('Controller encode', () => {
       [410, ''],
       [500, ''],
     ])
-    expect([statusOf(new Gone()), statusOf(Gone), statusOf(new Plain()), statusOf('x'), statusOf(null)]).toEqual([
-      410,
-      410,
-      undefined,
-      undefined,
-      undefined,
-    ])
+    expect([
+      statusOf(new Gone()),
+      statusOf(Gone),
+      statusOf(new RouteNotFound()),
+      statusOf(new Plain()),
+      statusOf('x'),
+      statusOf(null),
+    ]).toEqual([410, 410, 404, undefined, undefined, undefined])
   })
 
   it('an encode failure is a defect: logged, and an empty 500', async () => {

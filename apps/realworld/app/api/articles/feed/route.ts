@@ -1,14 +1,15 @@
-import { Controller, type Gen } from '@sleekstack/start'
-import type { Unauthorized, ValidationError } from '../../../../errors'
-import type { ArticleList } from '../../../../modules/articles'
-import type { Viewer } from '../../../../modules/identity'
+import { accessors, CollectionView } from '@sleekstack/start'
+import { Effect } from 'effect'
+import type { Article } from '../../../../modules/articles'
 import { Articles } from '../../../../modules/articles/services/articles'
 
-export default class extends Controller({ articles: Articles }) {
-  /** Articles by the authors the signed-in viewer follows, newest first. A static route, so never an article's slug. */
-  *GET(input: {
-    readonly query: { readonly limit?: string; readonly offset?: string }
-  }): Gen<typeof ArticleList.Type, Unauthorized | ValidationError, Viewer> {
-    return yield* this.articles.feed(input.query)
-  }
-}
+const articles = accessors(Articles)
+
+/** `/api/articles/feed`. A static route, so never an article's slug. */
+export default class extends CollectionView({
+  name: ['article', 'articles'],
+  serialize: (article: Article) => article,
+  /** Articles by the authors the signed-in viewer follows, newest first. */
+  list: ({ query }: { readonly query: { readonly limit?: string; readonly offset?: string } }) =>
+    Effect.map(articles.feed(query), (page) => ({ rows: page.articles, count: page.articlesCount })),
+}) {}
