@@ -11,7 +11,6 @@ import {
   ArticleDraft,
   type DraftRef,
   type EditorState,
-  pushWritten,
   useArticle,
   validateNewArticle,
   validateUpdateArticle,
@@ -141,11 +140,11 @@ const Editor = function* ({ article, saved }: { article: Article | null; saved: 
           }),
         })
         return yield* Effect.tap(api.update({ slug: baseline.slug, article: dto, editor }), (a) =>
-          pushWritten(a, baseline.slug),
+          Article.acknowledge(a, { previous: baseline.slug }),
         )
       }
       const dto = yield* validateNewArticle(fields)
-      return yield* Effect.tap(api.create({ ...dto, editor }), pushWritten)
+      return yield* Effect.tap(api.create({ ...dto, editor }), (a) => Article.acknowledge(a))
     }).pipe(
       Effect.tapError((error) =>
         Effect.sync(() => {

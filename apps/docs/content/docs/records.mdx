@@ -141,7 +141,7 @@ Loaders and lists push their own results, so the `find` rule cannot order those 
 - `evictAll(keep)` empties every Record of the type but the kept ids, and forgets their writes, for a change of signed-in user.
 - `use(value)` reads the Record of `value`'s id in a Component, falling back to `value` itself.
 
-The [article page](/docs/ui#local-state-and-actions) and [My articles](/docs/table#my-articles) call `Article.delete` and then retire each slug the server confirmed. The articles module names these steps for its pages:
+The [article page](/docs/ui#local-state-and-actions) and [My articles](/docs/table#my-articles) call `Article.delete` and then `Article.retire` for each slug the server confirmed. Pages call these operations on the Record Type itself. The articles module adds only the steps that combine them, a list's load and a page's article:
 
 <include>../../../realworld/modules/articles/application/record.ts</include>
 

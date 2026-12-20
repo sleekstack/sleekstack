@@ -22,8 +22,8 @@ const { app } = await import('../server')
 const { pages: realworld } = await import('../app')
 const { AppLive, QueriesLive } = await import('../layers')
 const { Article, ArticleAdapter } = await import('../modules/articles')
-const { enter, loadArticles, pushWritten } = await import('../modules/articles/application/record')
-const { AccountRecord, ProfileRecord, enterProfiles, pushFollowed } = await import('../modules/identity')
+const { loadArticles } = await import('../modules/articles/application/record')
+const { AccountRecord, ProfileRecord } = await import('../modules/identity')
 const { stampLoad } = await import('@sleekstack/record')
 const { CommentRecord } = await import('../modules/comments')
 const { AccountAdapter } = await import('../modules/identity/domain/ports')
@@ -191,7 +191,7 @@ describe('the Article record with the app Store', () => {
     const favorited = () => Option.map(store.get(Article.atom('raced')), (a) => a.favorited)
     let answer!: (list: ArticleList) => void
     const loading = run(loadArticles(Effect.promise(() => new Promise<ArticleList>((r) => (answer = r)))))
-    await run(pushWritten({ ...article, favorited: true, favoritesCount: 1 }))
+    await run(Article.acknowledge({ ...article, favorited: true, favoritesCount: 1 }))
     answer({ articles: [article], articlesCount: 1 })
     await loading
     const older = favorited()
@@ -220,12 +220,12 @@ describe('the Article record with the app Store', () => {
     const load = () => run(stampLoad(Effect.succeed({ articles: [article], articlesCount: 1 })))
     const first = await load()
     const second = await load()
-    await run(pushWritten({ ...article, favorited: true, favoritesCount: 1 }))
-    await run(enter(first, first.articles))
-    await run(enter(second, second.articles))
+    await run(Article.acknowledge({ ...article, favorited: true, favoritesCount: 1 }))
+    await run(Article.enter(first, first.articles))
+    await run(Article.enter(second, second.articles))
     const kept = favorited()
     const reloaded = await load()
-    await run(enter(reloaded, reloaded.articles))
+    await run(Article.enter(reloaded, reloaded.articles))
     expect([kept, favorited()]).toEqual([Option.some(true), Option.some(false)])
   })
 
@@ -246,9 +246,10 @@ describe('the Article record with the app Store', () => {
     const articles = [old, { ...old, slug: 'new' }, { ...old, slug: 'other' }]
     const loaded = await Effect.runPromise(stampLoad(Effect.succeed({ articles })))
     await Effect.runPromise(
-      Effect.andThen(pushWritten({ ...old, slug: 'new', title: 'Saved' }, old.slug), enter(loaded, articles)).pipe(
-        Effect.provideService(Store, store),
-      ),
+      Effect.andThen(
+        Article.acknowledge({ ...old, slug: 'new', title: 'Saved' }, { previous: old.slug }),
+        Article.enter(loaded, articles),
+      ).pipe(Effect.provideService(Store, store)),
     )
     const title = (slug: string) => Option.getOrUndefined(store.get(Article.atom(slug)))?.title
     expect(articles.map((a) => title(a.slug))).toEqual([undefined, 'Saved', 'Old'])
@@ -264,12 +265,12 @@ describe('the Article record with the app Store', () => {
     const load = () => run(stampLoad(Effect.succeed({ ...ann })))
     const first = await load()
     const second = await load()
-    await run(pushFollowed({ ...ann, following: true }))
-    await run(enterProfiles(first, [first]))
-    await run(enterProfiles(second, [second]))
+    await run(ProfileRecord.acknowledge({ ...ann, following: true }))
+    await run(ProfileRecord.enter(first, [first]))
+    await run(ProfileRecord.enter(second, [second]))
     const kept = following()
     const reloaded = await load()
-    await run(enterProfiles(reloaded, [reloaded]))
+    await run(ProfileRecord.enter(reloaded, [reloaded]))
     expect([kept, following()]).toEqual([Option.some(true), Option.some(false)])
   })
 
@@ -284,7 +285,7 @@ describe('the Article record with the app Store', () => {
     const store = makeAtomStore()
     const articles = [gone, kept]
     const pending = await Effect.runPromise(stampLoad(Effect.succeed({ articles })))
-    await Effect.runPromise(Effect.provideService(enter(articles, articles), Store, store))
+    await Effect.runPromise(Effect.provideService(Article.enter(articles, articles), Store, store))
     const held = (slug: string) => Option.isSome(store.get(Article.atom(slug)))
     expect(articles.map((a) => held(a.slug))).toEqual([true, true])
 
@@ -309,7 +310,7 @@ describe('the Article record with the app Store', () => {
     await flush()
     expect(document.querySelector('.my-articles .error-messages li')?.textContent).toBe('article is not yours')
     expect(articles.map((a) => held(a.slug))).toEqual([false, true])
-    await Effect.runPromise(Effect.provideService(enter(pending, articles), Store, store))
+    await Effect.runPromise(Effect.provideService(Article.enter(pending, articles), Store, store))
     expect(articles.map((a) => held(a.slug))).toEqual([false, true])
   })
 

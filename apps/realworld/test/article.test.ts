@@ -30,7 +30,7 @@ const { pages } = await import('../app')
 const { AppLive, QueriesLive } = await import('../layers')
 const { ProfileRecord } = await import('../modules/identity')
 const { CommentRecord } = await import('../modules/comments')
-const { Article, pushWritten } = await import('../modules/articles')
+const { Article } = await import('../modules/articles')
 const { default: ServerServicesLive } = await import('virtual:sleek/server')
 
 /** Every function the browser calls, by id. */
@@ -997,7 +997,9 @@ describe('editor', () => {
       await hover('.article-meta a.btn')
       const written = Option.getOrThrow(store.get(Article.atom(slug)))
       await act(() =>
-        Effect.runPromise(Effect.provideService(pushWritten({ ...written, body: 'pushed body' }), Store, store)),
+        Effect.runPromise(
+          Effect.provideService(Article.acknowledge({ ...written, body: 'pushed body' }), Store, store),
+        ),
       )
       await click('.article-meta a.btn')
       expect([location.pathname, $<HTMLTextAreaElement>('textarea')!.value]).toEqual([`/editor/${slug}`, 'pushed body'])

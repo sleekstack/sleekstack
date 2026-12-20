@@ -2,7 +2,7 @@ import { makeAtomStore } from '@sleekstack/core'
 import { Store } from '@sleekstack/ui'
 import { Effect, Option, Schema } from 'effect'
 import { expect, it } from 'vitest'
-import { Comment, CommentRecord, evictComments, pushComment, validateNewComment } from '../modules/comments'
+import { Comment, CommentRecord, pushComment, validateNewComment } from '../modules/comments'
 import {
   Account,
   AccountRecord,
@@ -88,7 +88,7 @@ it('pushes and evicts a Comment Record by its numeric id without a find operatio
     expect(CommentRecord).not.toHaveProperty('find')
     expect(Effect.runSync(Effect.provideService(pushComment(comment), Store, store))).toEqual(comment)
     expect(store.get(held)).toEqual(Option.some(comment))
-    Effect.runSync(Effect.provideService(evictComments, Store, store))
+    Effect.runSync(Effect.provideService(CommentRecord.evictAll(), Store, store))
     expect(store.get(held)).toEqual(Option.none())
   } finally {
     await store.dispose()

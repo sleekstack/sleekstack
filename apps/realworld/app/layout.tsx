@@ -2,8 +2,8 @@ import type { AtomStore } from '@sleekstack/core'
 import { Link, type Metadata, useLoader } from '@sleekstack/router'
 import { type Child, Store } from '@sleekstack/ui'
 import { Effect } from 'effect'
-import { evictArticles } from '../modules/articles'
-import { evictComments } from '../modules/comments'
+import { Article } from '../modules/articles'
+import { CommentRecord } from '../modules/comments'
 import { type Account, Avatar, avatarMode, evictIdentity } from '../modules/identity'
 import { LiveUnread } from '../modules/shared/live'
 import { unread, viewer } from '../modules/shared/loaders'
@@ -26,7 +26,7 @@ const evictForViewer = (user: Account | null) =>
     shownViewer.set(store, name)
     return last === undefined || last === name
       ? Effect.void
-      : Effect.all([evictArticles, evictComments, evictIdentity(name)], { discard: true })
+      : Effect.all([Article.evictAll(), CommentRecord.evictAll(), evictIdentity(name)], { discard: true })
   })
 
 const profileHref = (username: string) => `/profile/${encodeURIComponent(username)}`

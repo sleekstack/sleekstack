@@ -8,7 +8,6 @@ import {
   type ArticleAdapter,
   ArticlePreview,
   ArticlePreviews,
-  enter,
   loadArticles,
   type Toggle,
   useStaleArticleLists,
@@ -61,7 +60,7 @@ export const InfiniteFeed = function* ({ source, published }: { source: ArticleS
   const key = `${published.since ?? ''}${OPEN}${published.until ?? ''}`
   const wanted = yield* useRef<string>(null)
   wanted.current = key
-  if (first._tag === 'Success') yield* enter(first.success, first.success.articles)
+  if (first._tag === 'Success') yield* Article.enter(first.success, first.success.articles)
   const own = loaded.key === key ? loaded : { key, more: [], total: null }
   const head = key === OPEN && first._tag === 'Success' ? first.success.articles : []
   // The kept pages after a fresh first page: an article published since moves the first page's last ones into them.

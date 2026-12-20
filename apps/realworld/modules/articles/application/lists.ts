@@ -2,8 +2,8 @@ import { effectFn, QueryClientTag } from '@sleekstack/query'
 import { useQuery } from '@sleekstack/query/ui'
 import { Store } from '@sleekstack/ui'
 import { Effect } from 'effect'
-import type { ArticleList } from '../domain/record'
-import { enter, loadArticles } from './record'
+import { Article, type ArticleList } from '../domain/record'
+import { loadArticles } from './record'
 
 // The cache key lives here only: the reads and the invalidation after a favorite cannot drift apart.
 const KEY = 'articles'
@@ -27,7 +27,7 @@ export const useArticleList = <E>(
 ) =>
   Effect.gen(function* () {
     const store = yield* Store
-    if (initial) yield* enter(initial, initial.articles)
+    if (initial) yield* Article.enter(initial, initial.articles)
     return yield* useQuery<ArticleList, E>({
       queryKey: [KEY, identity.path, identity.page, identity.viewer],
       queryFn: effectFn(Effect.provideService(loadArticles(fetch), Store, store)),

@@ -1,6 +1,6 @@
 // The articles module's public API: what other modules may import.
 export { type ListIdentity, useArticleList, useStaleArticleLists } from './application/lists'
-export { enter, evictArticles, loadArticles, pushDeleted, pushWritten, useArticle } from './application/record'
+export { loadArticles, useArticle } from './application/record'
 export { ArticlePublished } from './domain/events'
 export {
   Article,

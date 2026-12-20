@@ -3,7 +3,7 @@ import { useAction, useFormStatus } from '@sleekstack/ui'
 import { formPost } from '@sleekstack/start/client'
 import { Effect } from 'effect'
 import { IdentityApi } from 'virtual:sleek/rpc'
-import { Avatar, enterProfiles, type Profile, pushFollowed, useProfileRecord } from '../../modules/identity'
+import { Avatar, type Profile, ProfileRecord } from '../../modules/identity'
 import { type ArticleSource, authoredArticles, favoritedArticles, profile, viewer } from '../../modules/shared/loaders'
 import { ArticleFeed } from '../_home'
 import { tasks } from '../_messages'
@@ -18,7 +18,9 @@ const Follow = function* ({ user, signedIn }: { user: Profile; signedIn: boolean
   const api = yield* IdentityApi
   const { t } = yield* tasks.use
   const [result, run] = yield* useAction(() =>
-    Effect.flatMap((user.following ? api.unfollow : api.follow)({ username: user.username }), pushFollowed),
+    Effect.flatMap((user.following ? api.unfollow : api.follow)({ username: user.username }), (p) =>
+      ProfileRecord.acknowledge(p),
+    ),
   )
   const { pending } = yield* useFormStatus(result)
   const style = `btn btn-sm action-btn ${user.following ? 'btn-secondary' : 'btn-outline-secondary'}`
@@ -56,8 +58,8 @@ const ProfileView = function* ({ favorites }: { favorites: boolean }) {
   const shown = yield* Effect.result(useLoader(profile))
   const me = yield* Effect.orElseSucceed(useLoader(viewer), () => null)
   if (shown._tag === 'Failure') return <div class="container page">The profile could not be loaded: try again.</div>
-  yield* enterProfiles(shown.success, [shown.success])
-  const user = yield* useProfileRecord(shown.success)
+  yield* ProfileRecord.enter(shown.success, [shown.success])
+  const user = yield* ProfileRecord.use(shown.success)
   const source: ArticleSource = favorites ? favoritedArticles : authoredArticles
   return (
     <div class="profile-page">

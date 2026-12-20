@@ -3,11 +3,11 @@ import { Link, useLoader } from '@sleekstack/router'
 import { Image, useAction, useAtomValue, useFormStatus, useLocal, useSetAtom } from '@sleekstack/ui'
 import { formPost } from '@sleekstack/start/client'
 import { Effect, Option, Result } from 'effect'
-import { Article, enter, FavoriteButton, markdown, pushDeleted, type Toggle } from '../../../modules/articles'
+import { Article, FavoriteButton, markdown, type Toggle } from '../../../modules/articles'
 import { ArticlesApi, CommentsApi } from 'virtual:sleek/rpc'
 import { validationError } from '../../../errors'
 import { type Comment, CommentRecord, enterComments, pushComment } from '../../../modules/comments'
-import { type Account, Avatar, enterProfiles, useProfileRecord } from '../../../modules/identity'
+import { type Account, Avatar, ProfileRecord } from '../../../modules/identity'
 import { ErrorList, errorsOf, postedErrors, toHome } from '../../../modules/shared/form'
 import { comments, reading, viewer } from '../../../modules/shared/loaders'
 import { ArticleViews } from '../../_article-views'
@@ -19,7 +19,7 @@ const profileHref = (username: string) => `/profile/${encodeURIComponent(usernam
 /** The author's Edit and Delete buttons; a delete lands on `/`. */
 const OwnerActions = function* ({ slug }: { slug: string }) {
   const { t, failure } = yield* useTask
-  const [deleted, remove] = yield* useAction(() => Effect.andThen(Article.delete(slug), pushDeleted(slug)))
+  const [deleted, remove] = yield* useAction(() => Effect.andThen(Article.delete(slug), Article.retire(slug)))
   const { pending } = yield* useFormStatus(deleted)
   const outcome = yield* useAtomValue(deleted)
   return (
@@ -43,7 +43,7 @@ const ArticleMeta = function* ({ article, me }: { article: Article; me: Account 
   const toggle: Toggle | null = me
     ? (a) => (a.favorited ? api.unfavorite({ slug: a.slug }) : api.favorite({ slug: a.slug }))
     : null
-  const author = yield* useProfileRecord(article.author)
+  const author = yield* ProfileRecord.use(article.author)
   const { date } = yield* useTask
   return (
     <div class="article-meta">
@@ -234,11 +234,11 @@ const ArticleView = function* () {
   const snapshot = yield* useLoader(reading)
   const a = snapshot.article
   const me = yield* Effect.orElseSucceed(useLoader(viewer), () => null)
-  yield* enter(snapshot, [a])
+  yield* Article.enter(snapshot, [a])
   const listed = yield* Effect.result(useLoader(comments))
   // The byline's and the comments' authors in one entry: the article's load orders them against follows.
   const commenters = Result.getOrElse(listed, () => []).map((c) => c.author)
-  yield* enterProfiles(snapshot, [a.author, ...commenters])
+  yield* ProfileRecord.enter(snapshot, [a.author, ...commenters])
   return (
     <div class="article-page">
       <div class="banner">

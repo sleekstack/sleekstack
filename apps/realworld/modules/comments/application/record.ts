@@ -6,6 +6,3 @@ export const pushComment = (comment: Comment) => Effect.orDie(CommentRecord.push
 
 /** Pushes `loaded`, a page's comments, once per Store: a re-render never undoes a delete's evict. */
 export const enterComments = (loaded: ReadonlyArray<Comment>) => CommentRecord.enter(loaded, loaded)
-
-/** Evicts every Comment record in the Store. */
-export const evictComments = CommentRecord.evictAll()

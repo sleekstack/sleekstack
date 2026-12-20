@@ -1,7 +1,6 @@
 import { Link } from '@sleekstack/router'
 import { useAction, useAtomValue, useDerivedAtom, useFormStatus, useOptimistic } from '@sleekstack/ui'
 import { Effect, Option } from 'effect'
-import { pushWritten, useArticleRecord } from '../application/record'
 import { Article } from '../domain/record'
 import { Avatar } from '../../identity'
 import { previewMessages } from './messages'
@@ -27,7 +26,10 @@ const favorited = (a: Article, on: boolean): Article => ({
  */
 const Favorite = function* ({ article, toggle }: { article: Article; toggle: Toggle | null }) {
   const [result, run] = yield* useAction(() =>
-    optimistic(!current.favorited, Effect.tap(toggle!(current), pushWritten)),
+    optimistic(
+      !current.favorited,
+      Effect.tap(toggle!(current), (a) => Article.acknowledge(a)),
+    ),
   )
   // The article's record, where this toggle's answer and every other view's land; else the one the page loaded.
   const confirmed = yield* useDerivedAtom((get) =>
@@ -65,7 +67,7 @@ export const FavoriteButton = (props: { article: Article; toggle: Toggle | null 
 
 /** One article's preview: its author, date, heart button, title, description and tags, from its record. */
 export const ArticlePreview = function* ({ article: listed, toggle }: { article: Article; toggle: Toggle | null }) {
-  const article = yield* useArticleRecord(listed)
+  const article = yield* Article.use(listed)
   const t = yield* previewMessages.use
   return (
     <div class="article-preview">

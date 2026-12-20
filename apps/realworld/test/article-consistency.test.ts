@@ -2,7 +2,7 @@ import { makeAtomStore } from '@sleekstack/core'
 import { Store } from '@sleekstack/ui'
 import { Deferred, Effect, Exit, Option } from 'effect'
 import { expect, it, onTestFinished } from 'vitest'
-import { Article, ArticleAdapter, loadArticles, pushDeleted, pushWritten } from '../modules/articles'
+import { Article, ArticleAdapter, loadArticles } from '../modules/articles'
 
 const article = (slug: string, title = slug): Article => ({
   slug,
@@ -39,7 +39,7 @@ it.each(['edit', 'rename', 'delete'])('%s protects affected slugs from earlier l
   const title = (slug: string) => Option.getOrUndefined(store.get(Article.atom(slug)))?.title
   const old = article('old')
   const saved = article(operation === 'rename' ? 'new' : 'old', 'saved')
-  await run(pushWritten(old))
+  await run(Article.acknowledge(old))
   const affected = operation === 'rename' ? ['old', 'new'] : ['old']
   const articles = [...affected.map((slug) => article(slug)), article('other')]
   const list = delayed({ articles, articlesCount: articles.length })
@@ -62,8 +62,8 @@ it.each(['edit', 'rename', 'delete'])('%s protects affected slugs from earlier l
     return { ...reply, slug, result }
   })
   await Promise.all([list.started, ...finds.map((f) => f.started)])
-  if (operation === 'delete') await run(pushDeleted(old.slug))
-  else await run(pushWritten(saved, old.slug))
+  if (operation === 'delete') await run(Article.retire(old.slug))
+  else await run(Article.acknowledge(saved, { previous: old.slug }))
 
   const check = () => {
     expect(title('old')).toBe(operation === 'edit' ? 'saved' : undefined)

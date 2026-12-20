@@ -1,12 +1,5 @@
 // The identity module's public API: what other modules may import.
-export {
-  enterAccount,
-  enterProfiles,
-  evictIdentity,
-  pushAccount,
-  pushFollowed,
-  useProfileRecord,
-} from './application/record'
+export { enterAccount, evictIdentity, pushAccount } from './application/record'
 export { UserFollowed, UserRegistered } from './domain/events'
 export {
   Account,

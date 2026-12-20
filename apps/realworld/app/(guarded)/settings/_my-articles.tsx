@@ -17,7 +17,7 @@ import {
 import { Effect } from 'effect'
 
 import { useTask } from '../../_messages'
-import { Article, pushDeleted, useStaleArticleLists } from '../../../modules/articles'
+import { Article, useStaleArticleLists } from '../../../modules/articles'
 import { ErrorList, errorsOf } from '../../../modules/shared/form'
 
 // Sorting, a title filter and row selection, each with its row model; nothing else is bundled.
@@ -88,7 +88,7 @@ const ArticleTable = function* ({ loaded }: { loaded: ReadonlyArray<Article> }) 
   const selected = table.getSelectedRowIds()
   const [deleted, remove] = yield* useAction(function* () {
     const [gone, refused] = yield* Effect.partition(selected, (slug) =>
-      Article.delete(slug).pipe(Effect.andThen(pushDeleted(slug)), Effect.as(slug)),
+      Article.delete(slug).pipe(Effect.andThen(Article.retire(slug)), Effect.as(slug)),
     )
     setArticles((all) => all.filter((a) => !gone.includes(a.slug)))
     table.setRowSelection(Object.fromEntries(selected.filter((s) => !gone.includes(s)).map((s) => [s, true])))
