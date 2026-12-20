@@ -1,15 +1,16 @@
-import { accessors, CollectionView } from '@sleekstack/start'
-import { Effect } from 'effect'
+import { CollectionController } from '@sleekstack/start'
 import type { Article } from '../../../../modules/articles'
 import { Articles } from '../../../../modules/articles/services/articles'
 
-const articles = accessors(Articles)
-
 /** `/api/articles/feed`. A static route, so never an article's slug. */
-export default class extends CollectionView({
+export default class extends CollectionController({
   name: ['article', 'articles'],
-  serialize: (article: Article) => article,
+  dependencies: { articles: Articles },
+  serializer: (article: Article) => article,
+}) {
   /** Articles by the authors the signed-in viewer follows, newest first. */
-  list: ({ query }: { readonly query: { readonly limit?: string; readonly offset?: string } }) =>
-    Effect.map(articles.feed(query), (page) => ({ rows: page.articles, count: page.articlesCount })),
-}) {}
+  *list({ query }: { readonly query: { readonly limit?: string; readonly offset?: string } }) {
+    const page = yield* this.articles.feed(query)
+    return { rows: page.articles, count: page.articlesCount }
+  }
+}

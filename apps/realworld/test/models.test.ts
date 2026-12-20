@@ -42,4 +42,27 @@ for (const [name, url] of articleDatabases) {
       }),
     )
   })
+
+  it.skipIf(!url)(`${name}: the migrated date, tag and digest column types match the Models`, async () => {
+    await runArticles(url!)(
+      Effect.gen(function* () {
+        const db = yield* Db
+        const pg = name === 'Postgres'
+        for (const [table, column, expected] of [
+          ['comments', 'created_at', pg ? 'timestamp(3) with time zone' : 'text'],
+          ['comments', 'updated_at', pg ? 'timestamp(3) with time zone' : 'text'],
+          ['drafts', 'tag_list', pg ? 'jsonb' : 'text'],
+          ['users', 'weekly_digest', pg ? 'boolean' : 'integer'],
+        ] as const) {
+          const rows = yield* db.onDialectOrElse({
+            pg: () => db<{ type: string }>`SELECT format_type(atttypid, atttypmod) AS type
+              FROM pg_attribute WHERE attrelid = to_regclass(${table}) AND attname = ${column}`,
+            orElse: () => db<{ type: string }>`SELECT lower(type) AS type
+              FROM pragma_table_info(${table}) WHERE name = ${column}`,
+          })
+          expect(rows, `${table}.${column}`).toEqual([{ type: expected }])
+        }
+      }),
+    )
+  })
 }

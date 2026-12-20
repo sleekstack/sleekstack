@@ -33,6 +33,10 @@
       "session_epoch": {
         "type": "integer",
         "default": 0
+      },
+      "weekly_digest": {
+        "type": "boolean",
+        "default": true
       }
     },
     "primaryKey": ["id"]
@@ -197,10 +201,10 @@
         "type": "text"
       },
       "created_at": {
-        "type": "text"
+        "type": "datetime"
       },
       "updated_at": {
-        "type": "text"
+        "type": "datetime"
       }
     },
     "primaryKey": ["id"]
@@ -237,7 +241,7 @@
         "type": "text"
       },
       "tag_list": {
-        "type": "text"
+        "type": "json"
       },
       "updated_at": {
         "type": "text"

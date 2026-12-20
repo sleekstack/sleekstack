@@ -1,5 +1,6 @@
 import { type Database, field, Model } from '@sleekstack/model'
 import { Schema } from 'effect'
+import { articleTitleLengthMessage, articleTitleLimit } from '../../errors'
 
 /**
  * Conduit's Models, one class per table, for SQLite and Postgres: each is the `Schema.Class` of its row, named `*Model`
@@ -17,6 +18,7 @@ export class UserModel extends Model<UserModel>()('users', {
   image: field.text({ null: true }),
   emailVerifiedAt: field.text({ null: true }),
   sessionEpoch: field.integer({ default: 0 }),
+  weeklyDigest: field.boolean({ default: true }),
 }) {}
 
 export class FollowModel extends Model<FollowModel>()(
@@ -44,9 +46,12 @@ export class ArticleModel extends Model<ArticleModel>()(
   {
     id: field.id(),
     slug: field.text({ unique: true }),
-    title: field.text(),
-    description: field.text(),
-    body: field.text(),
+    title: field.text({
+      required: "can't be blank",
+      max: { value: articleTitleLimit, message: articleTitleLengthMessage },
+    }),
+    description: field.text({ required: "can't be blank" }),
+    body: field.text({ required: "can't be blank" }),
     authorId: field.foreignKey(UserModel, { onDelete: 'cascade' }),
     createdAt: field.text(),
     updatedAt: field.text(),
@@ -95,9 +100,9 @@ export class CommentModel extends Model<CommentModel>()('comments', {
   id: field.id(),
   articleId: field.foreignKey(ArticleModel, { onDelete: 'cascade' }),
   authorId: field.foreignKey(UserModel, { onDelete: 'cascade' }),
-  body: field.text(),
-  createdAt: field.text(),
-  updatedAt: field.text(),
+  body: field.text({ required: "can't be blank" }),
+  createdAt: field.datetime(),
+  updatedAt: field.datetime(),
 }) {}
 
 /** Each author's unpublished editor text, one row per editor: `target` is the edited article's slug, `''` for a new one. */
@@ -110,7 +115,7 @@ export class DraftModel extends Model<DraftModel>()(
     title: field.text(),
     description: field.text(),
     body: field.text(),
-    tagList: field.text(),
+    tagList: field.json(Schema.Array(Schema.String)),
     updatedAt: field.text(),
     revision: field.text(),
     coverAction: field.choice(['keep', 'remove', 'replace'], { default: 'keep' }),

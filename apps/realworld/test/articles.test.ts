@@ -13,16 +13,13 @@ import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
 import { actingAs, run, testAppOn, drafts, identity } from './support'
 import { articles } from './articles-effects'
-import { accessors } from '@sleekstack/start'
-import { Comments } from '../modules/comments/services/comments'
+import { add as addComment } from '../server/comments-api.rpc'
 import { Db, DbLive } from '../modules/shared/services/db'
 import { userFactory } from '../modules/identity/services/factories'
 import { articleFactory } from '../modules/articles/services/factories'
 import { demoSeeders } from '../modules/articles/services/demo-seed'
 import { seed } from '@sleekstack/db'
 import { Storage } from '@sleekstack/storage'
-
-const { add: addComment } = accessors(Comments)
 
 const follow = identity.follow
 const savedDraft = drafts.saved
@@ -402,7 +399,7 @@ describe('deleteArticle', () => {
       const { alice, bob } = yield* people
       yield* alice(articles.create(draft('T', ['x'])))
       yield* bob(articles.favorite('t'))
-      yield* bob(addComment('t', { body: 'hi' }))
+      yield* bob(addComment({ slug: 't', comment: { body: 'hi' } }))
       yield* alice(articles.delete('t'))
       const sql = yield* Db
       const count = (table: string) =>

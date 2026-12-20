@@ -1,5 +1,5 @@
 import { database, Db, type SqlError } from '@sleekstack/db'
-import { Context, Effect, Exit, Layer } from 'effect'
+import { Cause, Context, Effect, Exit, Layer } from 'effect'
 import { sql } from 'kysely'
 import { expect, expectTypeOf, it } from 'vitest'
 import { type Database, field, Model } from '../index'
@@ -16,6 +16,13 @@ class ModelNote extends Model<ModelNote>()('model_notes', {
   noteBody: field.text({ null: true }),
   viewCount: field.integer({ default: 0 }),
 }) {}
+class RuledNote extends Model<RuledNote>()('ruled_notes', {
+  id: field.id(),
+  title: field.text({ max: 5 }),
+  body: field.text({ required: 'Body cannot be blank' }),
+}) {}
+class RuledNotes extends Repository<RuledNotes>()(RuledNote) {}
+
 const models = { ModelUser, ModelNote }
 type Tables = Database<typeof models>
 
@@ -55,6 +62,36 @@ class Notes extends Repository<Notes, Tables>()(ModelNote, { deleted: Deleted })
   }
 }
 
+it('checks rules on default writes only, and only on supplied fields', async () => {
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const db = yield* Db
+      const notes = yield* RuledNotes
+      const invalid = { title: 'legacy title', body: 'before' }
+      // Neither operation can reach SQL: the table does not exist yet.
+      const invalidFields = { ...invalid, body: ' ' }
+      for (const operation of [notes.create(invalidFields), notes.update({ id: 1 }, invalidFields)]) {
+        const exit = yield* Effect.exit(operation)
+        expect(Exit.hasDies(exit)).toBe(true)
+        const message = Exit.isFailure(exit) ? Cause.pretty(exit.cause) : ''
+        expect(message).toContain('["title"]')
+        expect(message).toContain('Body cannot be blank')
+      }
+
+      yield* db.unsafe('CREATE TABLE ruled_notes (id INTEGER PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL)')
+      yield* notes.run(notes.insertInto().values(invalid))
+      expect(yield* notes.get({ title: invalid.title })).toMatchObject(invalid)
+      expect(yield* notes.filter({ title: invalid.title })).toHaveLength(1)
+      expect(yield* notes.all()).toHaveLength(1)
+
+      yield* notes.update({ title: invalid.title }, { body: 'after' })
+      expect(yield* notes.get({ id: 1 })).toMatchObject({ title: invalid.title, body: 'after' })
+      yield* notes.run(notes.updateTable().set({ title: 'another legacy title' }).where('id', '=', 1))
+      expect(yield* notes.get({ id: 1 })).toMatchObject({ title: 'another legacy title' })
+    }).pipe(Effect.provide(RuledNotes.Default.pipe(Layer.provideMerge(database({ url: ':memory:' }))))),
+  )
+})
+
 for (const url of [':memory:', process.env.TEST_POSTGRES_URL]) {
   it.skipIf(!url)(
     `${url === ':memory:' ? 'SQLite' : 'Postgres'} runs the default and own queries by camelCase names in the Db transaction`,
@@ -71,7 +108,10 @@ for (const url of [':memory:', process.env.TEST_POSTGRES_URL]) {
               Effect.gen(function* () {
                 // A schema of its own, rolled back with the rest: other packages' tests use the same Postgres database.
                 if (notes.dialect === 'pg')
-                  for (const statement of ['CREATE SCHEMA model_test', 'SET LOCAL search_path TO model_test'])
+                  for (const statement of [
+                    'CREATE SCHEMA model_repository_review',
+                    'SET LOCAL search_path TO model_repository_review',
+                  ])
                     yield* db.unsafe(statement)
                 // The generated DDL makes the tables, so it is checked on each Dialect too.
                 for (const statement of migrationOf({}, snapshotOf(models))![notes.dialect]) yield* db.unsafe(statement)
@@ -95,6 +135,12 @@ for (const url of [':memory:', process.env.TEST_POSTGRES_URL]) {
                   { userName: 'Ann', noteBody: 'second', rowCount: 2 },
                 ])
                 expect(yield* notes.bodies()).toEqual(["it's ? $1", 'second'])
+                if (notes.dialect === 'pg') {
+                  const oldJson = sql`select '{"some_items":[{"item_id":1}]}'::jsonb as old_json`
+                  expect(yield* notes.run({ compile: () => oldJson.compile(notes.query) })).toEqual([
+                    { oldJson: { someItems: [{ itemId: 1 }] } },
+                  ])
+                }
                 // `yield* Notes` types it as the Effect it runs, so a caller may pipe it.
                 expectTypeOf(notes.bodies()).toEqualTypeOf<Effect.Effect<Array<string | null>, SqlError>>()
                 expect(yield* notes.bodies().pipe(Effect.map((bodies) => bodies.length))).toBe(2)
@@ -109,6 +155,8 @@ for (const url of [':memory:', process.env.TEST_POSTGRES_URL]) {
                 expect(Exit.hasDies(yield* Effect.exit(notes.update({ id: 2 }, { viewCount: 'x' as never })))).toBe(
                   true,
                 )
+                const batch = notes.insertInto().values([{ authorId: ann.id, viewCount: 6 }, { authorId: ann.id }])
+                expect(yield* notes.run(batch.returning('viewCount'))).toEqual([{ viewCount: 6 }, { viewCount: 0 }])
                 yield* users.delete({ id: ann.id })
                 expect(yield* notes.all()).toEqual([])
                 return yield* Effect.fail({ _tag: 'Rollback' } as const)

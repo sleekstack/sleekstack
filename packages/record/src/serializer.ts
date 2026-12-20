@@ -4,7 +4,7 @@ type Fields = Schema.Struct.Fields
 
 /**
  * What a Serializer reads of a Model (a `Model` class of `@sleekstack/model`): its table, its row's fields, its
- * computed fields (each a getter of its `prototype`), the Schemas an insert takes, and each field's column, whose
+ * computed fields (each a getter of its `prototype`), the Schemas writes take, and each field's column, whose
  * `identity` marks the auto-numbered key no body may set.
  */
 export interface SerializerModel<
@@ -12,12 +12,14 @@ export interface SerializerModel<
   Computed extends Fields = {},
   Insert extends Fields = Columns,
   Cols = {},
+  Update extends Fields = {},
 > {
   readonly table: string
   readonly fields: Columns
   readonly computed?: Computed
   readonly prototype?: object
   readonly insert?: { readonly fields: Insert }
+  readonly update?: { readonly fields: Update }
   readonly columns?: Cols
 }
 
@@ -31,9 +33,11 @@ export type SerializerInput<Insert extends Fields, Picked extends string, Exclud
   readonly [K in Picked & keyof Insert as K extends Excluded ? never : K]: Insert[K]
 }
 
-/** The fields an update body may hold: the create body's, each optional. */
-export type SerializerPartial<Columns extends Fields, Picked extends string, Excluded> = {
-  readonly [K in Picked & keyof Columns as K extends Excluded ? never : K]: Schema.optionalKey<Columns[K]>
+/** The fields an update body may hold, using the Model's partial write Schemas when present. */
+export type SerializerPartial<Columns extends Fields, Picked extends string, Excluded, Update extends Fields = {}> = {
+  readonly [K in Picked & keyof Columns as K extends Excluded ? never : K]: K extends keyof Update
+    ? Update[K]
+    : Schema.optionalKey<Columns[K]>
 }
 
 /** The picked fields and computed fields of the Model, then the `extra` fields. */
@@ -79,7 +83,7 @@ export interface Serializer<
   ) => Schema.Struct.Type<SerializerFields<Columns, Picked, Extra, Computed>>
   /** A create body's Schema: the picked Model fields, less the auto-numbered key and `readOnly`. */
   readonly input: Schema.Struct<Input>
-  /** An update body's Schema: `input`'s fields, each optional. */
+  /** An update body's Schema: the picked Model write fields, each optional. */
   readonly partial: Schema.Struct<Partial>
   /**
    * A create body as `input` decodes it, failing with every issue, each at its field's path. A field the
@@ -135,8 +139,9 @@ export const defineSerializer = <
   Insert extends Fields = Columns,
   Cols = {},
   const ReadOnly extends Picked = never,
+  Update extends Fields = {},
 >(
-  model: SerializerModel<Columns, Computed, Insert, Cols> & Getters<Computed>,
+  model: SerializerModel<Columns, Computed, Insert, Cols, Update> & Getters<Computed>,
   options: {
     readonly fields: ReadonlyArray<Picked>
     readonly extra?: Extra
@@ -149,7 +154,7 @@ export const defineSerializer = <
   Extra,
   Computed,
   SerializerInput<Insert, Picked, ReadOnly | Identity<Cols>>,
-  SerializerPartial<Columns, Picked, ReadOnly | Identity<Cols>>
+  SerializerPartial<Columns, Picked, ReadOnly | Identity<Cols>, Update>
 > => {
   const computed: Fields = model.computed ?? {}
   const fields: Record<string, Fields[string]> = {}
@@ -161,18 +166,24 @@ export const defineSerializer = <
       getters = true
     } else throw new Error(`Model "${model.table}" has no field or computed field "${name}"`)
   }
-  const input: Record<string, Schema.Top> = {}
-  const partial: Record<string, Schema.Top> = {}
+  const createFields: Record<string, Schema.Constraint> = {}
+  const updateFields: Record<string, Schema.Constraint> = {}
   const columns = (model.columns ?? {}) as Record<string, { readonly column?: { readonly identity?: boolean } }>
+  const insert: Fields | undefined = model.insert?.fields
+  const update: Fields | undefined = model.update?.fields
   for (const name of options.fields) {
-    const schema = (model.fields as Fields as Record<string, Schema.Top>)[name]
-    if (!schema || options.readOnly?.includes(name as never) || columns[name]?.column?.identity) continue
-    input[name] =
-      (model.insert?.fields as Fields | undefined as Record<string, Schema.Top> | undefined)?.[name] ?? schema
-    partial[name] = Schema.optionalKey(schema)
+    if (
+      !Object.hasOwn(model.fields, name) ||
+      options.readOnly?.includes(name as never) ||
+      columns[name]?.column?.identity
+    )
+      continue
+    const schema = model.fields[name]!
+    createFields[name] = insert?.[name] ?? schema
+    updateFields[name] = update?.[name] ?? Schema.optionalKey(schema)
   }
-  const decode = (fields: Record<string, Schema.Top>) =>
-    Schema.decodeUnknownEffect(Schema.Struct(fields), { errors: 'all' }) as (body: unknown) => Effect.Effect<any, any>
+  const input = Schema.Struct(createFields)
+  const partial = Schema.Struct(updateFields)
   for (const [name, schema] of Object.entries(options.extra ?? {})) {
     if (Object.hasOwn(fields, name)) throw new Error(`Extra field "${name}" shadows a field of "${model.table}"`)
     fields[name] = schema
@@ -180,10 +191,10 @@ export const defineSerializer = <
   return {
     fields,
     schema: Schema.Struct(fields),
-    input: Schema.Struct(input),
-    partial: Schema.Struct(partial),
-    validate: decode(input),
-    validatePartial: decode(partial),
+    input,
+    partial,
+    validate: Schema.decodeUnknownEffect(input, { errors: 'all' }),
+    validatePartial: Schema.decodeUnknownEffect(partial, { errors: 'all' }),
     serialize: (row: object, extra?: object) => {
       // The getters run on the row, a Model instance or not, as an instance of the Model.
       const source: Record<string, unknown> = getters ? Object.assign(Object.create(model.prototype!), row) : row

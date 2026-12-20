@@ -165,11 +165,23 @@ export class Identity extends Service<Identity>()('realworld/server/Identity', {
     return toUser(row, token)
   }
 
+  *weeklyDigest() {
+    const viewer = yield* requireViewer
+    const enabled = yield* this.users.weeklyDigest(viewer.id).pipe(Effect.orDie)
+    if (enabled === undefined) return yield* new Unauthorized()
+    return enabled
+  }
+
   /**
    * Updates the signed-in user's given fields, and stores `file` as their avatar; `refresh` runs with the saved account
    * before a replaced avatar is removed. A new password ends the other sessions and answers with a new token.
    */
-  *updateUser<R = never>(fields: UpdateUser, file?: Upload, refresh?: (user: User) => Effect.Effect<void, never, R>) {
+  *updateUser<R = never>(
+    fields: UpdateUser,
+    file?: Upload,
+    refresh?: (user: User) => Effect.Effect<void, never, R>,
+    weeklyDigest?: boolean,
+  ) {
     const { row, token } = yield* this.viewerRow()
     const input = yield* validateUpdateUser(fields)
     const email = input.email?.trim()
@@ -185,6 +197,7 @@ export class Identity extends Service<Identity>()('realworld/server/Identity', {
             ...(hash && { passwordHash: hash }),
             ...(input.bio !== undefined && { bio: input.bio }),
             ...(image !== undefined && { image }),
+            ...(weeklyDigest !== undefined && { weeklyDigest }),
           }),
         )
         if (!updated) return yield* new Unauthorized()

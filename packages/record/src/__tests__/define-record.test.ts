@@ -2,7 +2,7 @@ import { makeAtomStore } from '@sleekstack/core'
 import { Store } from '@sleekstack/ui'
 import { Context, Deferred, Effect, Exit, Option, Schema } from 'effect'
 import { expect, expectTypeOf, it } from 'vitest'
-import { defineRecord, fieldErrors, type RecordAdapter, useDraft } from '../index'
+import { defineRecord, defineSerializer, fieldErrors, type RecordAdapter, useDraft } from '../index'
 
 const Person = defineRecord('person', {
   id: 'id',
@@ -99,6 +99,103 @@ it('lets each operation refine writable fields without widening other operations
   expect(() => Schema.decodeUnknownSync(Post.updateSchema)({ title: '' })).toThrow()
   expect(() => Schema.decodeUnknownSync(Post.updateSchema)({ body: '' })).toThrow()
   expect(Schema.decodeUnknownSync(Post.querySchema)({ tag: 'news', limit: '2' })).toEqual({ tag: 'news', limit: 2 })
+})
+
+const postFields = {
+  id: Schema.Int,
+  title: Schema.String,
+  summary: Schema.NullOr(Schema.String),
+  pinned: Schema.Boolean,
+  rank: Schema.Int,
+}
+const createTitle = Schema.String.check(Schema.isMinLength(1, { message: 'Title is required' }))
+const updateTitle = Schema.String.check(Schema.isMaxLength(5, { message: 'Title is too long' }))
+const summary = Schema.NullOr(Schema.String.check(Schema.isMinLength(2, { message: 'Summary is too short' })))
+const rank = Schema.Int.check(Schema.isGreaterThan(0, { message: 'Rank must be positive' }))
+const PostSerializer = defineSerializer(
+  {
+    table: 'posts',
+    fields: postFields,
+    insert: Schema.Struct({
+      ...postFields,
+      title: createTitle,
+      summary: Schema.optionalKey(summary),
+      pinned: Schema.optionalKey(Schema.Boolean),
+      rank,
+    }),
+    update: Schema.Struct({
+      id: Schema.optionalKey(Schema.Int),
+      title: Schema.optionalKey(updateTitle),
+      summary: Schema.optionalKey(summary),
+      pinned: Schema.optionalKey(Schema.Boolean),
+      rank: Schema.optionalKey(rank),
+    }),
+  },
+  { fields: ['id', 'title', 'summary', 'pinned', 'rank'], extra: { tags: Schema.Array(Schema.String) } },
+)
+
+it('inherits the write checks without changing read fields, Drafts, or Record Type optionality', () => {
+  const Post = defineRecord('post', {
+    id: 'id',
+    fields: { ...PostSerializer.fields, pinned: Schema.optionalKey(Schema.Boolean), rank: Schema.NumberFromString },
+    serializer: PostSerializer,
+    writable: ['title', 'summary', 'pinned', 'tags', 'rank'],
+    filterable: ['title'],
+    draft: { tags: Schema.optionalKey(Schema.Array(Schema.String)) },
+  })
+  const legacy = { id: 1, title: 'Legacy title', summary: 'x', tags: [], rank: '1' }
+  expect(Schema.decodeUnknownSync(Post.schema)(legacy)).toEqual({ ...legacy, rank: 1 })
+  expect(Schema.decodeUnknownSync(Post.querySchema)({ title: legacy.title })).toEqual({ title: legacy.title })
+  const draft = Post.draft.create({ ...legacy, title: '' })
+  expect(Schema.decodeUnknownSync(Post.draftSchema)(draft)).toEqual({ title: '', summary: 'x', tags: [], rank: '1' })
+  expect(Schema.decodeUnknownSync(Post.draftSchema)({ title: '', summary: null, rank: '1' })).toEqual({
+    title: '',
+    summary: null,
+    rank: '1',
+  })
+  expect(fieldErrors(Effect.runSync(Effect.flip(Post.draft.toDto(draft))))).toEqual({
+    title: ['Title is required'],
+    summary: ['Summary is too short'],
+  })
+  const create = Schema.decodeUnknownSync(Post.createSchema)
+  expect(create({ ...legacy, summary: null })).toEqual({ title: legacy.title, summary: null, tags: [], rank: 1 })
+  expect(() => create({ title: 'Title', tags: [], rank: '1' })).toThrow(/summary/)
+  expect(() => create({ ...legacy, summary: null, pinned: undefined })).toThrow(/pinned/)
+  const update = Schema.decodeUnknownSync(Post.updateSchema)
+  expect(update({ rank: '2', summary: null, title: undefined })).toEqual({ rank: 2, summary: null, title: undefined })
+  expect(() => update({ title: legacy.title })).toThrow(/Title is too long/)
+  expect(() => update({ rank: '0' })).toThrow(/Rank must be positive/)
+  expectTypeOf(Post.createSchema.Encoded).toEqualTypeOf<{
+    readonly title: string
+    readonly summary: string | null
+    readonly pinned?: boolean
+    readonly tags: readonly string[]
+    readonly rank: string
+  }>()
+  expectTypeOf(Post.updateSchema.Type).toEqualTypeOf<{
+    readonly title?: string | undefined
+    readonly summary?: string | null | undefined
+    readonly pinned?: boolean | undefined
+    readonly tags?: readonly string[] | undefined
+    readonly rank?: number | undefined
+  }>()
+})
+
+it('keeps explicit create and update replacements and the Record Type writable list', () => {
+  const Post = defineRecord('post', {
+    id: 'id',
+    fields: PostSerializer.fields,
+    serializer: PostSerializer,
+    writable: ['title', 'summary'],
+    create: { title: Schema.String },
+    update: { summary: Schema.NullOr(Schema.String) },
+  })
+  const create = Schema.decodeUnknownSync(Post.createSchema)
+  expect(create({ id: 1, title: '', summary: null, pinned: true })).toEqual({ title: '', summary: null })
+  expect(() => create({ title: 'Title', summary: 'x' })).toThrow(/Summary is too short/)
+  const update = Schema.decodeUnknownSync(Post.updateSchema)
+  expect(update({ title: 'Legacy title', summary: 'x', pinned: true })).toEqual({ title: 'Legacy title', summary: 'x' })
+  expect(() => update({ title: '' })).toThrow(/summary/)
 })
 
 const TaskRecord = defineRecord('task', {

@@ -207,12 +207,17 @@ describe('task language', () => {
     expect(
       [...web.container.querySelectorAll('.editor-page [placeholder]')].map((e) => e.getAttribute('placeholder')),
     ).toEqual(fields)
-    expect(labels('.editor-page [aria-label]')).toEqual(fields)
+    expect(
+      [...web.container.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('.editor-page [placeholder]')].map(
+        (control) => control.labels?.[0]?.textContent ?? control.getAttribute('aria-label'),
+      ),
+    ).toEqual(fields)
     expect($('.editor-page .btn-primary').textContent?.trim()).toBe(de ? 'Artikel veröffentlichen' : 'Publish Article')
     type(fields[1]!, 'Your Settings')
     type(fields[2]!, 'Delete Article')
     await submit('.editor-page .btn-primary')
-    expect(errors()).toEqual([de ? 'Gib einen Titel ein.' : "title can't be blank"])
+    expect($('#title').getAttribute('aria-describedby')).toBe('title-error')
+    expect($('#title-error').textContent).toBe(de ? 'Gib einen Titel ein.' : 'Enter a title.')
     type(title, `Test ${locale}`)
     await submit('.editor-page .btn-primary')
     expect(location.pathname).toBe(`${base}/article/test-${locale}`)

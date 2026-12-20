@@ -1,11 +1,15 @@
-import { accessors, CollectionView } from '@sleekstack/start'
+import { CollectionController } from '@sleekstack/start'
 import type { NewUser, User } from '../../../modules/identity'
 import { Identity } from '../../../modules/identity/services/identity'
 
 /** `/api/users`. */
-export default class extends CollectionView({
+export default class extends CollectionController({
   name: ['user', 'users'],
-  serialize: (user: User) => user,
+  dependencies: { identity: Identity },
+  serializer: (user: User) => user,
+}) {
   /** Registers a user: 201 with the user, token included. */
-  create: ({ body }: { readonly body: NewUser }) => accessors(Identity).register(body),
-}) {}
+  *create({ body }: { readonly body: NewUser }) {
+    return yield* this.identity.register(body)
+  }
+}

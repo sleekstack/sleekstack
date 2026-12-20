@@ -35,9 +35,7 @@ const state = (target: string, articleId: string, row?: DraftRow): EditorState =
   target,
   articleId,
   revision: row?.revision ?? '',
-  draft: row
-    ? { title: row.title, description: row.description, body: row.body, tagList: JSON.parse(row.tagList) }
-    : null,
+  draft: row ? { title: row.title, description: row.description, body: row.body, tagList: row.tagList } : null,
   cover:
     row?.coverAction === 'replace'
       ? { action: 'replace', previewUrl: coverUrl(row.coverKey!, true) }
@@ -144,7 +142,7 @@ export class Drafts extends Service<Drafts>()('realworld/server/Drafts', {
           title: draft?.title ?? previous?.title ?? article?.title ?? '',
           description: draft?.description ?? previous?.description ?? article?.description ?? '',
           body: draft?.body ?? previous?.body ?? article?.body ?? '',
-          tagList: draft ? JSON.stringify(draft.tagList) : (previous?.tagList ?? JSON.stringify(tags)),
+          tagList: draft?.tagList ?? previous?.tagList ?? tags,
           revision: crypto.randomUUID(),
           coverAction: typeof change === 'string' ? change : key ? 'replace' : (previous?.coverAction ?? 'keep'),
           coverKey: change ? key : (previous?.coverKey ?? null),

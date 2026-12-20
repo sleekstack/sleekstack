@@ -5,7 +5,7 @@ import type { Cache, TooManyRequests } from '@sleekstack/cache'
 import type { Storage } from '@sleekstack/storage'
 import { CheckedUpload, type Cookies, type Request, type RpcOptions, type Gen } from '@sleekstack/start'
 import { Effect } from 'effect'
-import type { Forbidden, NotFound, Unauthorized, ValidationError } from '../errors'
+import { type Forbidden, type NotFound, type Unauthorized, ValidationError } from '../errors'
 import type { Account, LoginUser, NewUser, Profile, UpdateUser, Viewer } from '../modules/identity'
 import { Identity, registrationFeedback } from '../modules/identity/services/identity'
 import { Recovery } from '../modules/identity/services/recovery'
@@ -50,6 +50,10 @@ export function* current(): Gen<Account, Unauthorized, Identity | Viewer> {
   return yield* (yield* Identity).current()
 }
 
+export function* weeklyDigest(): Gen<boolean, Unauthorized, Identity | Viewer> {
+  return yield* (yield* Identity).weeklyDigest()
+}
+
 /** Updates the signed-in user's given fields; after a new password, this browser keeps its session with the new token. */
 export function* update(
   input: UpdateUser,
@@ -63,10 +67,18 @@ export function* settings(input: {
   readonly password: string
   readonly bio: string
   readonly imageUrl?: string
+  readonly weeklyDigestPresent?: '1'
+  readonly weeklyDigest?: 'on'
 }): Gen<Account, ValidationError | Unauthorized, Identity | AuthSecret | Viewer | Cookies | Request | Storage> {
   const identity = yield* Identity
   const file = yield* CheckedUpload
   const current = yield* identity.current()
+  if (input.weeklyDigest !== undefined && input.weeklyDigestPresent === undefined)
+    return yield* new ValidationError({
+      errors: { weeklyDigest: ['requires the digest presence marker'] },
+      reasons: { weeklyDigest: 'invalid' },
+    })
+  const weeklyDigest = input.weeklyDigestPresent === undefined ? undefined : input.weeklyDigest === 'on'
   const image = input.imageUrl?.trim() || null
   return yield* identity.updateUser(
     {
@@ -78,6 +90,7 @@ export function* settings(input: {
     },
     file,
     (account) => conduitSession.start(account.token),
+    weeklyDigest,
   )
 }
 

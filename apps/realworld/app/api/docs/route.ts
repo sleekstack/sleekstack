@@ -1,5 +1,9 @@
-import { openApiViewer } from '@sleekstack/start'
+import { Controller, type Gen, openApiViewer } from '@sleekstack/start'
 import { conduitApi } from '../_openapi'
 
-/** The REST API's document as a page to read. */
-export const GET = () => openApiViewer(conduitApi)
+export default class extends Controller() {
+  /** The REST API's document as a page to read. */
+  *GET(): Gen<Response> {
+    return yield* openApiViewer(conduitApi)
+  }
+}

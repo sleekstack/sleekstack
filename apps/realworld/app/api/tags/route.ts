@@ -1,10 +1,14 @@
-import { accessors, CollectionView } from '@sleekstack/start'
+import { CollectionController } from '@sleekstack/start'
 import { Articles } from '../../../modules/articles/services/articles'
 
 /** `/api/tags`. */
-export default class extends CollectionView({
+export default class extends CollectionController({
   name: ['tag', 'tags'],
-  serialize: (tag: string) => tag,
+  dependencies: { articles: Articles },
+  serializer: (tag: string) => tag,
+}) {
   /** Every tag in use, by name. */
-  list: () => accessors(Articles).tags(),
-}) {}
+  *list() {
+    return yield* this.articles.tags()
+  }
+}

@@ -1,10 +1,9 @@
-import { manifest } from '@sleekstack/start'
-import { Effect } from 'effect'
+import { Controller, type Gen, manifest } from '@sleekstack/start'
 
-/** The web app manifest: Conduit installed as an app opens its home page, in Conduit green. */
-export const GET = () =>
-  Effect.succeed(
-    manifest({
+export default class extends Controller() {
+  /** The web app manifest: Conduit installed as an app opens its home page, in Conduit green. */
+  *GET(): Gen<Response> {
+    return manifest({
       name: 'Conduit',
       short_name: 'Conduit',
       description: 'A place to share your knowledge.',
@@ -13,5 +12,6 @@ export const GET = () =>
       theme_color: '#5cb85c',
       background_color: '#ffffff',
       icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml' }],
-    }),
-  )
+    })
+  }
+}

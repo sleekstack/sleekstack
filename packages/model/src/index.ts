@@ -5,17 +5,20 @@
  * snake_case: `createdAt` is `created_at`. It loads no driver, so the browser can import it; the Repository is
  * `@sleekstack/model/server`.
  */
-import { Schema } from 'effect'
+import { Schema, type SchemaAST, SchemaGetter } from 'effect'
+import type { ColumnType, Generated } from 'kysely'
 import { asEffects } from './effects.js'
-import type { Generated } from 'kysely'
+import { canonicalJson, isPortableJson, normalizeDatetime } from './field-values.js'
+
+export { canonicalJson, normalizeDatetime } from './field-values.js'
 
 /** A field's column, as `sleekstack make:migration` writes it. */
 export interface Column {
-  readonly type: 'text' | 'integer'
+  readonly type: 'text' | 'integer' | 'datetime' | 'boolean' | 'json'
   /** The column may hold null. */
   readonly null?: boolean
-  /** What an insert that leaves the field out stores. */
-  readonly default?: string | number
+  /** What an insert that leaves the field out stores. JSON defaults are canonical JSON text. */
+  readonly default?: string | number | boolean
   readonly unique?: boolean
   /** Compared case-insensitively: `citext` in Postgres, `COLLATE NOCASE` in SQLite. */
   readonly nocase?: boolean
@@ -32,9 +35,15 @@ export interface Column {
 }
 
 /** A Model's field: the Schema of its value, its column, and whether an insert may leave it out (`Filled`). */
-export interface Field<S extends Schema.Top = Schema.Top, Filled extends boolean = boolean> {
+export interface Field<
+  S extends Schema.Top = Schema.Top,
+  Filled extends boolean = boolean,
+  Kind extends Column['type'] = Column['type'],
+> {
   readonly schema: S
-  readonly column: Column
+  /** A field rule tightens writes, not the row or filter Schema. */
+  readonly write?: S
+  readonly column: Column & { readonly type: Kind }
   readonly filled: Filled
 }
 
@@ -45,16 +54,107 @@ export interface FieldOptions<A> {
   /** What an insert that leaves the field out stores. */
   readonly default?: A
   readonly unique?: boolean
+  readonly check?: { readonly predicate: (value: A) => boolean; readonly message: string }
+}
+
+type RuleValue<A> = A | { readonly value: A; readonly message: string }
+interface Bounds {
+  readonly min?: RuleValue<number>
+  readonly max?: RuleValue<number>
+}
+interface TextRules extends Bounds {
+  readonly required?: string
+  readonly pattern?: RuleValue<RegExp>
 }
 
 type Nullable<S extends Schema.Top, O> = O extends { readonly null: true } ? Schema.NullOr<S> : S
-type Defaulted<O> = O extends { readonly default: string | number } ? true : false
+type Defaulted<O> = O extends { readonly default: infer A } ? (undefined extends A ? false : true) : false
 
-const make = <S extends Schema.Top>(schema: S, column: Column, options: FieldOptions<unknown> = {}): Field => ({
-  schema: options.null ? Schema.NullOr(schema) : schema,
-  column: { ...column, ...options } as Column,
-  filled: options.default !== undefined || column.identity === true,
-})
+type JsonShape = Schema.Top & { readonly Type: Schema.Json }
+type JsonValue<S extends JsonShape> = Exclude<S['Type'], null>
+
+const bound = (rule: RuleValue<number>): [number, Schema.Annotations.Filter | undefined] =>
+  typeof rule === 'number' ? [rule, undefined] : [rule.value, { message: rule.message }]
+
+const textChecks = (rules: TextRules = {}): SchemaAST.Check<string>[] => {
+  const checks: SchemaAST.Check<string>[] = []
+  if (rules.required !== undefined) checks.push(Schema.isPattern(/\S/, { message: rules.required }))
+  if (rules.min !== undefined) checks.push(Schema.isMinLength(...bound(rules.min)))
+  if (rules.max !== undefined) checks.push(Schema.isMaxLength(...bound(rules.max)))
+  if (rules.pattern !== undefined) {
+    const pattern = rules.pattern
+    checks.push(
+      pattern instanceof RegExp
+        ? Schema.isPattern(pattern)
+        : Schema.isPattern(pattern.value, { message: pattern.message }),
+    )
+  }
+  return checks
+}
+
+const numberChecks = (rules: Bounds = {}): SchemaAST.Check<number>[] => {
+  const checks: SchemaAST.Check<number>[] = []
+  if (rules.min !== undefined) checks.push(Schema.isGreaterThanOrEqualTo(...bound(rules.min)))
+  if (rules.max !== undefined) checks.push(Schema.isLessThanOrEqualTo(...bound(rules.max)))
+  return checks
+}
+
+const make = <S extends Schema.Top & { readonly DecodingServices: never }>(
+  schema: S,
+  column: Column,
+  options: FieldOptions<NoInfer<S['Type']>> & { readonly nocase?: boolean } = {},
+  checks: SchemaAST.Check<NoInfer<S['Type']>>[] = [],
+): Field => {
+  const { check } = options
+  if (check) checks.push(Schema.makeFilter(check.predicate, { message: check.message }))
+  const [first, ...rest] = checks
+  const write = first ? schema.check(first, ...rest) : undefined
+  let defaultValue: Column['default']
+  if (options.default !== undefined) {
+    try {
+      const value = Schema.decodeUnknownSync((write ?? schema) as Schema.Codec<S['Type']>)(options.default)
+      defaultValue = column.type === 'json' ? canonicalJson(value) : (value as Column['default'])
+    } catch (error) {
+      throw new Error(`Invalid ${column.type} field default: ${String(error)}`, { cause: error })
+    }
+  }
+  return {
+    schema: options.null ? Schema.NullOr(schema) : schema,
+    ...(write && { write: options.null ? Schema.NullOr(write) : write }),
+    column: {
+      ...column,
+      ...(options.null !== undefined && { null: options.null }),
+      ...(defaultValue !== undefined && { default: defaultValue }),
+      ...(options.unique !== undefined && { unique: options.unique }),
+      ...(options.nocase !== undefined && { nocase: options.nocase }),
+    },
+    filled: defaultValue !== undefined || column.identity === true,
+  }
+}
+
+const zonedDatetime = Schema.String.check(
+  Schema.makeFilter((value) => normalizeDatetime(value) !== undefined, {
+    expected: 'a zoned datetime in the CE year range',
+  }),
+)
+const utcDatetime = Schema.String.check(
+  Schema.makeFilter((value) => normalizeDatetime(value) === value, { expected: 'a UTC datetime with milliseconds' }),
+)
+const Datetime = zonedDatetime.pipe(
+  Schema.decodeTo(utcDatetime, {
+    decode: SchemaGetter.transform((value) => normalizeDatetime(value)!),
+    encode: SchemaGetter.passthrough(),
+  }),
+)
+
+const jsonSchema = <S extends JsonShape>(shape: S) => {
+  const matches = Schema.is(Schema.toType(shape))
+  // Check the app value without applying a transformation or stripping object keys.
+  return Schema.declare<JsonValue<S>>(
+    (value): value is JsonValue<S> => value !== null && isPortableJson(value) && matches(value),
+    { identifier: 'JSON matching the declared shape' },
+  )
+}
 
 /** The field builders. */
 export const field = {
@@ -63,23 +163,50 @@ export const field = {
     make(Schema.Number, { type: 'integer', identity: true }) as never,
 
   /** A text field; `nocase` compares it case-insensitively. */
-  text: <const O extends FieldOptions<string> & { readonly nocase?: boolean } = {}>(
+  text: <const O extends FieldOptions<string> & TextRules & { readonly nocase?: boolean } = {}>(
     options?: O,
-  ): Field<Nullable<Schema.String, O>, Defaulted<O>> => make(Schema.String, { type: 'text' }, options) as never,
+  ): Field<Nullable<Schema.String, O>, Defaulted<O>> =>
+    make(Schema.String, { type: 'text' }, options, textChecks(options)) as never,
 
   /** An integer field. */
-  integer: <const O extends FieldOptions<number> = {}>(options?: O): Field<Nullable<Schema.Number, O>, Defaulted<O>> =>
-    make(Schema.Number, { type: 'integer' }, options) as never,
+  integer: <const O extends FieldOptions<number> & Bounds = {}>(
+    options?: O,
+  ): Field<Nullable<Schema.Number, O>, Defaulted<O>> =>
+    make(Schema.Number, { type: 'integer' }, options, numberChecks(options)) as never,
 
   /** A text field that holds one of `values`, checked by the database. */
-  choice: <const L extends ReadonlyArray<string>, const O extends FieldOptions<L[number]> = {}>(
+  choice: <
+    const L extends ReadonlyArray<string>,
+    const O extends TextRules & Pick<FieldOptions<string>, 'default' | 'null' | 'unique'> = {},
+  >(
     values: L,
-    options?: O,
+    options?: FieldOptions<NoInfer<L[number]>> & O,
   ): Field<Nullable<Schema.Literals<L>, O>, Defaulted<O>> =>
-    make(Schema.Literals(values), { type: 'text', choices: values }, options) as never,
+    make(Schema.Literals(values), { type: 'text', choices: values }, options, textChecks(options)) as never,
+
+  /** A zoned datetime as a UTC ISO string with millisecond precision. */
+  datetime: <const O extends FieldOptions<string> = {}>(
+    options?: O,
+  ): Field<Nullable<typeof Datetime, O>, Defaulted<O>, 'datetime'> =>
+    make(Datetime, { type: 'datetime' }, options) as never,
+
+  /** A boolean field with no truthiness conversion. */
+  boolean: <const O extends FieldOptions<boolean> = {}>(
+    options?: O,
+  ): Field<Nullable<Schema.Boolean, O>, Defaulted<O>, 'boolean'> =>
+    make(Schema.Boolean, { type: 'boolean' }, options) as never,
+
+  /** A JSON value of `shape`. Only a nullable field may hold top-level null. */
+  json: <S extends JsonShape, const O = {}>(
+    shape: S,
+    options?: FieldOptions<NoInfer<JsonValue<S>>> & O,
+  ): Field<Nullable<Schema.declare<JsonValue<S>>, O>, Defaulted<O>, 'json'> =>
+    make(jsonSchema(shape), { type: 'json' }, options) as never,
 
   /** A foreign key to `model`'s primary key; `onDelete` is what deleting that row does to this one. */
-  foreignKey: <const O extends FieldOptions<number> & { readonly onDelete?: 'cascade' | 'set null' | 'restrict' } = {}>(
+  foreignKey: <
+    const O extends FieldOptions<number> & Bounds & { readonly onDelete?: 'cascade' | 'set null' | 'restrict' } = {},
+  >(
     model: ModelStatics,
     options?: O,
   ): Field<Nullable<Schema.Number, O>, Defaulted<O>> => {
@@ -87,7 +214,7 @@ export const field = {
     if (!key || rest.length) throw new Error(`A foreign key needs one primary key field on "${model.table}"`)
     const { onDelete, ...others } = options ?? ({} as O)
     const references = { table: model.table, column: columnName(key), ...(onDelete && { onDelete }) }
-    return make(Schema.Number, { type: 'integer', references }, others) as never
+    return make(Schema.Number, { type: 'integer', references }, others, numberChecks(others)) as never
   },
 }
 
@@ -184,8 +311,9 @@ export const Model =
       if (!camelCase.test(name) || /[A-Z]{2}/.test(name))
         throw new Error(`Field "${table}.${name}" must be camelCase, without two capitals in a row`)
       schemas[name] = f.schema
-      insert[name] = f.filled || f.column.null ? Schema.optionalKey(f.schema) : f.schema
-      update[name] = Schema.optionalKey(f.schema)
+      const write = f.write ?? f.schema
+      insert[name] = f.filled || f.column.null ? Schema.optionalKey(write) : write
+      update[name] = Schema.optionalKey(write)
     }
     const computed = options?.computed ?? ({} as C)
     for (const name of Object.keys(computed))
@@ -214,11 +342,20 @@ export const Model =
     }) as never
   }
 
-/** A row of `M` as Kysely types it: a field an insert may leave out is `Generated`. */
+/** Type-only marker for a Kysely column that needs a Dialect codec. */
+export interface HasFieldCodec {
+  readonly __sleekFieldCodec: true
+}
+
+type KyselyField<F extends Field> = F['column']['type'] extends 'datetime' | 'boolean' | 'json'
+  ? ColumnType<Value<F>, F['filled'] extends true ? Value<F> | undefined : Value<F>> & HasFieldCodec
+  : F extends Field<any, true>
+    ? Generated<Value<F>>
+    : Value<F>
+
+/** A row of `M` as Kysely types it, with app values for selects and writes. */
 export type Row<M extends ModelStatics> = {
-  -readonly [K in keyof M['columns']]: M['columns'][K] extends Field<any, true>
-    ? Generated<Value<M['columns'][K]>>
-    : Value<M['columns'][K]>
+  -readonly [K in keyof M['columns']]: KyselyField<M['columns'][K]>
 }
 
 /** The Kysely database interface of `models`, each table by its SQL name: what a Repository's `query` is typed by. */

@@ -55,9 +55,11 @@ jobs:
       - name: Check realworld
         run: pnpm --filter realworld check
 
-      # The Conduit suite drops all tables, so the article and Model tests get a database of their own.
-      - name: Create the article test database
-        run: psql postgres://postgres:postgres@localhost:5432/postgres -c "CREATE DATABASE conduit_articles"
+      # The populated Migration fixture starts at 0007, separate from the already migrated app suites.
+      - name: Create isolated Conduit test databases
+        run: |
+          psql postgres://postgres:postgres@localhost:5432/postgres -c "CREATE DATABASE conduit_articles"
+          psql postgres://postgres:postgres@localhost:5432/postgres -c "CREATE DATABASE conduit_model_fields"
 
       - name: Test
         run: pnpm test
@@ -65,6 +67,15 @@ jobs:
           TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres
           CONDUIT_TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/conduit
           CONDUIT_ARTICLE_TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/conduit_articles
+          CONDUIT_FIELD_TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/conduit_model_fields
+
+      - name: Verify the populated Model field Migration on both Dialects
+        env:
+          CONDUIT_FIELD_TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/conduit_model_fields
+        run: |
+          : "${CONDUIT_FIELD_TEST_POSTGRES_URL:?Set the dedicated Postgres test URL}"
+          pnpm --filter realworld exec vitest run test/model-fields-migration.test.ts --reporter=json --outputFile="${RUNNER_TEMP}/model-fields-results.json"
+          node -e 'const r = require(process.argv[1]); for (const dialect of ["SQLite", "Postgres"]) if (!r.testResults.flatMap(f => f.assertionResults).some(t => t.status === "passed" && t.ancestorTitles.includes(dialect))) process.exitCode = 1; if (r.numPendingTests || r.numTodoTests) process.exitCode = 1' "${RUNNER_TEMP}/model-fields-results.json"
 
       - name: Build realworld
         run: pnpm --filter realworld build

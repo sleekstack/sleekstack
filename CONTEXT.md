@@ -218,6 +218,10 @@ _Avoid_: connection
 `class X extends Model<X>()(table, fields)` from `@sleekstack/model`: one table's declaration for both Dialects, and the `Schema.Class` of its row. Its camelCase fields (`field.text()`, `field.foreignKey(model)`, ...) give each snake_case column, the row Schema the Serializers read, and the Kysely types the Repositories query by. Its methods are the class's own: a getter declared in `computed` is a **Computed Field** a Serializer may pick, and a generator method runs as an Effect. It loads no driver; `make:migration` writes DDL from its changes.
 _Avoid_: Table, Schema file, entity, Record Type (the browser's)
 
+**Field rule**:
+A write check on one supplied Model field value, with a message for a rejected value. It does not change the read Schema or the database column.
+_Avoid_: Database constraint, read check
+
 **Repository**:
 `class Xs extends Repository<Xs, Tables>()(X)` from `@sleekstack/model/server`: a Model's queries as a Service over `Db` (`yield* ArticleRepository`, provided by its Layer File), in a module's server-only `services`. Its default operations (`all`, `filter`, `get`, `create`, `update`, `delete`) act on the Model's table and return Model instances; its own methods add the Kysely queries they cannot write, keeping SQL expressions and query-specific atomic changes on the server. Services map its rows to a Record Type and set authorization, business rules and the transaction scope across Repositories.
 _Avoid_: Manager, query object, Server Model
@@ -267,7 +271,7 @@ A `POST`, `PUT`, `PATCH` or `DELETE` a browser sends from another site (`Sec-Fet
 _Avoid_: CSRF token, XSRF
 
 **Policy**:
-Who may take which action on one kind of resource, a rule per action (`policy`); `authorize` fails with `Forbidden` when a rule says no.
+Who may take which action on one kind of resource, a rule per action (`policy`); `authorize` fails with `Forbidden` when a rule says no. An Action Set lists Policy classes in `policies`. Each `ActionPolicy` can check the action with `authorize` or the loaded record with `authorizeRecord`, or both.
 _Avoid_: Gate, permission, ability
 
 **Event**:
@@ -327,16 +331,20 @@ The OpenAPI 3.1 description of the Controllers. Each operation describes one met
 _Avoid_: Swagger file, API spec
 
 **Controller**:
-A `route.ts` in the App Directory: HTTP handlers at its folder's path, as exported `GET`/`POST`/... functions (or `function*`s) or a class extending `Controller(...)`.
+A `route.ts` in the App Directory: HTTP handlers at its folder's path, as exported `GET`/`POST`/... functions (or `function*`s) or a class extending `Controller(...)`, a Collection Controller or a Detail Controller.
 _Avoid_: Route handler, API route
 
-**ViewSet**:
-`viewSet(definition)` from `@sleekstack/start`: the `list`, `create`, `retrieve`, `update` and `destroy` actions of one collection, each a hook, with `serialize`, `object`, `permission`, `objectPermission` and `validate`. It answers under the envelope `name` gives, and its `actions` serve an RPC File without HTTP.
-_Avoid_: Resource controller, CRUD controller
+**Action Set**:
+A group of actions for one collection and its records. Extend `ActionSet(options)` from `@sleekstack/start`. Methods read Services with `yield*`. An optional `repository` supplies `this.repository` without adding actions. REST uses `collection()` and `detail()`. An RPC File calls `actions()` without HTTP. Both paths use the same `policies` and `serializer`. For an object definition, `defineActionSet(options)` provides the same three entry points as properties.
+_Avoid_: ViewSet, Resource controller, CRUD controller
 
-**Generic view**:
-A class Controller base whose Controller Methods come from a ViewSet definition: a ViewSet's `collection` or `detail`, or `CollectionView(...)` or `DetailView(...)` alone. A route file's class extends one and writes no methods; the analyzer reads the inherited ones.
-_Avoid_: Base controller
+**Collection Controller**:
+A class Controller base for `list` and `create` on a collection. A route file extends an Action Set's `collection()` or `CollectionController(...)`. The class can declare its own action methods and read services listed in `dependencies` on `this`.
+_Avoid_: Collection view, Generic view, Base controller
+
+**Detail Controller**:
+A class Controller base for `retrieve`, `update` and `destroy` on one record. A route file extends an Action Set's `detail()` or `DetailController(...)`. The class can declare its own action methods and read services listed in `dependencies` on `this`.
+_Avoid_: Detail view, Generic view, Base controller
 
 **Defaults**:
 A `_defaults.ts` in the App Directory: its `wrap(next, request)` runs around every Controller in its folder and below. The server directory's `_defaults.ts` does the same for every RPC File's methods, outside each file's own `wrap`.

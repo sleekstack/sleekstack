@@ -1,3 +1,5 @@
+import { Schema } from 'effect'
+import { DatabaseSync } from 'node:sqlite'
 import { expect, it } from 'vitest'
 import { field, Model } from '../index'
 import { migrationOf, snapshotOf } from '../migrations'
@@ -31,7 +33,9 @@ it('records the tables by SQL name, with snake_case columns', () => {
 })
 
 it('creates new tables for each Dialect, in Model order', () => {
-  const plan = migrationOf({}, snapshotOf({ users, follows }))!
+  const snapshot = snapshotOf({ users, follows })
+  expect(JSON.parse(JSON.stringify(snapshot))).toEqual(snapshot)
+  const plan = migrationOf({}, snapshot)!
   expect(plan.byHand).toEqual([])
   expect(plan.sqlite).toEqual([
     `CREATE TABLE "users" (
@@ -101,4 +105,104 @@ it('adds and drops columns and tables, and leaves the rest to be written by hand
   expect(migrationOf(snapshotOf({ users }), snapshotOf({ users: loosened }))?.byHand).toEqual([
     'users.user_name: changed from {"type":"text","unique":true,"nocase":true} to {"type":"text","nocase":true}',
   ])
+})
+
+it('creates codec columns and escapes their literal defaults for both Dialects', () => {
+  const events = Model()('events', {
+    happenedAt: field.datetime({ default: '2024-02-29T01:00:00+01:00' }),
+    seenAt: field.datetime({ null: true }),
+    digest: field.boolean({ default: false }),
+    info: field.json(Schema.Struct({ z: Schema.String, a: Schema.Array(Schema.String) }), {
+      default: { z: "it's \\ 😀", a: [] },
+    }),
+  })
+  const snapshot = snapshotOf({ events })
+  expect(snapshot.events?.columns).toEqual({
+    happened_at: { type: 'datetime', default: '2024-02-29T00:00:00.000Z' },
+    seen_at: { type: 'datetime', null: true },
+    digest: { type: 'boolean', default: false },
+    info: { type: 'json', default: String.raw`{"a":[],"z":"it's \\ 😀"}` },
+  })
+  expect(migrationOf({}, snapshot)).toEqual({
+    sqlite: [
+      String.raw`CREATE TABLE "events" (
+  "happened_at" TEXT NOT NULL DEFAULT '2024-02-29T00:00:00.000Z',
+  "seen_at" TEXT,
+  "digest" INTEGER NOT NULL DEFAULT 0,
+  "info" TEXT NOT NULL DEFAULT '{"a":[],"z":"it''s \\ 😀"}'
+)`,
+    ],
+    pg: [
+      String.raw`CREATE TABLE "events" (
+  "happened_at" TIMESTAMPTZ(3) NOT NULL DEFAULT '2024-02-29T00:00:00.000Z',
+  "seen_at" TIMESTAMPTZ(3),
+  "digest" BOOLEAN NOT NULL DEFAULT FALSE,
+  "info" JSONB NOT NULL DEFAULT E'{"a":[],"z":"it''s \\\\ 😀"}'::jsonb
+)`,
+    ],
+    byHand: [],
+  })
+})
+
+it('adds nullable and defaulted codec columns, but leaves type conversions to hand-written Migrations', () => {
+  const before = Model()('notes', { id: field.id(), createdAt: field.text() })
+  const after = Model()('notes', {
+    id: field.id(),
+    createdAt: field.datetime(),
+    seenAt: field.datetime({ null: true }),
+    weeklyDigest: field.boolean({ default: true }),
+    tagList: field.json(Schema.Array(Schema.String), { default: [] }),
+  })
+  expect(migrationOf(snapshotOf({ before }), snapshotOf({ after }))).toEqual({
+    sqlite: [
+      'ALTER TABLE "notes" ADD COLUMN "seen_at" TEXT',
+      'ALTER TABLE "notes" ADD COLUMN "weekly_digest" INTEGER NOT NULL DEFAULT 1',
+      `ALTER TABLE "notes" ADD COLUMN "tag_list" TEXT NOT NULL DEFAULT '[]'`,
+    ],
+    pg: [
+      'ALTER TABLE "notes" ADD COLUMN "seen_at" TIMESTAMPTZ(3)',
+      'ALTER TABLE "notes" ADD COLUMN "weekly_digest" BOOLEAN NOT NULL DEFAULT TRUE',
+      `ALTER TABLE "notes" ADD COLUMN "tag_list" JSONB NOT NULL DEFAULT '[]'::jsonb`,
+    ],
+    byHand: ['notes.created_at: changed from {"type":"text"} to {"type":"datetime"}'],
+  })
+})
+
+it('applies generated SQLite defaults to rows that already exist', () => {
+  const before = Model()('notes', { id: field.id() })
+  const after = Model()('notes', {
+    id: field.id(),
+    seenAt: field.datetime({ null: true }),
+    digest: field.boolean({ default: true }),
+    tagList: field.json(Schema.Array(Schema.String), { default: ["it's a \\ tag", '😀'] }),
+  })
+  const sqlite = new DatabaseSync(':memory:')
+  try {
+    for (const sql of migrationOf({}, snapshotOf({ before }))!.sqlite) sqlite.exec(sql)
+    sqlite.exec('INSERT INTO notes DEFAULT VALUES')
+    for (const sql of migrationOf(snapshotOf({ before }), snapshotOf({ after }))!.sqlite) sqlite.exec(sql)
+    expect(sqlite.prepare('SELECT * FROM notes').get()).toEqual({
+      id: 1,
+      seen_at: null,
+      digest: 1,
+      tag_list: String.raw`["it's a \\ tag","😀"]`,
+    })
+  } finally {
+    sqlite.close()
+  }
+})
+
+it('does not change snapshots when only rules or JSON key order change', () => {
+  const settings = { default: { a: 1, b: false } }
+  const shape = Schema.Struct({ a: Schema.Number, b: Schema.Boolean })
+  const before = Model()('notes', { title: field.text({ default: 'New' }), settings: field.json(shape, settings) })
+  const after = Model()('notes', {
+    title: field.text({ default: 'New', required: 'Enter a title', max: 10 }),
+    settings: field.json(shape, {
+      default: { b: false, a: 1 },
+      check: { predicate: (value) => value.a >= 1, message: 'Too small' },
+    }),
+  })
+  expect(JSON.stringify(snapshotOf({ after }))).toBe(JSON.stringify(snapshotOf({ before })))
+  expect(migrationOf(snapshotOf({ before }), snapshotOf({ after }))).toBeUndefined()
 })

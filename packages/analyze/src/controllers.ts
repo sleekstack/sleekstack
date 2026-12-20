@@ -15,6 +15,7 @@ import { readLayerFiles } from './layerFiles'
 import type { AnalyzeCode, AnalyzeError, Location } from './model'
 import {
   appDirsOf,
+  generatorTypes,
   locationOf,
   membersOf,
   type MethodSignature,
@@ -36,13 +37,13 @@ export const CONTROLLER = /(^|[\\/])route\.ts$/
 const DEFAULTS = '_defaults.ts'
 const EFFECT = 'effect/Effect#Effect'
 const CLASS_BASE = 'start/class#Controller'
-/** The brand of a generic view's instance (`ViewClass` of `@sleekstack/start`): its Controller Methods are inherited. */
-const VIEW = '~sleekstack/view'
-const VIEW_BRAND = `start/views#${VIEW}`
-/** Each inherited Controller Method of a generic view, by the methods type declaring it: the definition's hook. */
-const VIEW_ACTIONS: Readonly<Record<string, Partial<Record<ControllerMethodName, string>>>> = {
-  CollectionMethods: { GET: 'list', POST: 'create' },
-  DetailMethods: { GET: 'retrieve', PUT: 'update', DELETE: 'destroy' },
+/** Identify inherited Controller Methods by their brand, not by the factory name. */
+const ACTION_CONTROLLER = '~sleekstack/action-controller'
+const ACTION_CONTROLLER_BRAND = `start/action-set#${ACTION_CONTROLLER}`
+/** Map each inherited Controller Method to the hook that supplies its OpenAPI summary. */
+const METHOD_ACTIONS: Readonly<Record<string, Partial<Record<ControllerMethodName, string>>>> = {
+  collection: { GET: 'list', POST: 'create' },
+  detail: { GET: 'retrieve', PUT: 'update', DELETE: 'destroy' },
 }
 /** The services `start` provides to every call (`RequestServices` of `@sleekstack/start`). */
 const REQUEST_SERVICES: ReadonlySet<string> = new Set(
@@ -68,8 +69,8 @@ export const signatureOf = (decl: ts.Declaration | undefined): ts.SignatureDecla
 
 /**
  * The default export of `sf` when it is a class, with the `Controller(...)` call it extends directly (undefined when it
- * extends anything else), or the generic view it extends (`view`: a ViewSet's `collection` or `detail`, a
- * `CollectionView(...)` or a `DetailView(...)`).
+ * extends anything else), or the base with inherited Controller Methods (`actionBase`): an Action Set's `collection`
+ * or `detail`, or the result of `CollectionController(...)` or `DetailController(...)`.
  */
 export const defaultClassOf = (sf: ts.SourceFile, checker: ts.TypeChecker) => {
   const module = checker.getSymbolAtLocation(sf)
@@ -80,29 +81,37 @@ export const defaultClassOf = (sf: ts.SourceFile, checker: ts.TypeChecker) => {
   const base = cls.heritageClauses?.find((h) => h.token === ts.SyntaxKind.ExtendsKeyword)?.types[0]?.expression
   const isController =
     base && ts.isCallExpression(base) && libId(checker.getSymbolAtLocation(base.expression), checker) === CLASS_BASE
-  const brand = base && !isController && checker.getPropertyOfType(checker.getTypeAtLocation(cls), VIEW)
+  const brand = base && !isController && checker.getPropertyOfType(checker.getTypeAtLocation(cls), ACTION_CONTROLLER)
   return {
     cls,
     base: isController ? (base as ts.CallExpression) : undefined,
-    view: brand && libId(brand, checker) === VIEW_BRAND ? base : undefined,
+    actionBase: brand && libId(brand, checker) === ACTION_CONTROLLER_BRAND ? base : undefined,
+    actionMetadata:
+      brand && libId(brand, checker) === ACTION_CONTROLLER_BRAND ? checker.getTypeOfSymbol(brand) : undefined,
   }
 }
 
-/** The object literal a generic view's base expression was defined from: `views.collection`, `DetailView({ ... })`. */
+/** Resolve the Action Set behind `Labels.collection()`, `notes.collection` or `DetailController({ ... })`. */
 const definitionOf = (
   n: ts.Expression,
   checker: ts.TypeChecker,
   seen = new Set<ts.Node>(),
-): ts.ObjectLiteralExpression | undefined => {
+): ts.ObjectLiteralExpression | ts.ClassDeclaration | undefined => {
   const e = unwrap(n)
   if (seen.has(e)) return undefined
   seen.add(e)
   if (ts.isObjectLiteralExpression(e)) return e
-  if (ts.isCallExpression(e)) return e.arguments[0] && definitionOf(e.arguments[0], checker, seen)
+  if (ts.isCallExpression(e)) {
+    const callee = unwrap(e.expression)
+    if (ts.isPropertyAccessExpression(callee) && (callee.name.text === 'collection' || callee.name.text === 'detail'))
+      return definitionOf(callee.expression, checker, seen)
+    return e.arguments[0] && definitionOf(e.arguments[0], checker, seen)
+  }
   if (ts.isPropertyAccessExpression(e)) return definitionOf(e.expression, checker, seen)
   if (!ts.isIdentifier(e)) return undefined
   const local = checker.getSymbolAtLocation(e)
   const decl = (local && local.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(local) : local)?.valueDeclaration
+  if (decl && ts.isClassDeclaration(decl)) return decl
   return decl && ts.isVariableDeclaration(decl) && decl.initializer
     ? definitionOf(decl.initializer, checker, seen)
     : undefined
@@ -354,6 +363,10 @@ export function analyzeControllers(opts: {
       return undefined
     }
 
+  const response = checker.resolveName('Response', undefined, ts.SymbolFlags.Type, false)
+  const skipSuccess = (type: ts.Type) =>
+    !!(type.flags & ts.TypeFlags.Never) || (response !== undefined && type.getSymbol() === response)
+
   /** The method `name` written at `at` with the signature `sig` (undefined when it is not written as a function). */
   const methodOf = (
     route: ControllerRoute,
@@ -371,6 +384,7 @@ export function analyzeControllers(opts: {
       returns: 'optional',
       errors: 'any',
       input: inputRule(name),
+      skipSuccess,
     })
     return methodFrom(route, name, read, {
       signature: sig,
@@ -460,7 +474,8 @@ export function analyzeControllers(opts: {
   const classMethods = (
     route: ControllerRoute,
     cls: ts.ClassLikeDeclaration,
-    view: ts.Expression | undefined,
+    actionBase: ts.Expression | undefined,
+    actionMetadata: ts.Type | undefined,
   ): ControllerMethod[] => {
     const methods: ControllerMethod[] = []
     let named = false
@@ -485,19 +500,44 @@ export function analyzeControllers(opts: {
       const method = methodOf(route, name, signatureOf(member), member)
       if (method) methods.push(method)
     }
-    // A generic view's methods are inherited: read from the class's type, each summary from its definition's hook.
-    const instance = view && checker.getTypeAtLocation(cls)
-    const definition = view && definitionOf(view, checker)
-    for (const name of instance ? METHODS.filter((m) => !written.has(m)) : []) {
-      const prop = checker.getPropertyOfType(instance!, name)
+
+    const instance = checker.getTypeAtLocation(cls)
+    const definition = actionBase && definitionOf(actionBase, checker)
+    const scope = actionMetadata?.getProperty('scope')
+    const scopeType = scope && checker.getTypeOfSymbol(scope)
+    const endpoints = scopeType?.isStringLiteral() ? METHOD_ACTIONS[scopeType.value] : undefined
+    const projected = actionMetadata?.getProperty('methods')
+    const actionMethods = projected && checker.getTypeOfSymbol(projected)
+    for (const name of METHODS) {
+      if (written.has(name)) continue
+      const action = endpoints?.[name]
+      if (!action) continue
+      const prop = actionMethods?.getProperty(name)
       const [sig] = prop ? checker.getTypeOfSymbol(prop).getCallSignatures() : []
-      if (!prop || !sig) continue
+      if (!sig) continue
       named = true
-      const declaring = prop.declarations?.[0] && ts.findAncestor(prop.declarations[0], ts.isTypeAliasDeclaration)
-      const action = declaring && VIEW_ACTIONS[declaring.name.text]?.[name]
-      const hook = action
-        ? definition?.properties.find((p) => p.name && ts.isIdentifier(p.name) && p.name.text === action)
-        : undefined
+      const member = instance.getProperty(action)?.valueDeclaration
+      const hook =
+        member && member.parent && ts.isClassLike(member.parent)
+          ? member
+          : definition && ts.isClassDeclaration(definition)
+            ? checker.getTypeAtLocation(definition).getProperty(action)?.valueDeclaration
+            : definition?.properties.find((p) => p.name && ts.isIdentifier(p.name) && p.name.text === action)
+      if (member === hook && member) {
+        const actionSig = ts.isMethodDeclaration(member) && checker.getSignatureFromDeclaration(member)
+        const result = actionSig && checker.getReturnTypeOfSignature(actionSig)
+        if (
+          !result ||
+          (libId(result.aliasSymbol ?? result.getSymbol(), checker) !== EFFECT && !generatorTypes(result, checker))
+        ) {
+          report(
+            'ControllerMethodShape',
+            member,
+            `Controller "${route.route}" ${action} must be a class method that yields Effects or returns an Effect`,
+          )
+          continue
+        }
+      }
       const read = readInherited({ program, checker, root, ...appDirs }, cls, sig, {
         errors: 'any',
         input: inputRule(name),
@@ -523,9 +563,8 @@ export function analyzeControllers(opts: {
   const controllerClassOf = (sf: ts.SourceFile, route: ControllerRoute) => {
     const found = defaultClassOf(sf, checker)
     if (!found) return undefined
-    const { cls, base, view } = found
-    if (view) return { cls, declared: [], view }
-    if (!base) {
+    const { cls, base, actionBase, actionMetadata } = found
+    if (!base && !actionBase) {
       report(
         'ControllerMethodShape',
         cls,
@@ -533,15 +572,16 @@ export function analyzeControllers(opts: {
       )
       return null
     }
-    const deps = base.arguments[0]
-    const declared = deps
-      ? checker.getPropertiesOfType(checker.getTypeAtLocation(deps)).map((p) => ({
-          name: p.name,
-          tag: checker.getTypeOfSymbol(p),
-          location: locationOf(root, p.valueDeclaration ?? deps),
-        }))
-      : []
-    return { cls, declared, view: undefined }
+    const deps = base?.arguments[0]
+    const declaredTags = actionMetadata?.getProperty('dependencies')
+    const tags = deps ? checker.getTypeAtLocation(deps) : declaredTags && checker.getTypeOfSymbol(declaredTags)
+    const declared =
+      tags?.getProperties().map((p) => ({
+        name: p.name,
+        tag: checker.getTypeOfSymbol(p),
+        location: locationOf(root, p.valueDeclaration ?? deps ?? cls),
+      })) ?? []
+    return { cls, declared, actionBase, actionMetadata }
   }
 
   const controllers: ControllerDecl[] = []
@@ -558,7 +598,7 @@ export function analyzeControllers(opts: {
     if (!route) continue
     const controllerClass = controllerClassOf(sf, route)
     const methods: ControllerMethod[] = controllerClass
-      ? classMethods(route, controllerClass.cls, controllerClass.view)
+      ? classMethods(route, controllerClass.cls, controllerClass.actionBase, controllerClass.actionMetadata)
       : []
     for (const exported of exportsOf(sf)) {
       const name = exported.getName()

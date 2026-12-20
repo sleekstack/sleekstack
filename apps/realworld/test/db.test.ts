@@ -35,6 +35,7 @@ it('creates the data directory, and keeps its rows on a second boot, which runs 
     { migration_id: 5, name: 'session_epoch' },
     { migration_id: 6, name: 'article_covers' },
     { migration_id: 7, name: 'cover_dimensions' },
+    { migration_id: 8, name: 'model_fields' },
   ])
 })
 

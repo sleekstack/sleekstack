@@ -25,7 +25,6 @@ import { userFactory } from '../modules/identity/services/factories'
 import { Identity, ViewerLive } from '../modules/identity/services/identity'
 import { Recovery } from '../modules/identity/services/recovery'
 import { Drafts } from '../modules/articles/services/drafts'
-import { Comments } from '../modules/comments/services/comments'
 import type { UpdateUser, User } from '../modules/identity'
 import notifyFollowed from '../modules/identity/services/notify-followed.layer'
 import recoveryJobs from '../modules/identity/services/recovery.layer'
@@ -37,7 +36,6 @@ import { DbLive } from '../modules/shared/services/db'
 /** The test app over the database at `url`: `:memory:` (SQLite, the default) or a `postgres://` URL. */
 export const testAppOn = (url: string) =>
   Layer.mergeAll(articleAdapter, pruneTags, welcome, recoveryJobs, digest, notifyFollowed, notifyComment).pipe(
-    Layer.provideMerge(Comments.Default),
     Layer.provideMerge(Layer.mergeAll(Articles.Default, Identity.Default, Drafts.Default)),
     Layer.provideMerge(notificationsLayer),
     Layer.provideMerge(

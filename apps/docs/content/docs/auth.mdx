@@ -44,7 +44,7 @@ Who may change what is written once, as a policy per kind of resource: `policy<V
 
 <include>../../../realworld/modules/articles/services/policy.ts</include>
 
-and maps `Forbidden` to its own answer where the service checks it, so the REST API and the RPC Files refuse alike:
+The `Comments` Action Set maps `Forbidden` to the app's error when it checks the policy. REST and RPC both use this check:
 
 <include>../../../realworld/modules/comments/services/comments.ts</include>
 

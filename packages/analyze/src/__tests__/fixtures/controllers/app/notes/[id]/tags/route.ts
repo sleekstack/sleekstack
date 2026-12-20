@@ -1,4 +1,4 @@
-import { TagsView } from '../../../../views'
+import { TagsCollection } from '../../../../action-set'
 
-// A collection view under a param: its GET declares no `id`.
-export default class extends TagsView {} // @error ControllerParamsMismatch
+// The Collection Controller's GET does not take the parent route's `id`.
+export default class extends TagsCollection {} // @error ControllerParamsMismatch

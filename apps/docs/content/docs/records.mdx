@@ -9,15 +9,15 @@ Conduit defines `Article`, `CommentRecord`, `AccountRecord` and `ProfileRecord` 
 
 ## Record Type Schemas
 
-Use [`defineRecord`](/docs/api/record#definerecord) from `@sleekstack/record` to derive Effect Schemas. Set `id` to the field that keys the Records. Declare the read fields in `fields`; Conduit takes them from a [Serializer](#serializers). List the fields a caller may write in `writable`. `Article` is keyed by `slug` and allows writes to `title`, `description`, `body` and `tagList`. The server supplies the author and slug.
+Use [`defineRecord`](/docs/api/record#definerecord) from `@sleekstack/record` to derive Effect Schemas. Set `id` to the field that keys the Records. Declare the read fields in `fields`; Conduit takes them from a [Serializer](#serializers). List the fields a caller may write in `writable`. Pass the same Serializer as `serializer` to inherit its Model write checks on matching writable fields. The Serializer does not replace `fields` or `writable`, or change whether a Record Type field can be omitted. `Article` is keyed by `slug` and allows writes to `title`, `description`, `body` and `tagList`. The server supplies the author and slug.
 
 | To do this            | Use            | Article example                                                                            |
 | --------------------- | -------------- | ------------------------------------------------------------------------------------------ |
 | Read one article      | `schema`       | `Article` includes the author's `Profile`.                                                 |
 | Read a list           | `listSchema`   | `ArticleList` wraps the array and adds `articlesCount`.                                    |
 | Save unfinished text  | `draftSchema`  | `ArticleDraft` accepts a blank title.                                                      |
-| Publish a new article | `createSchema` | Title, description and body each need at least one non-space character. Tags are optional. |
-| Edit an article       | `updateSchema` | Omit the title to keep it. Send a blank title and validation fails.                        |
+| Publish a new article | `createSchema` | Title, description and body must not be blank. The title limit is 200 UTF-16 code units. Tags are optional. |
+| Edit an article       | `updateSchema` | Omit the title to keep it, even if an old title fails today's rule. A supplied title must pass validation. |
 | Filter a list         | `querySchema`  | `ArticleQuery` accepts tags, author, date range and paging inputs.                         |
 
 Use `Type` for the decoded value and `Encoded` for its wire representation. In app code, use `Article.schema` for the read Schema and `Article.draft` for the Draft spec. `ArticleSchema` is the read Schema alias for the RPC contract; the exported `Article` type is its decoded value.
@@ -26,18 +26,20 @@ Use `Type` for the decoded value and `Encoded` for its wire representation. In a
 
 ### Change the rules for one operation
 
-- `create` replaces individual Schemas from `writable`. By default, `updateSchema` makes those create fields optional. An `update` override replaces the entire field Schema, so use `Schema.optional` if the field can still be omitted.
-- `draft` starts from the writable **read** fields, independently of `create`. `defineRecord` applies Draft overrides, then uses the encoded side of each field. See [Draft validation](/docs/forms#drafts).
+- `create` replaces individual writable field Schemas, including their inherited checks. By default, updates make all writable fields optional. They keep explicit `create` replacements and use the Serializer's partial write checks for matching fields without a replacement. An `update` override replaces the entire field Schema, so use `Schema.optional` if the field can still be omitted.
+- `draft` starts from the writable **read** fields. `defineRecord` applies Draft overrides, then uses each field's encoded side for `draftSchema`. Conduit can save a blank title as a Saved draft, but publishing checks the supplied fields. `draft.toDto()` uses the create Schema when a caller submits a create form. See [Draft validation](/docs/forms#drafts).
 - `relations` adds read-only fields. Use a nested Schema for one value or `Schema.Array` for many. Declaring the relation does not run a query. Conduit's Serializers declare the author's `Profile` as an `extra` field instead, which is read-only too unless `writable` names it.
 - `filterable` makes selected fields optional filters. By default, `limit` is a positive integer and `offset` is a nonnegative integer. Both are optional. `query` can add or replace fields. Conduit accepts paging values as strings or numbers and checks their numeric range in the service.
 
 ### Validate a write
 
 1. The [article editor](/docs/forms#article-editor) saves the unfinished text. It then calls `validateNewArticle` or `validateUpdateArticle`. If validation fails, it shows the errors without sending a publish request.
-2. The server accepts blank strings in the request Schemas, `NewArticle` and `UpdateArticle`. This lets the service return field errors instead of a general decode failure. The service runs the same publish checks even for a direct API call.
-3. Use the decoded result for the write. Effect drops extra keys by default. Passing the original input would keep fields such as `author` and `favoritesCount`. The Server Service still checks ownership and controls the [transaction](/docs/database#transactions).
+2. The server accepts blank strings in the request Schemas, `NewArticle` and `UpdateArticle`. This lets the `Articles` Service return field errors instead of a general decode failure. It runs the same publish checks for direct API calls.
+3. The Service uses the decoded result to map writable values to Model fields. For example, it trims a supplied title. It checks the mapped values with the Model's write Schema before any write. It also checks ownership and controls the [transaction](/docs/database#transactions).
 
-All three writable Record Types use `requiredText` to reject empty or whitespace-only text in required fields. `validateFields` asks Effect for all errors. On failure, [`fieldErrors`](/docs/api/record#fielderrors) groups the messages by field path for `ValidationError`. A nested path can include an array index, such as `items.0.name`. The empty path refers to the whole input.
+A Record Type override can change what the form accepts. It cannot change what the Model permits the Service to store. If a Record Type field fails to decode, skip its mapping but check the other fields that can be mapped independently. Conduit's `validateMappedFields` combines the Record Type and Model errors and keeps the Record Type message when both reject the same field. A Model rule failure returns a `ValidationError` (REST 422) rather than reaching the Repository as a defect.
+
+`validateFields` asks Effect for all errors. On failure, [`fieldErrors`](/docs/api/record#fielderrors) groups the messages by field path for `ValidationError`. A nested path can include an array index, such as `items.0.name`. The empty path refers to the whole input.
 
 <include>../../../realworld/errors.ts</include>
 
@@ -97,13 +99,13 @@ The infinite feed calls `Article.where` for browser loads, then `loadArticles` p
 
 A **Serializer** picks what the browser reads of a [Model](/docs/database#models-and-repositories): [`defineSerializer(model, { fields, extra })`](/docs/api/record#defineserializer) inherits each listed field's Schema, or a computed field's (a getter of the Model, with its Schema in the Model's `computed`), then adds the `extra` fields the Model does not compute, such as a nested author or a count. A field it does not list, such as `passwordHash`, never reaches a Record Type.
 
-Its `fields` are what `defineRecord` declares, so a field's type changes in one place. On the server, `serialize(row, extra)` turns a row into the Record Type's value: it picks the listed fields, runs the Model's getter for each listed computed field, drops an undefined value and adds the `extra` values, so a joined row serializes its author with the author's own Serializer. The comments and article services call it for each row they answer:
+Conduit passes `Serializer.fields` as the Record Type's `fields`, so a field's type changes in one place. On the server, `serialize(row, extra)` picks the listed read values, runs the getter for each listed Computed Field, drops undefined values and adds `extra`. A joined row can use a separate Serializer for its author. Serialization and the read Schemas do not apply field rules, so a legacy value that fails a new write rule can still be returned. Filters derived from the read fields also skip those rules. The comments and article services call `serialize` for each row they return:
 
 <include>../../../realworld/modules/comments/domain/record.ts</include>
 
 <include>../../../realworld/modules/articles/services/articles.ts</include>
 
-A Serializer validates input too. Its `input` is the Schema of a create body: the listed Model fields, less the auto-numbered key and the `readOnly` fields, each optional where an insert may leave it out. Its `partial` is an update body's, every field optional. [`validate(body)`](/docs/api/record#defineserializer) and `validatePartial(body)` decode one, failing with a `SchemaError` holding every issue at its field's path; a field the body may not set is dropped. A [generic view](/docs/controllers#viewsets-and-generic-views) given the Serializer validates each body with them.
+A Serializer's `input` uses `Model.insert` for a create body. Its `partial` uses `Model.update` for a partial update body. Both apply the Model's field rules to the listed writable Model columns. They exclude the auto-numbered key, `readOnly` fields, Computed Fields and `extra` fields. `input` allows omission where the Model's insert does; `partial` checks only supplied fields. [`validate(body)`](/docs/api/record#defineserializer) and `validatePartial(body)` decode the respective bodies. They drop fields the body may not set and report all issues by field path in a `SchemaError`. A [Collection Controller or Detail Controller](/docs/controllers#action-sets-and-controllers) uses these checks when you give it the Serializer, unless you supply a validation hook for that operation.
 
 ## Records and Models
 

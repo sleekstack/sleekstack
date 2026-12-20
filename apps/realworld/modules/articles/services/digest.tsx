@@ -8,7 +8,7 @@ import { ArticleRepository } from './article-repository'
 
 const WEEK = 7 * 24 * 60 * 60 * 1000
 
-/** Queues one `SendDigest` per user who follows anyone: scheduled weekly. */
+/** Queues one `SendDigest` per eligible reader: scheduled weekly. */
 export class SendDigests extends Schema.TaggedClass<SendDigests>()('SendDigests', {}) {}
 
 /** Mails user `userId` the articles their followed authors published since `since` (epoch milliseconds). */
@@ -45,10 +45,11 @@ const Digest = (props: { readonly articles: ReadonlyArray<Row>; readonly url: st
 
 /** Mails the reader their digest; nothing when the authors they follow published nothing. */
 export function* sendDigest(job: SendDigest) {
-  const email = yield* (yield* UserRepository).email(job.userId)
-  if (email === undefined) return
   const articles = yield* (yield* ArticleRepository).digest(job.userId, new Date(job.since).toISOString())
   if (!articles.length) return
   const url = yield* conduitConfig.url
+  // A queued Job can outlive an opt-out. Make the send decision with the current email and preference.
+  const email = yield* (yield* UserRepository).digestEmail(job.userId)
+  if (email === undefined) return
   yield* send({ to: email, subject: 'Your week on Conduit', body: <Digest articles={articles} url={url} /> })
 }

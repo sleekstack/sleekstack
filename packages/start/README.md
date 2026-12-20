@@ -26,7 +26,8 @@ The server entry. `start({ router, services })` returns `{ fetch }`, which answe
 | `ControllerMethodEntry`                                   | The method, its Schemas and optional `summary` and `declaredErrors` metadata |
 | `RpcWrap`, `Wrap`                                         | The type of an RPC File's `wrap` and of a `_defaults.ts` `wrap`           |
 | `Controller`, `Gen`                                       | A class Controller and its method's return type                           |
-| `viewSet(definition)`, `CollectionView`, `DetailView`     | ViewSets: hooks per action, served by generic views a route file extends |
+| `ActionSet(options)`, `defineActionSet(options)`, `ActionSetOptions` | Extend `ActionSet` for shared methods. Use `yield*` for Services and `this.repository` for the optional primary Repository. Only declared actions run through `collection()`, `detail()` and `actions()`. Use `defineActionSet(options)` for Repository defaults. |
+| `CollectionController(options)`, `DetailController(options)` | A class for collection or detail actions, with generator methods and Effect services declared in `dependencies`. |
 | `statusOf(error)`                                         | The HTTP status an error or its class declares with `httpApiStatus` |
 | `Request`, `Cookies`, `ResponseStatus`                    | The request, its cookies and the response status, as services            |
 | `after(work)`, `After` | Runs After-work once the response is ready. A failure is logged, not returned or retried. A process exit can lose the work. |
@@ -39,6 +40,7 @@ The server entry. `start({ router, services })` returns `{ fetch }`, which answe
 | `multipartPost(Service, method, data)`, `UploadRefusal` (`/client`) | Sends `FormData` with the generated method's result codecs. A file refusal identifies the field path and reason. |
 | `start({ formFeedback })` | Sets the return `path`, success `next`, allowed `fields` and failure mapper `project` by Server Service method id. |
 | `formFeedback(id)`, `FormFeedback`, `FormIssue` (`/client`) | Reads the method's feedback during the return render, or `undefined` if none is available. |
+
 
 ## Form fallback
 

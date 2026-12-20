@@ -1,5 +1,6 @@
 import { catalog, messages } from '@sleekstack/i18n'
 import { Effect } from 'effect'
+import { articleTitleLimit } from '../errors'
 import type { FailureText } from '../modules/shared/form'
 
 /** The shell's words (the header, the footer, the home page) in English, the source, and German under `/de`. */
@@ -135,6 +136,7 @@ const rows = [
   ['settings.bio', 'Short bio about you', 'Kurzbiografie'],
   ['settings.email', 'Email', 'E-Mail'],
   ['settings.password', 'New Password', 'Neues Passwort'],
+  ['settings.weeklyDigest', 'Receive the weekly digest by email', 'Wöchentliche Zusammenfassung per E-Mail erhalten'],
   ['settings.save', 'Update Settings', 'Einstellungen speichern'],
   ['settings.logout', 'Or click here to logout.', 'Abmelden'],
   [
@@ -166,6 +168,11 @@ const rows = [
   ['error.invalid', 'Check what you entered and try again', 'Prüfe deine Eingaben und versuche es erneut.'],
   ['error.retry', 'Something went wrong: try again', 'Etwas ist schiefgegangen. Versuche es erneut.'],
   ['error.title', 'Enter a title.', 'Gib einen Titel ein.'],
+  [
+    'error.titleTooLong',
+    `Use at most ${articleTitleLimit} characters.`,
+    `Verwende höchstens ${articleTitleLimit} Zeichen.`,
+  ],
   ['error.description', 'Enter a description.', 'Gib eine Beschreibung ein.'],
   ['error.body', 'Enter the article text.', 'Gib den Artikeltext ein.'],
   ['error.comment', 'Enter a comment.', 'Gib einen Kommentar ein.'],

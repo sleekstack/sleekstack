@@ -15,15 +15,12 @@ import type { EditorState } from '../modules/articles'
 import { checkCoverExport, checkPublishedCover, coverPaths, liveDimensions } from './cover-export'
 
 import { articleFactory } from '../modules/articles/services/factories'
-import { accessors } from '@sleekstack/start'
-import { Comments } from '../modules/comments/services/comments'
+import * as comments from '../server/comments-api.rpc'
 import { userFactory } from '../modules/identity/services/factories'
 import { Db, DbLive, migrations } from '../modules/shared/services/db'
 import { articles } from './articles-effects'
 import { readCover } from '../modules/articles/services/drafts'
 import { actingAs, coverAuthors, testAppOn, drafts, identity, updateUser } from './support'
-
-const { list: listComments, add: addComment, delete: deleteComment } = accessors(Comments)
 
 const follow = identity.follow
 const login = identity.login
@@ -470,19 +467,20 @@ describe.each([
     await run(function* () {
       const { author, other, visitor } = yield* coverAuthors()
       const { slug } = yield* author(articles.create(text))
-      const comment = yield* other(addComment(slug, { body: "It's readable" }))
+      const comment = yield* other(comments.add({ slug, comment: { body: "It's readable" } }))
       yield* author(follow('reader'))
       yield* other(updateUser({ username: 'Editor', bio: 'New bio', password: '' }))
-      const [row] = yield* author(listComments(slug))
+      const [row] = yield* author(comments.list({ slug }))
       expect(row).toEqual({
         ...comment,
         author: { username: 'Editor', bio: 'New bio', image: null, following: true },
       })
       yield* author(unfollow('editor'))
-      expect(yield* author(listComments(slug))).toEqual(yield* visitor(listComments(slug)))
-      expect((yield* Effect.flip(author(deleteComment(slug, comment.id))))._tag).toBe('Forbidden')
-      yield* other(deleteComment(slug, comment.id))
-      expect(yield* visitor(listComments(slug))).toEqual([])
+      expect(yield* author(comments.list({ slug }))).toEqual(yield* visitor(comments.list({ slug })))
+      const target = { slug, id: comment.id }
+      expect((yield* Effect.flip(author(comments.delete(target))))._tag).toBe('Forbidden')
+      yield* other(comments.delete(target))
+      expect(yield* visitor(comments.list({ slug }))).toEqual([])
     })
   })
 
@@ -498,14 +496,17 @@ describe.each([
       const first = yield* actingAs(ann.token)(articleFactory.create({ title: 'Same', tagList: ['b', 'a'] }))
       const second = yield* actingAs(ann.token)(articleFactory.create({ title: 'Same', tagList: [] }))
       yield* actingAs(bob.token)(articles.favorite(first.slug))
-      yield* actingAs(bob.token)(addComment(first.slug, { body: 'Nice' }))
+      yield* actingAs(bob.token)(comments.add({ slug: first.slug, comment: { body: 'Nice' } }))
       const tagged = yield* actingAs(bob.token)(articles.list({ tag: 'a' }))
       return {
         slugs: [first.slug, second.slug],
         tagged: tagged.articles.map((a) => [a.slug, a.tagList, a.favorited, a.favoritesCount, a.author.following]),
         count: tagged.articlesCount,
         untagged: (yield* actingAs(undefined)(articles.get(second.slug))).tagList,
-        comments: (yield* actingAs(bob.token)(listComments(first.slug))).map((c) => [c.body, c.author.following]),
+        comments: (yield* actingAs(bob.token)(comments.list({ slug: first.slug }))).map((c) => [
+          c.body,
+          c.author.following,
+        ]),
         following: (yield* actingAs(bob.token)(profile('ann'))).following,
         // The queued welcome mails and the follow and comment notifications, run by the queue in the same database.
         jobs: yield* runPending,

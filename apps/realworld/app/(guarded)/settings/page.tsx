@@ -7,7 +7,7 @@ import { IdentityApi } from 'virtual:sleek/rpc'
 import { type Account, AccountRecord, enterAccount, pushAccount } from '../../../modules/identity'
 import { Field } from '../../../modules/shared/field'
 import { ErrorList, errorsOf, settingsErrors, toHome } from '../../../modules/shared/form'
-import { myArticles, signedIn } from '../../../modules/shared/loaders'
+import { myArticles, signedIn, weeklyDigest } from '../../../modules/shared/loaders'
 
 import { useTask } from '../../_messages'
 import { MyArticles } from './_my-articles'
@@ -37,7 +37,7 @@ const SettingsDraft = {
   toDto: (fields) => Effect.succeed(fields),
 } satisfies DraftSpec<SettingsForm, SettingsForm, Option.Option<Account>>
 
-const Settings = function* ({ user }: { user: Account }) {
+const Settings = function* ({ user, digestEnabled }: { user: Account; digestEnabled: boolean }) {
   const base = yield* Base
   const { t, failure } = yield* useTask
   const mine = yield* Effect.result(useLoader(myArticles))
@@ -109,6 +109,13 @@ const Settings = function* ({ user }: { user: Account }) {
                   placeholder={t('settings.password')}
                   type="password"
                 />
+                <fieldset class="form-group">
+                  <input type="hidden" name="weeklyDigestPresent" value="1" />
+                  <label>
+                    <input type="checkbox" name="weeklyDigest" value="on" checked={digestEnabled} />{' '}
+                    {t('settings.weeklyDigest')}
+                  </label>
+                </fieldset>
                 <button
                   class="btn btn-lg btn-primary pull-xs-right"
                   type="submit"
@@ -140,12 +147,12 @@ const Settings = function* ({ user }: { user: Account }) {
 
 const SignedInSettings = function* () {
   const { t } = yield* useTask
-  return yield* Effect.match(useLoader(signedIn), {
+  return yield* Effect.match(Effect.zip(useLoader(signedIn), useLoader(weeklyDigest)), {
     onFailure: () => <ErrorList errors={[t('settings.failed')]} />,
-    onSuccess: (user) => <Settings user={user} />,
+    onSuccess: ([user, digestEnabled]) => <Settings user={user} digestEnabled={digestEnabled} />,
   })
 }
 
 export default SignedInSettings
 
-export const loaders = [myArticles]
+export const loaders = [myArticles, weeklyDigest]

@@ -1,7 +1,7 @@
 import { Repository } from '@sleekstack/model/server'
 import { Effect } from 'effect'
 import { sql } from 'kysely'
-import { CommentModel, type Tables } from '../../shared/models'
+import { CommentModel, models, type Tables } from '../../shared/models'
 
 const one = sql<number>`1`.as('one')
 
@@ -9,7 +9,7 @@ const one = sql<number>`1`.as('one')
  * The comments' Repository: the default `get`, `create` and `delete` look up, add and remove one comment; its own
  * queries join each comment with its author.
  */
-export class CommentRepository extends Repository<CommentRepository, Tables>()(CommentModel) {
+export class CommentRepository extends Repository<CommentRepository, Tables>()(CommentModel, undefined, { models }) {
   private selectComments(viewer: number | null, articleId: number, commentId?: number) {
     return this.run(
       this.query

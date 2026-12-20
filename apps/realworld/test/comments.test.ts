@@ -4,12 +4,12 @@ import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
 import { actingAs, run, identity } from './support'
 import { articles } from './articles-effects'
-import { accessors } from '@sleekstack/start'
 import { Comments } from '../modules/comments/services/comments'
 import { CommentRepository } from '../modules/comments/services/comment-repository'
 import { Db } from '../modules/shared/services/db'
 
-const { list: listComments, add: addComment, delete: deleteComment } = accessors(Comments)
+const { list, create, destroy } = Comments.actions()
+const params = { slug: 't' }
 
 const follow = identity.follow
 const register = identity.register
@@ -24,7 +24,7 @@ function* seeded() {
   const alice = yield* user('alice')
   const bob = yield* user('bob')
   yield* alice(articles.create({ title: 'T', description: 'd', body: 'b' }))
-  const first = yield* bob(addComment('t', { body: 'first' }))
+  const first = yield* bob(create({ params, body: { body: 'first' } }))
   return { alice, bob, first }
 }
 
@@ -33,9 +33,9 @@ describe('comments', () => {
     const [asAlice, asAnon] = await run(function* () {
       const { alice } = yield* seeded()
       yield* TestClock.adjust(1000)
-      yield* alice(addComment('t', { body: 'second' }))
+      yield* alice(create({ params, body: { body: 'second' } }))
       yield* alice(follow('bob'))
-      return [yield* alice(listComments('t')), yield* anon(listComments('t'))] as const
+      return [yield* alice(list({ params })), yield* anon(list({ params }))] as const
     })
     const view = (list: typeof asAlice) => list.map((c) => [c.body, c.author.username, c.author.following])
     expect(view(asAlice)).toEqual([
@@ -53,16 +53,16 @@ describe('comments', () => {
       const { alice, bob, first } = yield* seeded()
       yield* alice(articles.create({ title: 'Other', description: 'd', body: 'b' }))
       const input = { body: "It's mine", id: first.id, articleId: 999, authorId: 999 }
-      const second = yield* bob(addComment('t', input))
+      const second = yield* bob(create({ params, body: input }))
       expect(second.author.username).toBe('bob')
       expect(second.body).toBe(input.body)
-      expect(yield* Effect.flip(bob(deleteComment('other', first.id)))).toMatchObject({
+      expect(yield* Effect.flip(bob(destroy({ params: { slug: 'other', id: first.id } })))).toMatchObject({
         _tag: 'NotFound',
         resource: 'comment',
       })
-      const rows = yield* anon(listComments('t'))
+      const rows = yield* anon(list({ params }))
       expect(rows.map((c) => c.id)).toEqual([second.id, first.id])
-      expect(yield* anon(listComments('other'))).toEqual([])
+      expect(yield* anon(list({ params: { slug: 'other' } }))).toEqual([])
     })
   })
 
@@ -73,37 +73,62 @@ describe('comments', () => {
       const { articleId, authorId } = (yield* repository.get({ id: first.id }))!
       yield* repository.delete({ id: first.id, articleId: articleId + 1, authorId })
       yield* repository.delete({ id: first.id, articleId, authorId: authorId + 1 })
-      expect(yield* anon(listComments('t'))).toEqual([first])
+      expect(yield* anon(list({ params }))).toEqual([first])
     })
   })
 
   it('lets the author delete their comment', async () => {
     const left = await run(function* () {
       const { bob, first } = yield* seeded()
-      yield* bob(deleteComment('t', first.id))
-      return yield* anon(listComments('t'))
+      yield* bob(destroy({ params: { ...params, id: first.id } }))
+      return yield* anon(list({ params }))
     })
     expect(left).toEqual([])
   })
 
+  it.each(['', ' \t\n'])('rejects a blank comment (%j) without changing the article comments', async (body) => {
+    await run(function* () {
+      const { bob, first } = yield* seeded()
+      expect(yield* Effect.flip(bob(create({ params, body: { body } })))).toMatchObject({
+        _tag: 'ValidationError',
+        errors: { body: ["can't be blank"] },
+        reasons: { body: 'blank' },
+      })
+      expect(yield* anon(list({ params }))).toEqual([first])
+    })
+  })
+
   it.each([
+    ['an anonymous comment', () => anon(create({ params, body: { body: 'x' } })), { _tag: 'Unauthorized' }],
     [
-      'a blank body',
-      (s: Seeded) => s.bob(addComment('t', { body: '  ' })),
-      { _tag: 'ValidationError', errors: { body: ["can't be blank"] } },
+      'an anonymous comment before body validation',
+      () => anon(create({ params, body: { body: '' } })),
+      { _tag: 'Unauthorized' },
     ],
-    ['an anonymous comment', () => anon(addComment('t', { body: 'x' })), { _tag: 'Unauthorized' }],
+    [
+      'an anonymous delete before article lookup',
+      () => anon(destroy({ params: { slug: 'nope', id: 999 } })),
+      { _tag: 'Unauthorized' },
+    ],
     [
       'a comment on an unknown slug',
-      (s: Seeded) => s.bob(addComment('nope', { body: 'x' })),
+      (s: Seeded) => s.bob(create({ params: { slug: 'nope' }, body: { body: 'x' } })),
       { _tag: 'NotFound', resource: 'article' },
     ],
-    ['listing an unknown slug', () => anon(listComments('nope')), { _tag: 'NotFound', resource: 'article' }],
+    [
+      'listing an unknown slug',
+      () => anon(list({ params: { slug: 'nope' } })),
+      { _tag: 'NotFound', resource: 'article' },
+    ],
     // The article's author is not the comment's author.
-    ['a delete by a non-author', (s: Seeded) => s.alice(deleteComment('t', s.first.id)), { _tag: 'Forbidden' }],
+    [
+      'a delete by a non-author',
+      (s: Seeded) => s.alice(destroy({ params: { ...params, id: s.first.id } })),
+      { _tag: 'Forbidden', errors: { comment: ['is not yours'] } },
+    ],
     [
       'deleting an unknown comment',
-      (s: Seeded) => s.bob(deleteComment('t', 999)),
+      (s: Seeded) => s.bob(destroy({ params: { ...params, id: 999 } })),
       { _tag: 'NotFound', resource: 'comment' },
     ],
   ])('rejects %s', async (_, op, expected) => {

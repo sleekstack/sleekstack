@@ -420,7 +420,13 @@ describe('the Profile, Account and Comment records', () => {
 
   it('a Comment is filled by push, uses its numeric id and has no single read', async () => {
     const author = { username: 'ann', bio: null, image: null, following: false }
-    const comment = { id: 7, createdAt: 'c', updatedAt: 'u', body: 'b', author }
+    const comment = {
+      id: 7,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:01.001Z',
+      body: 'b',
+      author,
+    }
     const store = makeAtomStore()
     await Effect.runPromise(Effect.provideService(CommentRecord.push(comment), Store, store))
     expect(store.get(CommentRecord.atom(7))).toEqual(Option.some(comment))

@@ -1,6 +1,6 @@
-import { Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { expect, expectTypeOf, it } from 'vitest'
-import { defineRecord, defineSerializer } from '../index'
+import { defineRecord, defineSerializer, fieldErrors } from '../index'
 
 // What a Model class of `@sleekstack/model` has: its table and its Schema.Class fields.
 const posts = Object.assign(
@@ -97,12 +97,12 @@ it('picks a computed field, which runs its getter on the row, and drops an undef
 })
 
 it('validates a body of the Model fields a body may set', async () => {
-  const { Effect } = await import('effect')
   // What a Model adds: the Schemas an insert takes (a nullable field may be left out) and the key's column.
-  const model = Object.assign(posts, {
+  const model = {
+    ...posts,
     insert: Schema.Struct({ ...posts.fields, secretNote: Schema.optionalKey(posts.fields.secretNote) }),
     columns: { id: { column: { identity: true as const } } },
-  })
+  }
   const Writable = defineSerializer(model, {
     fields: ['id', 'title', 'createdAt', 'secretNote'],
     readOnly: ['createdAt'],
@@ -120,4 +120,60 @@ it('validates a body of the Model fields a body may set', async () => {
   expect(failure._tag).toBe('SchemaError')
   // Every issue, not the first: the missing title and the wrong note.
   expect(String(failure)).toMatch(/title[\s\S]*secretNote|secretNote[\s\S]*title/)
+})
+
+it('checks supplied Model write values without tightening reads or adding non-writable fields', () => {
+  const nonblank = Schema.String.check(Schema.isPattern(/\S/, { message: 'Title cannot be blank' }))
+  const shortTitle = nonblank.check(Schema.isMaxLength(5, { message: 'Title is too long' }))
+  const tags = Schema.Array(Schema.String.check(Schema.isMinLength(2, { message: 'Tag is too short' })))
+  class PostModel {
+    static readonly table = 'posts'
+    static readonly fields = {
+      id: Schema.Int,
+      title: Schema.String,
+      tags: Schema.Array(Schema.String),
+      private: Schema.String,
+    }
+    static readonly columns = { id: { column: { identity: true as const } } }
+    static readonly computed = { excerpt: Schema.String }
+    static readonly insert = Schema.Struct({ ...this.fields, title: shortTitle, tags: Schema.optionalKey(tags) })
+    static readonly update = Schema.Struct({
+      id: Schema.optionalKey(Schema.Int),
+      title: Schema.optionalKey(shortTitle),
+      tags: Schema.optionalKey(tags),
+      private: Schema.optionalKey(Schema.String),
+    })
+    get excerpt() {
+      return 'Summary'
+    }
+  }
+  const serializer = defineSerializer(PostModel, {
+    fields: ['id', 'title', 'tags', 'private', 'excerpt'],
+    readOnly: ['private'],
+    extra: { author: Schema.String },
+  })
+  const row = { id: 1, title: 'Legacy title', tags: ['x'], private: 'keep' }
+  const read = { ...row, excerpt: 'Summary', author: 'Jo' }
+  expect(serializer.serialize(row, { author: 'Jo' })).toEqual(read)
+  expect(Schema.decodeUnknownSync(serializer.schema)(read)).toEqual(read)
+  expect(Effect.runSync(serializer.validate({ ...read, title: 'Hello', tags: ['ts'] }))).toEqual({
+    title: 'Hello',
+    tags: ['ts'],
+  })
+  expect(Effect.runSync(serializer.validatePartial({ ...read, title: 'Hello', tags: ['ts'] }))).toEqual({
+    title: 'Hello',
+    tags: ['ts'],
+  })
+  expect(Effect.runSync(serializer.validate({ title: 'Hello' }))).toEqual({ title: 'Hello' })
+  expect(Effect.runSync(serializer.validatePartial({ tags: [] }))).toEqual({ tags: [] })
+  const invalid = (body: { title: string; tags: string[] }) => Effect.runSync(Effect.flip(serializer.validate(body)))
+  expect(fieldErrors(invalid({ title: ' ', tags: ['x'] }))).toEqual({
+    title: ['Title cannot be blank'],
+    'tags.0': ['Tag is too short'],
+  })
+  const invalidPatch = Effect.runSync(Effect.flip(serializer.validatePartial({ title: row.title, tags: ['x'] })))
+  expect(fieldErrors(invalidPatch)).toEqual({ title: ['Title is too long'], 'tags.0': ['Tag is too short'] })
+  expectTypeOf(serializer.partial.fields.title).toEqualTypeOf(PostModel.update.fields.title)
+  expectTypeOf(serializer.partial.Type).toEqualTypeOf<{ readonly title?: string; readonly tags?: readonly string[] }>()
+  expect(() => Schema.decodeUnknownSync(serializer.partial)({ title: undefined })).toThrow()
 })

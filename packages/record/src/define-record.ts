@@ -34,7 +34,7 @@ type IdKeys<F extends Fields> = {
 export type RecordWrites<Create extends Fields, Update extends Fields, Draft extends Fields> = {
   /** Writable fields with the `create` overrides applied. Use the decoded result for the write. */
   readonly createSchema: Schema.Struct<Create>
-  /** Create fields made optional, followed by the `update` overrides. */
+  /** Optional write fields with the Serializer's update checks and the explicit replacements applied. */
   readonly updateSchema: Schema.Struct<Update>
   /** Encoded writable fields with Draft rules, independent of the create and update overrides. */
   readonly draftSchema: Schema.Struct<Draft>
@@ -75,12 +75,34 @@ function override<A extends Fields, B extends Fields>(fields: A, overrides: B | 
   return Struct.assign(fields, overrides ?? ({} as B))
 }
 
+function withWriteChecks<F extends Fields>(fields: F, defaults: Fields | undefined, replaced?: Fields): F {
+  if (!defaults) return fields
+  const checked: Record<PropertyKey, Schema.Constraint> = { ...fields }
+  for (const [key, schema] of Object.entries(defaults)) {
+    if (!Object.hasOwn(fields, key) || (replaced && Object.hasOwn(replaced, key))) continue
+    const field = fields[key] as Schema.Top
+    if (field === schema) continue
+    // Only check decoded values, so the Record Type keeps its own codec and key optionality.
+    const validate = Schema.decodeUnknownResult(Schema.toType(schema))
+    checked[key] = field.check(
+      Schema.makeFilter((value, _ast, options) => {
+        if (value === undefined) return
+        const result = validate(value, options)
+        if (result._tag === 'Failure') return result.failure.issue
+      }),
+    )
+  }
+  return checked as F
+}
+
 /**
  * A Record Type: Effect Schemas for one kind of value the browser reads and writes, and one Record per `id` in each
  * Store's Identity Map. `id` names a required field that decodes to a string or number. Definitions with the same
  * `type` share their Records. Only `writable` fields enter create, update and Draft inputs; without `writable` the
- * type is read-only. `create`, `update` and `draft` replace individual field Schemas. Updates inherit create checks
- * and are partial by default. Drafts start with the encoded writable fields and convert to create input in `toDto`.
+ * type is read-only. A `serializer` supplies default write checks without changing the Record Type's fields or key
+ * optionality. `create`, `update` and `draft` replace individual field Schemas. Updates are partial by default and
+ * inherit explicit create replacements unless replaced again. Drafts start with the encoded writable fields and
+ * convert to create input in `toDto`.
  * `relations` are nested read Schemas, loaded by the Server Service. `filterable` adds optional query fields to limit
  * and offset. `query` adds or replaces query fields. `.withAdapter` adds operations. No database is needed to define
  * one, and none is reachable from it.
@@ -104,6 +126,7 @@ export function defineRecord<
   def: {
     readonly id: I
     readonly fields: F
+    readonly serializer?: { readonly input: { readonly fields: Fields }; readonly partial: { readonly fields: Fields } }
     readonly writable?: W
     readonly create?: Only<C, W[number]>
     readonly update?: Only<U, W[number]>
@@ -146,8 +169,9 @@ export function defineRecord<
   type Id = Extract<F[I]['Type'], RecordId>
   const idOf = (value: typeof schema.Type): Id => (value as Record<string, Id>)[id]!
   if (!def.writable) return Object.assign(reads, recordOperations(type, reads, idOf)) as never
-  const createSchema = Schema.Struct(override<typeof writable, C>(writable, def.create))
-  const partial = Struct.map(createSchema.fields, Schema.optional)
+  const create = override<typeof writable, C>(writable, def.create)
+  const createSchema = Schema.Struct(withWriteChecks(create, def.serializer?.input.fields, def.create))
+  const partial = withWriteChecks(Struct.map(create, Schema.optional), def.serializer?.partial.fields, def.create)
   const updateSchema = Schema.Struct(override<typeof partial, U>(partial, def.update))
   const draftSchema = Schema.Struct(Struct.map(override<typeof writable, D>(writable, def.draft), Schema.toEncoded))
   const decode = Schema.decodeUnknownEffect(createSchema, { errors: 'all' })

@@ -75,7 +75,13 @@ it('only accepts comment text from the caller, and allows an empty Draft but not
 
 it('pushes and evicts a Comment Record by its numeric id without a find operation', async () => {
   const author = { username: 'ada', bio: null, image: null, following: false }
-  const comment = { id: 7, createdAt: '2026-01-01', updatedAt: '2026-01-01', body: 'Text', author }
+  const comment = {
+    id: 7,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    body: 'Text',
+    author,
+  }
   const store = makeAtomStore()
   const held = CommentRecord.atom(comment.id)
   try {

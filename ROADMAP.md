@@ -93,7 +93,7 @@ For 3.1, store the Draft by author and editor target (new article or article slu
 
 ## Remaining work
 
-Phases 1 to 4 record what shipped. Phases 5 to 10 track the remaining work. Rows marked `done` have passed their acceptance checks. The numbers in parentheses refer to the original items. Independent rows can run in parallel. Before releasing Effect 4, confirm the SQLite and Postgres CI results for 4.1.
+Phases 1 to 4 record what shipped. Phases 5 to 12 track the remaining work. Rows marked `done` have passed their acceptance checks. The numbers in parentheses refer to the original items. Independent rows can run in parallel. Before releasing Effect 4, confirm the SQLite and Postgres CI results for 4.1.
 
 Use the same definition of done as above. Each row gives the realworld acceptance test in addition to package tests. When a row ships, mark it done here and update the original limitation. Conditional items need a decision before implementation.
 
@@ -192,6 +192,28 @@ A review of realworld found code every SleekStack app would repeat. Each row mov
 | 11.14 | Absolute URLs and a Metadata base | Resolve relative canonical and Open Graph URLs against the public origin, per Locale domain. Remove the hand-built URLs in the article and home Metadata and the site files. | None | done |
 | 11.15 | Language choice in `i18n` | Move the language Middleware and switch Controller into `languages` from `@sleekstack/i18n/server`. realworld keeps one config line and a three-line switch route. Pass the 7.4 and 7.5 tests. | None | done |
 
+## Phase 12: data, API and admin completeness
+
+The [capability map](specs/capability-map.md) holds each item's Conduit acceptance result, the conditional items and the decisions. Each item gets its own reviewed spec before it is built.
+
+| # | Module | What it is | Needs | State |
+| --- | --- | --- | --- | --- |
+| 12.1 | `model-fields` | Datetime, boolean and JSON fields, and rules declared on a field | None | done: [038](specs/038-model-fields/quickstart.md#verification-record) |
+| 12.2 | `model-constraints` | Indexes, unique sets of fields and database checks on a Model | 12.1 | planned |
+| 12.3 | `migration-changes` | Generated column changes and renames, reversible Migrations, status and a drift check | 12.2 | planned |
+| 12.4 | `query-operators` | Comparison filters, ordering, limits, aggregates and bulk writes on a Repository | 12.1 | planned |
+| 12.5 | `model-relations` | Declared relations loaded in a fixed number of queries | 12.4 | planned |
+| 12.6 | `api-pagination` | Offset, page and cursor pages for Collection Controllers. A default `list` is always bounded | 12.4 | planned |
+| 12.7 | `api-filters` | Declared filter, search and ordering fields on a Collection Controller | 12.6 | planned |
+| 12.8 | `api-actions` | `PATCH`, extra actions, one declaration for an Action Set's routes, Rate limits per action | None | planned |
+| 12.9 | `nested-writes` | Related rows validated and saved with their parent | 12.5, 12.8 | planned |
+| 12.10 | `api-docs` | Authentication schemes, and sending a request from the reference | None | planned |
+| 12.11 | `auth-accounts` | Account fields, roles with stored grants, opt-in password rules, rehashing | 12.3 | planned |
+| 12.12 | `cli-tools` | An app's own commands, a shell, export and load of rows | 12.11 | planned |
+| 12.13 | `admin` | Generated lists, forms and bulk actions over chosen Models | 12.5, 12.7, 12.8, 12.11 | planned |
+| 12.14 | `http-delivery` | Compression and conditional requests | None | planned |
+| 12.15 | `site-feed` | An RSS or Atom Site file | None | planned |
+
 ## Decisions
 
 Each was asked when its item started, and its answer is kept here.
@@ -218,11 +240,12 @@ Each was asked when its item started, and its answer is kept here.
 | 11.1 | One table definition and one query for both Dialects? Decided: no. The tables differ only in their DDL (identity keys, `citext`), but Drizzle types SQLite and Postgres in two separate hierarchies, so one definition loses its types. A query built once and rendered in the connected Dialect fails on inserts: the SQLite builder writes `null` for an omitted identity key, which Postgres rejects, and the Postgres builder writes `default`, which SQLite rejects. |
 | 11.1 | Revisited: replace Drizzle with Kysely? Decided: yes. Kysely types one database interface for both Dialects, and one query compiles correctly for each: an insert omits the identity key on both. `@sleekstack/db` adds `defineModel`, which compiles Kysely queries and runs them through `Db`, so 10.1 holds: no second pool, and `Db` owns transactions. `tables.test.ts` checks the interface against the migrated database. Migrations stay hand-written: Kysely has no generator, and Drizzle Kit's covered only one nullable column. |
 | 11.1 | What do the browser and the server call their definitions? Decided: the server's typed persistence over `Db` is a Model (`defineModel` in `@sleekstack/db`). The definition the browser and server share is a Record Type (`defineRecord` in `@sleekstack/record`, formerly `@sleekstack/model`). Serializer and Resource were rejected: a serializer runs on the server, and `effect` exports its own `Resource`. |
-| 11.2 | Revisited: build Controllers from a definition? Decided: yes, as ViewSets, not from RPC methods. A ViewSet's hooks hold the work and its generic views add the envelope, 201 and 204, the view and object permissions and validation; the analyzer reads the inherited methods' types and takes each summary from the hook's JSDoc. Its `actions` serve the RPC File, so both APIs refuse alike. Conduit's comments follow the whole flow; the article hooks call `Articles`, whose transactions and ownership checks stay where they are. |
+| 11.2 | Revisited: build Controllers from a definition? Decided: yes, as ViewSets, not from RPC methods. A ViewSet's hooks hold the work and its generic views add the envelope, 201 and 204, the view and object permissions and validation; the analyzer reads the inherited methods' types and takes each summary from the hook's JSDoc. Its `actions` serve the RPC File, so both APIs refuse alike. Conduit's comments follow the whole flow; the article hooks call `Articles`, whose transactions and ownership checks stay where they are. Naming note: the terms in this decision are historical. The current names are Action Set, Collection Controller and Detail Controller. The old exports were removed. HTTP behavior stays the same. |
 | 11.1 | Where does a Record Type get its fields? Decided: from a Serializer of a table. Tables are runtime Schemas (`defineTable` in `@sleekstack/db/table`, which loads no driver), so the browser's Record Types can read them; only the listed columns reach a Record Type. |
 | 11.1 | Revisited: what is a Model? Decided: a table's declaration (a `Model` class in `@sleekstack/model`, the `Schema.Class` of its row), with camelCase fields that Kysely's `CamelCasePlugin` maps to snake_case columns. Its queries are a Repository (a `Repository` class in `@sleekstack/model/server`, a Service over `Db` like the app's others) with default operations, `all`, `filter`, `get`, `create`, `update` and `delete`, plus Kysely queries for joins and aggregates. `defineTable` and `@sleekstack/db`'s `defineModel` are gone, and a Serializer reads a Model's fields without renaming them. |
 | 11.1 | Revisited: generate Migrations? Decided: yes, from the declarative Models, overriding phase 10's "no Migration generator". `sleekstack make:migration` diffs the Models against their stored snapshot (`models.json`) and writes the DDL for both Dialects: new tables, added and dropped columns, and dropped tables. It writes no change to an existing column, which SQLite cannot alter in place, and no drop that may be a rename; it lists those, and the Migration throws until they are written by hand. Conduit's hand-written Migrations stay, with its snapshot recorded as a baseline. |
+| 12.13 | Build an admin, listed until now as out of scope? Decided: yes, last in phase 12 and as its own package, since it is generated from the Models, filters and roles built before it. |
 
 ## Out of scope unless asked
 
-An admin panel generator (Nova, ActiveAdmin), multi-tenancy, an edge runtime (`node:sqlite` needs Node), and GraphQL.
+Multi-tenancy, an edge runtime (`node:sqlite` needs Node), and GraphQL.

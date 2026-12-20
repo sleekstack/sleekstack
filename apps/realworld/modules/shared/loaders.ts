@@ -39,6 +39,12 @@ export const signedIn = loader(
   Effect.flatMap(useLoader(viewer), (user) => (user ? Effect.succeed(user) : redirect('/login'))),
 )
 
+export const weeklyDigest = loader(
+  'weeklyDigest',
+  Schema.Boolean,
+  Effect.flatMap(IdentityApi, (api) => api.weeklyDigest()),
+)
+
 /** The signed-in user's own articles, newest first, every one, for the table on their settings page. */
 export const myArticles = loader(
   'myArticles',

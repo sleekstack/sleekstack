@@ -25,6 +25,10 @@ The app keeps one migration per file under `migrations/`, and `migrationsFrom` k
 
 A schema change starts in the [Models](#models-and-repositories) of `modules/shared/models.ts`. `sleekstack make:migration <name>` loads their `models` export and diffs it against `migrations/models.json`, the snapshot of what the Migrations have made. It writes the next Migration with the DDL for both Dialects and updates the snapshot. It writes new tables, added and dropped columns, and dropped tables. A change it cannot write is listed in the Migration, which throws until the statements are written by hand: a changed column, a column added without a default, a foreign key column added with one (SQLite refuses it), or a column or table removed while another is added, which may be a rename that a drop would lose. With no change since the snapshot, it writes a stub to fill in, as for a data migration.
 
+Changing only a [field rule](#field-rules) does not change `models.json` or generate DDL. To change the type of an existing column, write the conversion by hand. Conduit's `0008_model_fields` Migration checks existing comment dates and Saved draft tags before changing the columns. It preserves the exact comment timestamps and the tag order, then adds `weeklyDigest` with a default of `true`.
+
+<include>../../../realworld/modules/shared/services/migrations/0008_model_fields.ts</include>
+
 Conduit's Migrations were written by hand before its Models, so its `models.json` was recorded as a baseline: with no snapshot beside existing Migrations, `make:migration` records the Models and writes no Migration. `test/models.test.ts` fails when the Models differ from the snapshot. It also compares every column and its nullability with the migrated database, on SQLite and, when `CONDUIT_ARTICLE_TEST_POSTGRES_URL` is set (as in CI), on Postgres.
 
 ## Postgres
@@ -52,21 +56,51 @@ The same article round trip runs on SQLite and, when `CONDUIT_TEST_POSTGRES_URL`
 
 ## Models and Repositories
 
-A Model declares one table's fields. `class X extends Model<X>()(table, fields)` of `@sleekstack/model` takes `field.id()`, `field.text()`, `field.integer()`, `field.choice(values)` and `field.foreignKey(model)`, each with `null`, `default` and `unique`; text takes `nocase` and a foreign key `onDelete`. A table without an `id()` field names its `primaryKey`. Fields are camelCase, and each column is its snake_case name. The class is the `Schema.Class` of the row: its `fields` are what the browser's [Serializers](/docs/records#serializers) read, `X.insert` and `X.update` check the values a write takes, a generator method of the class runs as an Effect, as a Service's does, and `Database<typeof models>` is the Kysely interface the Repositories are typed by. Model methods are the class's own: a getter is a computed field, and the `computed` option gives each one a Schema, so a Serializer picks it as it picks a field. `ArticleModel` computes `coverDimensions` and `coverUrl` from its cover columns. A getter reads the row only through `this`, so it runs on a row a joined query returns too. Conduit names each Model `*Model`, apart from the Record Type of the same name. The file loads no driver:
+A Model declares one table's fields in `@sleekstack/model`. `class X extends Model<X>()(table, fields)` takes `field.id()`, `field.text()`, `field.integer()`, `field.choice(values)`, `field.foreignKey(model)` and the [builders below](#field-values). Except for `field.id()`, these take `null`, `default` and `unique` options. Text takes `nocase` and a foreign key takes `onDelete`. A table without an `id()` field names its `primaryKey`. Fields use camelCase and columns use snake_case.
+
+The Model is the row's `Schema.Class`. Its `fields` give the read Schemas to [Serializers](/docs/records#serializers). `X.insert` and `X.update` check writes. `Database<typeof models>` gives Repositories their Kysely types. A Model generator method runs as an Effect, like a Service method. A getter listed in `computed` with a Schema is a Computed Field that a Serializer can pick. `ArticleModel` computes `coverDimensions` and `coverUrl` from the row's cover fields. These getters read the row only through `this`, so they also work on rows from joins. Conduit names each Model `*Model` to distinguish it from the Record Type. The file loads no SQL client:
 
 <include>../../../realworld/modules/shared/models.ts</include>
 
-A Repository is a Model's queries as a `Service`, like the app's other services. `class Xs extends Repository<Xs, Tables>()(X, deps)` of `@sleekstack/model/server` is the Tag (`yield* ArticleRepository`), and `Xs.Default` is its Layer over `Db` and `deps`, exported from a Layer File. Conduit has five: `ArticleRepository`, `DraftRepository`, `CommentRepository`, `UserRepository` and `FollowRepository`. A service declares the ones it uses as dependencies; a Controller, an RPC method or a Job yields them, and its written requirements name them. The SQL stays in server-only `*-repository.ts` files.
+### Field values
 
-Every Repository has default operations on its Model's table: `all()`, `filter(where)`, `get(where)` (the first match, or undefined), `create(values)` (the row as stored), `update(where, values)` and `delete(where)`. Each row comes back as an instance of the Model. `where` holds equal values for some fields. `update` and `delete` refuse an empty `where`, and every operation refuses an `undefined` value, since either would match every row; a value or row the Model's Schemas reject is a defect. The class's own methods add the queries the defaults cannot write, such as joins and aggregates. A generator method runs as an Effect, and `yield* ArticleRepository` types it as one, so a caller may pipe it; a function that takes the Repository names its type `Context.Service.Shape<typeof DraftRepository>`. An override of a default returns an Effect, as the default does, and may call it with `super`. They are built from:
+| Builder | Value in the app | SQLite | Postgres |
+| --- | --- | --- | --- |
+| `field.datetime()` | UTC ISO 8601 string with milliseconds | `TEXT` | `TIMESTAMPTZ(3)` |
+| `field.boolean()` | `true` or `false` | `INTEGER`, `1` or `0` | `BOOLEAN` |
+| `field.json(shape)` | JSON value that matches `shape` | Canonical JSON `TEXT` | `JSONB` |
+
+Datetime fields accept valid zoned timestamps with up to three fractional digits and normalize them to UTC. Boolean fields do not coerce other types. JSON fields take an Effect Schema for data that both Dialects can store. Reads still check the JSON shape. Array order and object keys stay intact. SQLite stores object keys in a stable order so equality does not depend on key order.
+
+Use `{ null: true }` to allow `null`. JSON can contain nested nulls, but a top-level `null` needs a nullable field and stores SQL `NULL`. An insert uses a declared default only when it omits the field. An update leaves an omitted field unchanged. `false`, `[]` and an allowed `null` are supplied values, not omissions. Conduit uses datetime for comment timestamps, JSON for Saved draft tags and a boolean for `weeklyDigest`.
+
+### Field rules
+
+A field rule checks one supplied Model value on a write. On text fields use `required` with a message for nonblank text, `min` and `max` for length in UTF-16 code units, or `pattern` for a regular expression. On numeric fields `min` and `max` are inclusive bounds. A bound can be a number or a `{ value, message }` pair. A pattern can also supply a message. Use `check` with `predicate` and `message` for a typed, synchronous check. A nullable field skips its rules for `null`. The Model checks a declared default against its type and rules.
+
+`Model.insert` and `Model.update` apply these rules. An update checks only the supplied fields. Read Schemas and filters use field types, not field rules. A legacy row that fails a new rule can still be read or found by its old value. An update to another field can leave that value in place. On publish, Conduit's rule rejects a supplied title if it is blank or exceeds 200 UTF-16 code units. See [Validate a write](/docs/records#validate-a-write) for how Conduit returns these errors to callers.
+
+### Repositories
+
+A Repository is a Model's queries as a `Service`. `class Xs extends Repository<Xs, Tables>()(X, deps)` of `@sleekstack/model/server` is the Tag (`yield* ArticleRepository`), and `Xs.Default` is its Layer over `Db` and `deps`, exported from a Layer File. Conduit has five: `ArticleRepository`, `DraftRepository`, `CommentRepository`, `UserRepository` and `FollowRepository`. A service declares the ones it uses as dependencies; a Controller, an RPC method or a Job yields them, and its written requirements name them. The SQL stays in server-only `*-repository.ts` files.
+
+Every Repository has default operations on its Model's table: `all()`, `filter(where)`, `get(where)` (the first match, or undefined), `create(values)` (the row as stored), `update(where, values)` and `delete(where)`. Each returned row is a Model instance. `where` holds equal values for some fields. `update` and `delete` refuse an empty `where`, and all filters refuse `undefined`. Default `create` and `update` check field rules before SQL and reject invalid values as defects. Filters can still match legacy values, `null`, `false` or `[]` as appropriate for the field. The class's own methods add the queries the defaults cannot write, such as joins and aggregates. A generator method runs as an Effect, and `yield* ArticleRepository` types it as one, so a caller may pipe it; a function that takes the Repository names its type `Context.Service.Shape<typeof DraftRepository>`. An override of a default returns an Effect, as the default does, and may call it with `super`. They are built from:
 
 - `this.selectFrom()`, `this.updateTable()`, `this.insertInto()` and `this.deleteFrom()`: Kysely's builders for the Model's own table, which they name, for a query the defaults cannot write, such as an update that sets `sessionEpoch + 1`.
 - `this.query`: a [Kysely](https://kysely.dev) query builder for the Dialect of `Db`, typed by the Models, for joins, aliases and other tables. It compiles queries and cannot run them: `.execute()` dies.
-- `this.run(query)`: compiles the query, then `Db` runs its SQL with bound parameters in the current transaction. It returns the rows Kysely typed, their columns named back as fields. A write without `returning` returns none.
+- `this.run(query)`: compiles the query and runs it through `Db` with bound parameters in the current transaction. It returns the rows Kysely typed, with camelCase result keys. A write without `returning` returns no rows.
 - `this.dialect`: `'pg'` or `'sqlite'`, for the expressions that differ.
 - `this.db`: the `Db` itself.
 
-Kysely opens no connection, so `Db` owns every statement and transaction. Its `CamelCasePlugin` writes each field as its column: a query names `a.createdAt`, and the SQL reads `"a"."created_at"`. Tables keep their SQL names, as in `selectFrom('article_tags')`.
+Kysely opens no connection, so `Db` owns every statement and transaction. Kysely's `CamelCasePlugin` writes each field as its column: a query names `a.createdAt`, and the SQL reads `"a"."created_at"`. Tables keep their SQL names, as in `selectFrom('article_tags')`. Declared JSON fields keep their keys as stored, including nested keys.
+
+#### Own Kysely queries
+
+Own queries run through `this.run` use field codecs but skip field rules. The codecs convert direct Model columns in selections, joins, aliases, `selectAll` and `returning`. They also follow direct projections through subqueries and common table expressions, and set operations whose branches agree on field types. A missing row on the outer side of a join still gives `null`. Codecs also encode bound writes, including upserts, and supported comparisons such as equality. A JSON array such as `[]` binds as one value in an equality comparison. Validate field rules before you run an own write query if that write must enforce them.
+
+Pass `{ models }` as the third factory argument when `Tables` includes codec-backed fields on other Models. The second argument is still `deps`; pass `undefined` if there are none. Otherwise the two-argument form still works. A codec-aware query needs Model metadata for direct projections and bindings. Missing metadata is a configuration defect before SQL runs.
+
+Raw SQL and opaque expressions still use Dialect-specific values. A Kysely type annotation or an alias does not convert an expression's result. Decode such results yourself and bind values that you have already encoded for the Dialect.
 
 Keep query-specific predicates and atomic changes inside the Repository. For example, one update increments the view count, and one upsert saves a draft. Services apply authorization and business rules and set the scope of transactions that span Repositories. [Record Types](/docs/records#record-type-schemas) define what callers can read and write. In the browser their Record Adapters call RPC methods, not `Db`. `push` changes only the Identity Map.
 
@@ -94,7 +128,7 @@ Its default `create`, `update` and `delete` write one article. `ArticleRepositor
 
 `CommentRepository` joins each comment to its author and checks whether the viewer follows that author. The service uses it to list comments and read back a new comment by id; the default `create` adds one. The comment notification Job uses `notificationFor` to look up the article and recipient.
 
-The comments routes are [generic views](/docs/controllers#viewsets-and-generic-views) over the `Comments` service, a `Service` class built over `CommentRepository` and `Articles`: its `list` turns the Repository's rows into Comments through their Serializers. Its `delete` calls the default `get` with the article and comment ids, checks whether the viewer can delete the comment, then calls the default `delete` with the comment, article and author ids, so a reused id or a moved comment is left alone.
+The comments routes use a [Collection Controller and a Detail Controller](/docs/controllers#action-sets-and-controllers) from the `Comments` Action Set. The Action Set uses `CommentRepository` and `Articles`. The `serializer` callback converts joined rows into public comments. Before a delete, `record` calls `get` with the article and comment ids. `CommentOwner` applies the delete Policy. Then `destroy` calls `delete` with the comment, article and author ids, so a reused id or a moved comment is left alone.
 
 <include>../../../realworld/modules/comments/services/comment-repository.ts</include>
 

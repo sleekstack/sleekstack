@@ -1,14 +1,7 @@
 import { defineRecord, defineSerializer } from '@sleekstack/record'
 import type { DecodeError, NetworkError } from '@sleekstack/start/client'
 import { Context, Effect, Schema, Struct } from 'effect'
-import {
-  type Forbidden,
-  type NotFound,
-  requiredText,
-  type Unauthorized,
-  validateFields,
-  type ValidationError,
-} from '../../../errors'
+import { type Forbidden, type NotFound, type Unauthorized, validateFields, type ValidationError } from '../../../errors'
 import { Profile } from '../../identity'
 import { ArticleModel } from '../../shared/models'
 
@@ -39,8 +32,9 @@ export const ArticleSerializer = defineSerializer(ArticleModel, {
 const record = defineRecord('article', {
   id: 'slug',
   fields: ArticleSerializer.fields,
+  serializer: ArticleSerializer,
   writable: ['title', 'description', 'body', 'tagList'],
-  create: { title: requiredText, description: requiredText, body: requiredText, tagList: Schema.optional(tags) },
+  create: { tagList: Schema.optional(tags) },
   query: {
     ...Page.fields,
     tag: Schema.optional(Schema.String),
@@ -83,6 +77,7 @@ export type NewArticle = typeof NewArticle.Type
 export const UpdateArticle = NewArticle.mapFields(Struct.map(Schema.optional))
 export type UpdateArticle = typeof UpdateArticle.Type
 
+export { record as ArticleRecord }
 export const validateNewArticle = validateFields(record.createSchema)
 export const validateUpdateArticle = validateFields(record.updateSchema)
 

@@ -1,5 +1,5 @@
 import { defineRecord, defineSerializer } from '@sleekstack/record'
-import { requiredText, validateFields } from '../../../errors'
+import { validateFields } from '../../../errors'
 import { Profile } from '../../identity'
 import { CommentModel } from '../../shared/models'
 
@@ -12,8 +12,8 @@ export const CommentSerializer = defineSerializer(CommentModel, {
 export const CommentRecord = defineRecord('comment', {
   id: 'id',
   fields: CommentSerializer.fields,
+  serializer: CommentSerializer,
   writable: ['body'],
-  create: { body: requiredText },
 })
 
 /** A comment as the viewer sees it: `author.following` is false for an anonymous viewer. */

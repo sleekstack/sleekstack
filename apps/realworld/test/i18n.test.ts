@@ -21,9 +21,9 @@ const inventory = {
   editor:
     'title description body tag remove publish failed saved cover publishedCover draftCover privateCover removing removeCover keepCover noCover savingCover conflict invalidCover coverFailed draftFailed',
   settings:
-    'heading picture upload image username bio email password save logout failed articlesFailed mine filter delete selectAll select title published favorites empty noMatch',
+    'heading picture upload image username bio email password weeklyDigest save logout failed articlesFailed mine filter delete selectAll select title published favorites empty noMatch',
   error:
-    'session limit invalid retry title description body comment email username takenEmail takenUsername image password cover pictureSize formSize pictureType pictureDuplicate pictureEmpty pictureMissing pictureMalformed uploadWait uploadLimit',
+    'session limit invalid retry title titleTooLong description body comment email username takenEmail takenUsername image password cover pictureSize formSize pictureType pictureDuplicate pictureEmpty pictureMissing pictureMalformed uploadWait uploadLimit',
 }
 
 it('has one translated message per task and control, independent of authored text', async () => {

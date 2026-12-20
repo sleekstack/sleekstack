@@ -95,12 +95,13 @@ export const ERROR_CODES: Readonly<Record<AnalyzeCode, ErrorHelp>> = {
     docs: FILES,
   },
   ControllerMethodShape: {
-    rule: 'A Controller method is a named export GET, HEAD, POST, PUT, PATCH, DELETE or OPTIONS: a function of one object `{ params?, query?, body? }` (body only on POST, PUT, PATCH, DELETE), a `function*` (its written return type a `Gen`) or a function returning an Effect, no `any`; params and query decode from strings. Or the default export is one class extending `Controller(...)` directly, its HTTP-named members generator methods with a written `Gen`, or extending a generic view (`viewSet`, `CollectionView`, `DetailView`), beside no named method.',
+    rule: 'A Controller method is a named export GET, HEAD, POST, PUT, PATCH, DELETE or OPTIONS: a function of one object `{ params?, query?, body? }` (body only on POST, PUT, PATCH, DELETE), a `function*` (its written return type a `Gen`) or a function returning an Effect, no `any`; params and query decode from strings. Or the file exports one default class and no named methods. The class extends `Controller(...)` directly and declares HTTP-named generator methods with a written `Gen`, or extends a `defineActionSet(...)` collection or detail, `CollectionController(...)`, or `DetailController(...)`. These classes can define action methods that yield Effects or return an Effect, or inherit actions from the options.',
     fix: [
       'Name the export in capitals (`GET`, not `get`), or give a helper another name',
       'Take one object with only params, query and body',
       'Reference a Schema that encodes to strings for params and query',
-      'In a class Controller, extend `Controller(...)` directly and write each method `*GET(input): Gen<A, E, R>`',
+      'In a class Controller with written methods, extend `Controller(...)` directly and write each method `*GET(input): Gen<A, E, R>`',
+      'On a Collection or Detail Controller, write an action such as `*list` or `*retrieve` as a class method, or supply the action in the options',
     ],
     docs: CONTROLLER,
   },

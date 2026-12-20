@@ -121,10 +121,13 @@ export default Page
     return [
       [
         `app/${route}/route.ts`,
-        `import { Effect } from 'effect'
+        `import { Controller, type Gen } from '@sleekstack/start'
 
-/** GET /${route}: answers JSON. Each exported method name (GET, POST, ...) is a handler. */
-export const GET = () => Effect.succeed({ ok: true })
+export default class extends Controller() {
+  *GET(): Gen<{ readonly ok: boolean }> {
+    return { ok: true }
+  }
+}
 `,
       ],
     ]

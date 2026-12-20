@@ -157,7 +157,7 @@ const encode = (method: ControllerMethodEntry, value: unknown, set: number | und
 /**
  * The HTTP status an error, or its class, declares: the Schema class's `httpApiStatus` annotation (Effect's HttpApi key, as in
  * `Schema.TaggedError<E>()('E', fields, { httpApiStatus: 404 })`), or `start`'s own routing and body errors, and the
- * router's `NotFound` (a generic view's missing object). `undefined` for anything else.
+ * router's `NotFound` (a Detail Controller's missing object). `undefined` for anything else.
  */
 export const statusOf = (error: unknown): number | undefined => {
   if (error instanceof InvalidPathEncoding || error instanceof NotFound) return 404

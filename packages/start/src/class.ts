@@ -50,11 +50,21 @@ export type Accessors<Self> = {
  * The Controller Methods of the class Controller `C` as the functions they run as, each an Effect of its written `Gen`.
  * The generated `ControllerModules` names it for a class Controller file.
  */
-export type ControllerMethodsOf<C extends abstract new (...args: any) => any> = {
-  readonly [K in Extract<keyof InstanceType<C>, Method>]: InstanceType<C>[K] extends (...args: infer A) => infer G
+export type ControllerMethodsOf<C extends abstract new (...args: any) => any> = EffectMethods<
+  ControllerMethodShape<InstanceType<C>>
+>
+
+type EffectMethods<M> = {
+  readonly [K in Extract<keyof M, Method>]: M[K] extends (...args: infer A) => infer G
     ? (...args: A) => Call<never, G>
     : never
 }
+
+export type ControllerMethodShape<T> = T extends {
+  readonly '~sleekstack/action-controller': { readonly methods: infer M }
+}
+  ? Omit<T, keyof M> & M
+  : T
 
 /**
  * The Controller Methods a function Controller file exports, each as the Effect it runs: a `function*` returning a

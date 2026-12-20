@@ -3,7 +3,7 @@ import { Repository } from '@sleekstack/model/server'
 import { Array as Arr, Effect } from 'effect'
 import { type Insertable, sql } from 'kysely'
 import type { Article, ArticleQuery } from '..'
-import { ArticleModel, type Tables } from '../../shared/models'
+import { ArticleModel, models, type Tables } from '../../shared/models'
 
 type Selection = Pick<ArticleQuery, 'author' | 'tag' | 'favorited' | 'since'> & {
   before?: string
@@ -22,7 +22,7 @@ const count = sql<number>`cast(count(*) as integer)`
  * The articles' Repository: the default `create`, `update` and `delete` write one article; its own queries join authors,
  * tags, favorites and follows.
  */
-export class ArticleRepository extends Repository<ArticleRepository, Tables>()(ArticleModel) {
+export class ArticleRepository extends Repository<ArticleRepository, Tables>()(ArticleModel, undefined, { models }) {
   selectArticles(viewer: number | null, s: Selection) {
     const query = this.query
     const names =

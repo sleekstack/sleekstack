@@ -3,6 +3,7 @@ import { redirect, Route } from '@sleekstack/router'
 import { formFeedback, type FormFeedback, NetworkError, UploadRefusal } from '@sleekstack/start/client'
 import { type ActionEvent, type BoundAction, type FormAction, Store } from '@sleekstack/ui'
 import { Cause, Effect, Option } from 'effect'
+import { ValidationError } from '../../errors'
 import { IdentityApi } from 'virtual:sleek/rpc'
 
 type FailureKey =
@@ -11,6 +12,7 @@ type FailureKey =
   | 'invalid'
   | 'retry'
   | 'title'
+  | 'titleTooLong'
   | 'description'
   | 'body'
   | 'comment'
@@ -75,6 +77,45 @@ const messagesOf = (error: unknown, text?: FailureText): ReadonlyArray<string> =
 /** What a `useAction` result shows under its form: nothing, or the messages of its failure. */
 export const errorsOf = (outcome: Result.Result<unknown, unknown>, text?: FailureText): ReadonlyArray<string> =>
   Result.isFailure(outcome) ? messagesOf(Option.getOrUndefined(Cause.findErrorOption(outcome.cause)), text) : []
+
+export const editorErrors = (
+  outcome: Result.Result<unknown, unknown>,
+  feedback: FormFeedback | undefined,
+  { t, failure, hasAttempt }: { t: FailureText; failure: FailureText | undefined; hasAttempt: boolean },
+) => {
+  const error = Result.isFailure(outcome) ? Option.getOrUndefined(Cause.findErrorOption(outcome.cause)) : undefined
+  if (error instanceof ValidationError) {
+    const { title, ...errors } = error.errors
+    return {
+      title: title && t(error.reasons?.title === 'invalid' ? 'error.titleTooLong' : 'error.title'),
+      messages: Object.keys(errors).length
+        ? messagesOf({ _tag: error._tag, reasons: error.reasons, errors }, failure)
+        : [],
+    }
+  }
+  if (Result.isInitial(outcome)) {
+    if (feedback) {
+      const title = feedback.issues.find(({ path }) => path.length === 1 && path[0] === 'title')
+      return {
+        title: title && t(title.reason === 'invalid' ? 'error.titleTooLong' : 'error.title'),
+        messages: feedback.reason
+          ? messagesOf({ _tag: feedback.reason }, t)
+          : feedback.issues.flatMap(({ path: [field] }) =>
+              field === 'title'
+                ? []
+                : [t(field === 'description' || field === 'body' ? `error.${field}` : 'error.invalid')],
+            ),
+      }
+    }
+    if (hasAttempt && typeof document !== 'undefined') {
+      return {
+        title: document.getElementById('title-error')?.textContent ?? undefined,
+        messages: Array.from(document.querySelectorAll('#editor-errors li'), (item) => item.textContent ?? ''),
+      }
+    }
+  }
+  return { messages: errorsOf(outcome, failure) }
+}
 
 const pictureErrors = {
   'file-limit': 'error.pictureSize',

@@ -82,7 +82,9 @@ const isServer = (mod: string) =>
 
 const ruleOf = (mod: string): Rule | undefined => {
   if (mod === 'modules/shared/services/language') return { local: [], packages: ['@sleekstack/i18n/server', ROUTES] }
-  if (mod === 'modules/shared/models') return { local: [], packages: ['@sleekstack/model', 'effect'] }
+  if (mod === 'modules/shared/models') return { local: ['errors'], packages: ['@sleekstack/model', 'effect'] }
+  if (mod === 'modules/shared/services/migrations/0008_model_fields')
+    return { local: [], packages: ['@sleekstack/db', '@sleekstack/model'] }
   if (/^modules\/[^/]+\/services\/[^/]+-repository$/.test(mod))
     return {
       local: ['index', 'domain/', 'modules/shared/models'],
@@ -156,7 +158,8 @@ const ruleOf = (mod: string): Rule | undefined => {
         '@sleekstack/storage',
       ],
     }
-  if (mod === 'app/language/route') return { local: ['modules/shared/services/language'], packages: [] }
+  if (mod === 'app/language/route')
+    return { local: ['modules/shared/services/language'], packages: ['@sleekstack/start'] }
   // A Controller outside /api/ (the health check) is server code too.
   if (/^app\/(.+\/)?route$/.test(mod)) return { local: ['modules/shared/services/'], packages: SERVER_PACKAGES }
   if (mod.startsWith('app/'))

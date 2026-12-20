@@ -2,7 +2,7 @@ import { Repository } from '@sleekstack/model/server'
 import { Struct } from 'effect'
 import { type Selectable, sql } from 'kysely'
 import { Account } from '../domain/record'
-import { type Tables, UserModel } from '../../shared/models'
+import { models, type Tables, UserModel } from '../../shared/models'
 
 const accountFields = ['id', 'sessionEpoch', ...Struct.keys(Account.fields)] as const
 const userFields = [...accountFields, 'passwordHash'] as const
@@ -13,11 +13,11 @@ const verificationFields = [...contactFields, 'emailVerifiedAt'] as const
 type StoredUser = Selectable<Tables['users']>
 export type UserRow = Pick<StoredUser, (typeof userFields)[number]>
 export type UserField = (typeof contactFields)[number]
-type SettingsChanges = Partial<Pick<UserRow, UserField | 'passwordHash' | 'bio' | 'image'>>
+type SettingsChanges = Partial<Pick<StoredUser, UserField | 'passwordHash' | 'bio' | 'image' | 'weeklyDigest'>>
 type VerificationState = Pick<StoredUser, 'email' | 'emailVerifiedAt'>
 
 /** The users' Repository: the default `create` and `get` register and find a user; its own queries read accounts. */
-export class UserRepository extends Repository<UserRepository, Tables>()(UserModel) {
+export class UserRepository extends Repository<UserRepository, Tables>()(UserModel, undefined, { models }) {
   // A one-time link carries the id as text; both Dialects compare it to the integer key.
   private whereId(id: number | string) {
     return this.selectFrom().where('id', '=', sql<number>`${id}`)
@@ -66,6 +66,15 @@ export class UserRepository extends Repository<UserRepository, Tables>()(UserMod
   }
   *email(id: number) {
     return (yield* this.byIdFields(id, ['email']))?.email
+  }
+  *weeklyDigest(id: number) {
+    return (yield* this.byIdFields(id, ['weeklyDigest']))?.weeklyDigest
+  }
+  *digestEmail(id: number) {
+    const [recipient] = yield* this.run(
+      this.selectFrom().select('email').where('id', '=', id).where('weeklyDigest', '=', true),
+    )
+    return recipient?.email
   }
   *passwordReset(id: number | string) {
     return yield* this.byIdFields(id, resetFields)

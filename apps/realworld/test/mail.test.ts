@@ -2,9 +2,9 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { eventsLayer } from '@sleekstack/events'
-import { dispatch, jobsLayer, runPending } from '@sleekstack/jobs'
+import { dispatch, jobsLayer, queued, runPending } from '@sleekstack/jobs'
 import { Mailer, MailError, makeMailer, SentMail } from '@sleekstack/mail'
-import { Effect, Layer, Logger } from 'effect'
+import { Deferred, Effect, Fiber, Layer, Logger } from 'effect'
 import { TestClock } from 'effect/testing'
 import welcome from '../modules/identity/services/welcome.layer'
 import userRepository from '../modules/identity/services/user-repository.layer'
@@ -13,13 +13,11 @@ import { testAppOn, identity, recovery } from './support'
 import { describe, expect, it, vi } from 'vitest'
 import { run } from './support'
 import { articles } from './articles-effects'
-import { SendDigests } from '../modules/articles/services/digest'
-import { accessors } from '@sleekstack/start'
-import { Comments } from '../modules/comments/services/comments'
+import { SendDigest, SendDigests, sendDigests } from '../modules/articles/services/digest'
+import { ArticleRepository } from '../modules/articles/services/article-repository'
+import { add as addComment } from '../server/comments-api.rpc'
 import { Notifications } from '@sleekstack/notifications'
-import { requireViewer, ViewerLive } from '../modules/identity/services/identity'
-
-const { add: addComment } = accessors(Comments)
+import { Identity, requireViewer, ViewerLive } from '../modules/identity/services/identity'
 
 const follow = identity.follow
 const login = identity.login
@@ -31,6 +29,10 @@ const verifyEmail = recovery.verifyEmail
 const currentUserId = Effect.map(requireViewer, (v) => v.id)
 
 const user = (name: string) => register({ username: name, email: `${name}@x.io`, password: 'secret1' })
+const setDigest = (token: string, enabled: boolean) =>
+  Effect.gen(function* () {
+    return yield* (yield* Identity).updateUser({}, undefined, undefined, enabled)
+  }).pipe(Effect.provide(ViewerLive(token)))
 
 describe('mail', () => {
   it('a registration queues the welcome mail, which the worker sends', async () => {
@@ -94,23 +96,76 @@ describe('mail', () => {
     }
   })
 
-  it('the weekly digest mails each reader the new articles of the authors they follow', async () => {
-    const digests = await run(function* () {
+  it('the weekly digest queues only enabled readers and lets them opt back in', async () => {
+    await run(function* () {
       const ann = yield* user('ann')
       const bob = yield* user('bob')
-      yield* user('cid')
+      const cid = yield* user('cid')
+      yield* Effect.provide(follow('bob'), ViewerLive(ann.token))
+      yield* Effect.provide(follow('bob'), ViewerLive(cid.token))
+      const cidId = yield* Effect.provide(currentUserId, ViewerLive(cid.token))
+      yield* Effect.provide(
+        articles.create({ title: 'Hello', description: 'd', body: 'b', tagList: [] }),
+        ViewerLive(bob.token),
+      )
+      const sent = yield* SentMail
+      const digests = () => sent.filter((m) => m.subject === 'Your week on Conduit')
+      yield* setDigest(ann.token, false)
+      yield* Effect.gen(sendDigests)
+      expect((yield* queued(SendDigest)).map((job) => job.userId)).toEqual([cidId])
+      yield* runPending
+      expect(digests().map((m) => [m.to, m.text])).toEqual([
+        [['cid@x.io'], expect.stringContaining('Hello (http://localhost:5173/article/hello) by bob')],
+      ])
+
+      yield* setDigest(ann.token, true)
+      yield* dispatch(new SendDigests())
+      yield* runPending
+      expect(
+        digests()
+          .slice(1)
+          .map((m) => m.to[0])
+          .sort(),
+      ).toEqual([ann.email, cid.email])
+    })
+  })
+
+  it('suppresses a queued digest when opt-out commits during article lookup', async () => {
+    await run(function* () {
+      const ann = yield* user('ann')
+      const bob = yield* user('bob')
       yield* Effect.provide(follow('bob'), ViewerLive(ann.token))
       yield* Effect.provide(
         articles.create({ title: 'Hello', description: 'd', body: 'b', tagList: [] }),
         ViewerLive(bob.token),
       )
-      yield* dispatch(new SendDigests())
-      yield* runPending
-      return (yield* SentMail).filter((m) => m.subject === 'Your week on Conduit').map((m) => [m.to, m.text])
+      const userId = yield* Effect.provide(currentUserId, ViewerLive(ann.token))
+      yield* dispatch(new SendDigest({ userId, since: 0 }))
+      expect(yield* queued(SendDigest)).toHaveLength(1)
+
+      const started = yield* Deferred.make<void>()
+      const proceed = yield* Deferred.make<void>()
+      const repository = yield* ArticleRepository
+      const digest = repository.digest.bind(repository)
+      const pause = vi
+        .spyOn(repository, 'digest')
+        .mockImplementation((id, since) =>
+          Effect.andThen(Deferred.succeed(started, undefined), Deferred.await(proceed)).pipe(
+            Effect.andThen(digest(id, since)),
+          ),
+        )
+      try {
+        const worker = yield* Effect.forkChild(runPending)
+        yield* Deferred.await(started)
+        yield* setDigest(ann.token, false)
+        yield* Deferred.succeed(proceed, undefined)
+        yield* Fiber.join(worker)
+        expect(yield* queued(SendDigest)).toEqual([])
+        expect((yield* SentMail).some((m) => m.subject === 'Your week on Conduit')).toBe(false)
+      } finally {
+        pause.mockRestore()
+      }
     })
-    expect(digests).toEqual([
-      [['ann@x.io'], expect.stringContaining('Hello (http://localhost:5173/article/hello) by bob')],
-    ])
   })
 })
 
@@ -194,8 +249,8 @@ describe('notifications', () => {
         articles.create({ title: 'Post', description: 'd', body: 'b', tagList: [] }),
         ViewerLive(bob.token),
       )
-      yield* Effect.provide(addComment('post', { body: 'nice' }), ViewerLive(ann.token))
-      yield* Effect.provide(addComment('post', { body: 'thanks' }), ViewerLive(bob.token))
+      yield* Effect.provide(addComment({ slug: 'post', comment: { body: 'nice' } }), ViewerLive(ann.token))
+      yield* Effect.provide(addComment({ slug: 'post', comment: { body: 'thanks' } }), ViewerLive(bob.token))
       yield* runPending
       const inbox = yield* Notifications
       const bobId = yield* Effect.provide(currentUserId, ViewerLive(bob.token))

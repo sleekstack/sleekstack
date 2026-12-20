@@ -13,7 +13,12 @@
     "lint": {},
     "test": {
       "dependsOn": ["^build"],
-      "env": ["TEST_POSTGRES_URL", "CONDUIT_TEST_POSTGRES_URL", "CONDUIT_ARTICLE_TEST_POSTGRES_URL"]
+      "env": [
+        "TEST_POSTGRES_URL",
+        "CONDUIT_TEST_POSTGRES_URL",
+        "CONDUIT_ARTICLE_TEST_POSTGRES_URL",
+        "CONDUIT_FIELD_TEST_POSTGRES_URL"
+      ]
     },
     "typecheck": {
       "dependsOn": ["^build"]

@@ -1,8 +1,8 @@
 import { Repository } from '@sleekstack/model/server'
-import { FollowModel, type Tables } from '../../shared/models'
+import { FollowModel, models, type Tables } from '../../shared/models'
 
 /** The follows' Repository: the default `get` and `delete` find and remove one follow. */
-export class FollowRepository extends Repository<FollowRepository, Tables>()(FollowModel) {
+export class FollowRepository extends Repository<FollowRepository, Tables>()(FollowModel, undefined, { models }) {
   /** Adds the follow; whether it is new, since following twice is a no-op. */
   *follow(followerId: number, followedId: number) {
     const inserted = yield* this.run(
@@ -14,8 +14,14 @@ export class FollowRepository extends Repository<FollowRepository, Tables>()(Fol
     return inserted.length > 0
   }
 
-  /** Everyone who follows someone: who a digest goes to. */
+  /** Readers who follow someone and have the weekly digest enabled. */
   digestReaders() {
-    return this.run(this.selectFrom().select('followerId as id').distinct())
+    return this.run(
+      this.selectFrom()
+        .innerJoin('users', 'users.id', 'follows.followerId')
+        .select('follows.followerId as id')
+        .where('users.weeklyDigest', '=', true)
+        .distinct(),
+    )
   }
 }

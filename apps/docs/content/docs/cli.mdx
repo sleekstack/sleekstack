@@ -16,7 +16,7 @@ A `make:` command writes a new file from a template, where the app keeps that ki
 | Command                                 | Writes                                                                      |
 | --------------------------------------- | --------------------------------------------------------------------------- |
 | `make:page <path>`                      | `app/<path>/page.tsx`, a [page](/docs/routing)                              |
-| `make:route <path>`                     | `app/<path>/route.ts`, a [Controller](/docs/controllers)                    |
+| `make:route <path>`                     | `app/<path>/route.ts`, a [Controller](/docs/controllers) class with a `*GET` method |
 | `make:rpc <name>`                       | `server/<name>.rpc.ts`, an [RPC File](/docs/server)                         |
 | `make:module <name>`                    | `modules/<name>/index.ts` and `domain/record.ts` ([folders](/docs/folder-structure)) |
 | `make:migration <name> [--dir <dir>] [--models <file>]`   | The next numbered [migration](/docs/database) in `modules/shared/services/migrations`: the DDL of the [Models' changes](/docs/database#change-a-model) since `models.json`, else a stub |

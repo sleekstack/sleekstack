@@ -5,6 +5,47 @@ description: What an app changes for each breaking change, newest first.
 
 This guide lists breaking changes and how to handle them, newest first.
 
+## Read Services in Action Set methods
+
+Remove `dependencies` from `ActionSet` and `defineActionSet`. Read each Service with `yield*` inside the action that needs it. On a class, you can set `repository: CommentRepository` and replace `this.comments` with `this.repository`.
+
+A class no longer adds actions or a `record` lookup from `repository`. Define the methods you need, or use `defineActionSet(options)` for Repository defaults. Standalone Collection and Detail Controllers still accept `dependencies`.
+
+## Use record names in detail actions
+
+Rename `authorizeObject` to `authorizeRecord` on Policies and inline hooks. Rename the `object` lookup to `record`. In `retrieve`, `update` and `destroy`, read `record` instead of `object` from the action input. REST and RPC payloads do not change.
+
+## Rename Action Set Policies
+
+Replace `permission_classes` with `policies` and `ActionPermission` with `ActionPolicy`. Rename class methods `hasPermission` and `hasObjectPermission` to `authorize` and `authorizeRecord`. Use the same names for the inline `permission` and `objectPermission` hooks. Start rejects the old options rather than skipping their checks.
+
+## Use Action Set classes directly
+
+Replace the `serialize` option with `serializer` in Action Sets, Collection Controllers and Detail Controllers. Pass a row callback or a Serializer. The Serializer's own `serialize` method has not changed.
+
+Remove `defineActionSet(Comments)` and export the `Comments` class instead. Extend `Comments.collection()` or `Comments.detail()` in route files. Call `Comments.actions()` in RPC Files and tests. Keep `defineActionSet(options)` for object definitions.
+
+## Rename Action Set and Controller imports
+
+Replace the removed imports from `@sleekstack/start`:
+
+| Old name | New name |
+| --- | --- |
+| `viewSet` | `defineActionSet` |
+| `CollectionView` | `CollectionController` |
+| `DetailView` | `DetailController` |
+| `ViewSet` | `ActionSet` |
+| `ViewSetOptions` | `ActionSetOptions` |
+| `ResolvedView` | `ResolvedActionSet` |
+| `ViewAction` | `ActionName` |
+| `ViewActions` | `ActionHandlers` |
+| `ViewClass` | `ActionControllerClass` |
+| `ViewPage` | `ActionListPage` |
+| `ViewRepository` | `ActionRepository` |
+| `ViewSerializer` | `ActionSerializer` |
+
+The definition, `collection`, `detail`, and `actions` properties, and HTTP behavior stay the same. No database Migration is needed. See [Action Sets and Controllers](/docs/controllers#action-sets-and-controllers).
+
 ## Set the JSX source in tsconfig.json
 
 Set `"jsxImportSource": "@sleekstack/ui"` beside `"jsx": "react-jsx"` in the app's `tsconfig.json`, then delete the `/** @jsxImportSource @sleekstack/ui */` line at the top of each file. Files that keep the line still work, but the files `make:page` and `make:mail` write no longer have it, so they need the setting.

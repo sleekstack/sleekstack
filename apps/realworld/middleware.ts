@@ -1,4 +1,4 @@
-import { Locale } from '@sleekstack/router'
+import { Locale, stripBase } from '@sleekstack/router'
 import { middleware, redirectResponse } from '@sleekstack/start'
 import { Effect, Option } from 'effect'
 import { table } from 'virtual:sleekstack/routes'
@@ -21,5 +21,10 @@ export default middleware(function* (request, base = '') {
   const locale = yield* Locale
   const decided = locale ? { headers: { 'content-language': locale } } : language.middleware(request, base)
   if (decided instanceof Response) return decided
-  return (yield* login(request, base)) ?? decided
+  const guarded = yield* login(request, base)
+  if (guarded) return guarded
+  const path = stripBase(base, new URL(request.url).pathname)
+  return path === '/settings' || path === '/_sleek/fn/IdentityApi.weeklyDigest'
+    ? { ...decided, privateResponse: true }
+    : decided
 })

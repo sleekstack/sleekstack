@@ -1,8 +1,8 @@
 import { Result } from '@sleekstack/core'
 import { type DraftSpec, useDraft } from '@sleekstack/record'
 import { useThrottler } from '@sleekstack/pacer'
-import { Base, useLoader } from '@sleekstack/router'
-import { multipartPost } from '@sleekstack/start/client'
+import { Base, Route, useLoader } from '@sleekstack/router'
+import { formFeedback, formPost, multipartPost } from '@sleekstack/start/client'
 import { Image, useLocal, useAction, useAtomValue, useEffect, useFormStatus, useRef, useSetAtom } from '@sleekstack/ui'
 import { Cause, Effect, Fiber, Option, Schema } from 'effect'
 import { ArticlesApi, DraftsApi } from 'virtual:sleek/rpc'
@@ -18,7 +18,7 @@ import {
 } from '../../../modules/articles'
 import { useTask } from '../../_messages'
 import { Field } from '../../../modules/shared/field'
-import { ErrorList, errorsOf, toPage } from '../../../modules/shared/form'
+import { editorErrors, ErrorList, toPage } from '../../../modules/shared/form'
 import { editable, savedDraft } from '../../../modules/shared/loaders'
 import { preview } from './_preview-messages'
 
@@ -54,7 +54,9 @@ const Editor = function* ({ article, saved }: { article: Article | null; saved: 
   const api = yield* ArticlesApi
   const drafts = yield* DraftsApi
   const runtime = yield* Effect.context<DraftsApi>()
-  const draft = yield* useDraft(EditorDraft, Option.fromNullishOr(saved.draft ?? article))
+  const opened = yield* useRef(article)
+  const baseline = opened.current
+  const draft = yield* useDraft(EditorDraft, Option.fromNullishOr(saved.draft ?? baseline))
   const acknowledged = yield* useRef(saved)
   const [cover, setCover] = yield* useLocal(saved.cover)
   const [message, setMessage] = yield* useLocal('')
@@ -128,10 +130,18 @@ const Editor = function* ({ article, saved }: { article: Article | null; saved: 
       if (blocked.current) return yield* Effect.fail({ _tag: 'SaveFailed' } as const)
       if (!reference().revision) acknowledged.current = yield* drafts.save({ ...reference(), draft: fields })
       const editor = reference()
-      if (article) {
-        const dto = yield* validateUpdateArticle(fields)
-        return yield* Effect.tap(api.update({ slug: article.slug, article: dto, editor }), (a) =>
-          pushWritten(a, article.slug),
+      if (baseline) {
+        const dto = yield* validateUpdateArticle({
+          ...(fields.title !== baseline.title && { title: fields.title }),
+          ...(fields.description !== baseline.description && { description: fields.description }),
+          ...(fields.body !== baseline.body && { body: fields.body }),
+          ...((fields.tagList.length !== baseline.tagList.length ||
+            fields.tagList.some((tag, i) => tag !== baseline.tagList[i])) && {
+            tagList: fields.tagList,
+          }),
+        })
+        return yield* Effect.tap(api.update({ slug: baseline.slug, article: dto, editor }), (a) =>
+          pushWritten(a, baseline.slug),
         )
       }
       const dto = yield* validateNewArticle(fields)
@@ -151,17 +161,43 @@ const Editor = function* ({ article, saved }: { article: Article | null; saved: 
     ? Option.getOrUndefined(Cause.findErrorOption(outcome.cause))
     : undefined
   const reportedInStatus = publishError?._tag === 'SaveFailed' || publishError?._tag === 'DraftConflict'
+  const fallback = article ? undefined : yield* formFeedback(ArticlesApi, 'createFromForm')
+  const hasAttempt = !article && (yield* Route).search.startsWith('?attempt=')
+  const errors = editorErrors(outcome, fallback, { t, failure, hasAttempt })
   return (
     <div class="editor-page">
       <div class="container page">
         <div class="row">
           <div class="col-md-10 offset-md-1 col-xs-12">
             {saved.draft && <p>{t('editor.saved')}</p>}
-            {!reportedInStatus && <ErrorList errors={errorsOf(outcome, failure)} />}
+            {!reportedInStatus && (
+              <div id="editor-errors" role="alert">
+                <ErrorList errors={errors.messages} />
+              </div>
+            )}
             <form action={toPage(published, publish, (a) => articleHref(a.slug))}>
+              {!article && <input type="hidden" name="tagListJson" value={JSON.stringify(tagList)} />}
+              {!article && saved.revision && (
+                <>
+                  <input type="hidden" name="editor[target]" value={saved.target} />
+                  <input type="hidden" name="editor[articleId]" value={saved.articleId} />
+                  <input type="hidden" name="editor[revision]" value={saved.revision} />
+                </>
+              )}
               <fieldset disabled={pending} style="min-width:0">
-                <Field value={draft.field('title')} placeholder={t('editor.title')} />
-                <Field value={draft.field('description')} placeholder={t('editor.description')} />
+                <Field
+                  name="title"
+                  label={t('editor.title')}
+                  value={draft.field('title')}
+                  placeholder={t('editor.title')}
+                  error={errors.title}
+                />
+                <Field
+                  name="description"
+                  label={t('editor.description')}
+                  value={draft.field('description')}
+                  placeholder={t('editor.description')}
+                />
                 <fieldset class="form-group" style="min-width:0">
                   {article?.coverUrl && (
                     <figure>
@@ -180,7 +216,7 @@ const Editor = function* ({ article, saved }: { article: Article | null; saved: 
                   </label>
                   <input
                     id="cover"
-                    name="cover"
+                    name={article ? 'cover' : undefined}
                     class="form-control"
                     type="file"
                     accept="image/png,image/jpeg,image/gif,image/webp"
@@ -234,11 +270,13 @@ const Editor = function* ({ article, saved }: { article: Article | null; saved: 
                   <div role="status">{message}</div>
                 </fieldset>
                 <fieldset class="form-group">
+                  <label for="body">{t('editor.body')}</label>
                   <textarea
                     class="form-control"
+                    id="body"
+                    name="body"
                     rows={8}
                     placeholder={t('editor.body')}
-                    aria-label={t('editor.body')}
                     value={draft.field('body')}
                     onInput={(e) => setBody(e.currentTarget.value)}
                   />
@@ -284,7 +322,11 @@ const Editor = function* ({ article, saved }: { article: Article | null; saved: 
                 >
                   {labels.t('open')}
                 </a>
-                <button class="btn btn-lg pull-xs-right btn-primary" type="submit">
+                <button
+                  class="btn btn-lg pull-xs-right btn-primary"
+                  type="submit"
+                  {...(!article ? formPost(ArticlesApi, 'createFromForm', base) : {})}
+                >
                   {t('editor.publish')}
                 </button>
               </fieldset>

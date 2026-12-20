@@ -30,7 +30,8 @@ import {
   type UpdateResult,
 } from 'kysely'
 import { asEffects } from './effects.js'
-import type { Model, Row } from './index.js'
+import type { HasFieldCodec, Model, Row } from './index.js'
+import { type Models, queryCatalog, RepositoryQuery } from './repository-query.js'
 
 /** A Dialect `Db` connects to. */
 export type Dialect = 'pg' | 'sqlite'
@@ -44,9 +45,18 @@ class CompileOnly extends DummyDriver {
 
 // Kysely writes each camelCase name as its snake_case column; `run` names the rows' columns back.
 class Names extends CamelCasePlugin {
-  readonly row = (row: object) => this.mapRow(row as UnknownRow)
+  row(row: UnknownRow, preserve?: (key: string) => boolean): UnknownRow {
+    if (!preserve) return this.mapRow(row)
+    return Object.fromEntries(
+      Object.entries(row).map(([key, value]) => {
+        const name = this.camelCase(key)
+        return [name, preserve(key) ? value : this.mapRow({ [key]: value })[name]]
+      }),
+    )
+  }
+  readonly identifier = (name: string) => this.snakeCase(name)
 }
-const names = new Names({ maintainNestedObjectKeys: true })
+const names = new Names()
 
 const compiler = (
   adapter: PostgresAdapter | SqliteAdapter,
@@ -63,9 +73,10 @@ const compiler = (
     plugins: [names],
   })
 
+const queryCompilers = { pg: new PostgresQueryCompiler(), sqlite: new SqliteQueryCompiler() }
 const builders = {
-  pg: compiler(new PostgresAdapter(), PostgresIntrospector, new PostgresQueryCompiler()),
-  sqlite: compiler(new SqliteAdapter(), SqliteIntrospector, new SqliteQueryCompiler()),
+  pg: compiler(new PostgresAdapter(), PostgresIntrospector, queryCompilers.pg),
+  sqlite: compiler(new SqliteAdapter(), SqliteIntrospector, queryCompilers.sqlite),
 }
 
 /** What a write without `returning` compiles to: it answers no rows. */
@@ -98,7 +109,10 @@ export interface Repository<M extends Model, DB = any> {
   insertInto(): InsertQueryBuilder<DB, Table<M, DB>, InsertResult>
   /** `query.deleteFrom` of the Model's table. */
   deleteFrom(): DeleteQueryBuilder<DB, Table<M, DB>, DeleteResult>
-  /** Runs `query` in the Db's current transaction, its rows named in camelCase. A write without `returning` answers no rows. */
+  /**
+   * Runs in the Db's current transaction. Direct Model columns use app values; opaque SQL stays Dialect-specific.
+   * Result keys are camelCase, but declared JSON values keep their own keys. Writes without `returning` answer no rows.
+   */
   run<O>(query: Compilable<O>): Effect.Effect<ReadonlyArray<O extends WriteResult ? never : O>, SqlError>
   all(): Effect.Effect<ReadonlyArray<M['Type']>, SqlError>
   filter(where: Where<M>): Effect.Effect<ReadonlyArray<M['Type']>, SqlError>
@@ -114,6 +128,15 @@ export interface Repository<M extends Model, DB = any> {
 
 type Deps = Record<string, Context.Service<any, any>>
 type Provided<D extends Deps> = { readonly [K in keyof D]: D[K]['Service'] }
+type ResolvedDeps<D> = [NonNullable<D>] extends [never] ? {} : NonNullable<D>
+type CodecColumns<T> = 0 extends 1 & T ? never : Extract<T[keyof T], HasFieldCodec>
+type ForeignCodecs<DB, M extends Model> = {
+  [K in Exclude<keyof DB, M['table']>]: CodecColumns<DB[K]>
+}[Exclude<keyof DB, M['table']>]
+type RepositoryOptions = { readonly models: Models }
+type RepositoryOptionsArg<DB, M extends Model> = [ForeignCodecs<DB, M>] extends [never]
+  ? [options?: RepositoryOptions]
+  : [options: RepositoryOptions]
 
 /**
  * A Repository as `yield*` gives it: each generator method typed as the Effect it runs. In a Service's or a helper's
@@ -125,7 +148,7 @@ export type Effects<Self> = {
     : Self[K]
 }
 
-/** The base class `Repository<Self, DB>()(model, deps)` returns. */
+/** The base class `Repository<Self, DB>()(model, deps, options)` returns. */
 export type RepositoryClass<Self, M extends Model, DB, D extends Deps> = (new (
   provided: Provided<D> & { readonly db: Db },
 ) => Repository<M, DB> & Provided<D>) &
@@ -141,7 +164,9 @@ export type RepositoryClass<Self, M extends Model, DB, D extends Deps> = (new (
  * and an override may call them with `super`. Own queries are written by camelCase names: of `model`'s table with
  * `this.selectFrom()`, `this.updateTable()`, `this.insertInto()` and `this.deleteFrom()`, and joins and other tables
  * with `this.query` over every table `DB` (a `Database` of the Models) types. Each is compiled for the Db's Dialect and
- * run with `this.run` in its current transaction. A Model has one Repository: its table names the Tag.
+ * run with `this.run` in its current transaction. Pass `{ models }` as the third factory argument when `DB` has
+ * codec-backed fields on other tables. Derived tables and CTEs retain direct column codecs. Set operations require
+ * compatible codecs in the same output positions. A Model has one Repository: its table names the Tag.
  *
  * @example
  * ```ts
@@ -161,7 +186,15 @@ export type RepositoryClass<Self, M extends Model, DB, D extends Deps> = (new (
  */
 export const Repository =
   <Self, DB = any>() =>
-  <M extends Model, const D extends Deps = {}>(model: M, deps?: D): RepositoryClass<Self, M, DB, D> => {
+  <M extends Model, const D extends Deps | undefined = undefined>(
+    model: M,
+    deps?: D,
+    ...[options]: RepositoryOptionsArg<DB, M>
+  ): RepositoryClass<Self, M, DB, ResolvedDeps<D>> => {
+    const catalogs = {
+      pg: queryCatalog('pg', model, options?.models, names.identifier),
+      sqlite: queryCatalog('sqlite', model, options?.models, names.identifier),
+    }
     // shortcut: the table names the Tag, so a second Repository of one Model shares it; key it by class if one is needed.
     const key = `@sleekstack/model/${model.table}`
     const Base = Service<Self>()(key, { ...deps, db: Db }) as unknown as new (provided: object) => { readonly db: Db }
@@ -169,7 +202,7 @@ export const Repository =
     const decode = (row: unknown) => Effect.orDie(decodeRow(row))
     const decodeAll = (rows: ReadonlyArray<unknown>) => Effect.forEach(rows, decode)
     const check = (schema: Schema.Top, values: object) =>
-      Effect.orDie(Schema.decodeUnknownEffect(schema as Schema.Codec<object>)(values))
+      Effect.orDie(Schema.decodeUnknownEffect(schema as Schema.Codec<object>, { errors: 'all' })(values))
 
     const matching = <Q extends { where: (...args: any) => Q }>(q: Q, where: object, required: boolean): Q => {
       const entries = Object.entries(where)
@@ -200,8 +233,18 @@ export const Repository =
       }
 
       *run(query: Compilable<unknown>) {
-        const { sql, parameters } = query.compile()
-        return (yield* this.db.unsafe<UnknownRow>(sql, parameters)).map(names.row)
+        let compiled = query.compile()
+        const catalog = catalogs[this.dialect]
+        const kind = compiled.query.kind
+        if (kind === 'RawNode' || (!catalog.aware && !(kind === 'InsertQueryNode' && this.dialect === 'sqlite'))) {
+          return (yield* this.db.unsafe<UnknownRow>(compiled.sql, compiled.parameters)).map((row) => names.row(row))
+        }
+        const adapt = new RepositoryQuery(this.dialect, catalog)
+        const node = adapt.prepare(compiled.query)
+        if (adapt.changedBindings) compiled = queryCompilers[this.dialect].compileQuery(node, compiled.queryId)
+        return (yield* this.db.unsafe<UnknownRow>(compiled.sql, compiled.parameters)).map((row) =>
+          names.row(adapt.decode(row), adapt.preserveKeys),
+        )
       }
 
       private *rows(where: object, one = false) {
@@ -221,7 +264,10 @@ export const Repository =
       }
       *create(values: object) {
         const row = yield* check(model.insert, values)
-        const [stored] = yield* this.run(this.insertInto().values(row).returningAll())
+        const insert = this.insertInto()
+        const [stored] = yield* this.run(
+          (Object.keys(row).length ? insert.values(row) : insert.defaultValues()).returningAll(),
+        )
         return yield* decode(stored)
       }
       *update(where: object, values: object) {

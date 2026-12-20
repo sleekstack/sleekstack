@@ -5,8 +5,8 @@ import { Service } from '@sleekstack/start'
 import { Storage, type StorageService } from '@sleekstack/storage'
 import sharp from 'sharp'
 import { slugify, type SqlError, transaction, uniqueSlug } from '@sleekstack/db'
-import { Clock, Effect, Option, Schema } from 'effect'
-import { NotFound, ValidationError } from '../../../errors'
+import { Clock, Effect, Option, Schema, Struct } from 'effect'
+import { NotFound, ValidationError, validateMappedFields } from '../../../errors'
 import {
   type Article,
   type ArticleList,
@@ -17,10 +17,10 @@ import {
   type DraftRef,
   type Page,
   type UpdateArticle,
-  validateNewArticle,
-  validateUpdateArticle,
 } from '..'
+import { ArticleRecord } from '../domain/record'
 import { ProfileSerializer, Viewer } from '../../identity'
+
 import { Db } from '../../shared/services/db'
 import { requireViewer } from '../../identity/services/identity'
 import { ArticleRepository, type ArticleRow as Row } from './article-repository'
@@ -115,13 +115,30 @@ const withSlug = <A>(sql: Db, title: string, write: (slug: string) => Effect.Eff
 /** Trimmed, deduped, sorted; blank tags dropped. */
 const cleanTags = (tagList: ReadonlyArray<string>) => [...new Set(tagList.map((t) => t.trim()).filter(Boolean))].sort()
 
-/** The current time from the Effect `Clock`, as the ISO string the columns hold. */
+const writeFields = ['title', 'description', 'body'] as const
+const articleColumns = ({ title, description, body }: UpdateArticle) => ({
+  ...(title !== undefined && { title: title.trim() }),
+  ...(description !== undefined && { description }),
+  ...(body !== undefined && { body }),
+})
+const validateNewArticle = validateMappedFields(
+  ArticleRecord.createSchema,
+  ArticleSerializer.input.mapFields((fields) => Struct.pick(fields, writeFields)),
+  articleColumns,
+)
+const validateUpdateArticle = validateMappedFields(
+  ArticleRecord.updateSchema,
+  ArticleSerializer.partial.mapFields((fields) => Struct.pick(fields, writeFields)),
+  articleColumns,
+)
+
 /** The cache tag of what depends on the tags in use. */
 const TAGS = 'tags'
 
 /** The UTC day after `day` (`2026-01-31` gives `2026-02-01`). */
 const nextDay = (day: string) => new Date(Date.parse(day) + 86_400_000).toISOString().slice(0, 10)
 
+/** The current time from the Effect `Clock`, as the ISO string the columns hold. */
 export const now = Effect.map(Clock.currentTimeMillis, (ms) => new Date(ms).toISOString())
 
 /**
@@ -276,12 +293,7 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
     const input = yield* validateUpdateArticle(fields)
     const at = yield* now
     // Only the given columns are written, so a concurrent update to another field is kept.
-    const changes = {
-      ...(input.title !== undefined && { title: input.title.trim() }),
-      ...(input.description !== undefined && { description: input.description }),
-      ...(input.body !== undefined && { body: input.body }),
-      updatedAt: at,
-    }
+    const changes = { ...articleColumns(input), updatedAt: at }
     const sql = this.sql
     const [before, after] = yield* Effect.gen({ self: this }, function* () {
       yield* lockAuthor(this.articles, viewer.id)

@@ -143,7 +143,7 @@ export const declaredErrorsOf = (error: ts.Type, checker: ts.TypeChecker, root: 
  * text a Schema reference is read from: inline, through a type alias of the signature's file, as a property, an array
  * element or a union member. A referenced `X` must be an exported value of a module that is not `serverOnly`, and a
  * tagged error class must be declared in one (else `ServerOnlyReference`). With no
- * written return type there is no success Schema; `error` undefined leaves `E` unread.
+ * written return type there is no success Schema; undefined `success` or `error` leaves that type unread.
  */
 export const methodSchema = (
   ctx: {
@@ -154,9 +154,9 @@ export const methodSchema = (
   },
   m: {
     readonly input: ts.Type | undefined
-    readonly success: ts.Type
+    readonly success: ts.Type | undefined
     readonly error: ts.Type | undefined
-    /** The signature as written, or a node of the class that inherits the method from a generic view. */
+    /** The written signature or the Controller class that inherits the method. */
     readonly written: ts.SignatureDeclaration | ts.ClassLikeDeclaration
     /** With no written return type, read the success Schema from the inferred `A`. */
     readonly inferSuccess?: boolean
@@ -440,11 +440,13 @@ export const methodSchema = (
       if (referencesIn(n).size) unfollowable(n)
     return {
       input: m.input ? convert(m.input, 'input', signature?.parameters[0]?.type) : { kind: 'void' },
-      success: written
-        ? convert(m.success, 'success', effect?.typeArguments?.[0])
-        : m.inferSuccess || !signature
-          ? convert(m.success, 'success')
-          : undefined,
+      success: !m.success
+        ? undefined
+        : written
+          ? convert(m.success, 'success', effect?.typeArguments?.[0])
+          : m.inferSuccess || !signature
+            ? convert(m.success, 'success')
+            : undefined,
       error: m.error ? errorOf(m.error) : [],
     }
   } catch (e) {

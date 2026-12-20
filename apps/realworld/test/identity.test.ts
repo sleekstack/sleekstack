@@ -10,6 +10,7 @@ import { UserFollowed, UserRegistered, Viewer } from '../modules/identity'
 import { Db } from '../modules/shared/services/db'
 import { FollowRepository } from '../modules/identity/services/follow-repository'
 import { UserRepository } from '../modules/identity/services/user-repository'
+import { Identity } from '../modules/identity/services/identity'
 
 const currentUser = identity.current()
 const follow = identity.follow
@@ -322,7 +323,7 @@ describe('profiles and follows', () => {
 })
 
 describe('the Account persistence model', () => {
-  it('returns each digest reader once and looks up only their email', async () => {
+  it('returns each enabled digest reader once and looks up only their email', async () => {
     await run(function* () {
       const { token } = yield* register(alice)
       yield* register(bob)
@@ -333,8 +334,20 @@ describe('the Account persistence model', () => {
       yield* me(follow('carol'))
       const viewer = Option.getOrThrow(yield* me(Viewer))
       expect(yield* (yield* FollowRepository).digestReaders()).toEqual([{ id: viewer.id }])
+      expect(yield* users.digestEmail(viewer.id)).toBe(alice.email)
+      expect(yield* users.digestEmail(-1)).toBeUndefined()
+      expect(yield* me(identity.weeklyDigest())).toBe(true)
+      const service = yield* Identity
+      const saved = yield* me(
+        Effect.gen(function* () {
+          return yield* service.updateUser({}, undefined, undefined, false)
+        }),
+      )
+      expect(saved).not.toHaveProperty('weeklyDigest')
+      expect(yield* me(identity.weeklyDigest())).toBe(false)
+      expect(yield* (yield* FollowRepository).digestReaders()).toEqual([])
+      expect(yield* users.digestEmail(viewer.id)).toBeUndefined()
       expect(yield* users.email(viewer.id)).toBe(alice.email)
-      expect(yield* users.email(-1)).toBeUndefined()
     })
   })
 

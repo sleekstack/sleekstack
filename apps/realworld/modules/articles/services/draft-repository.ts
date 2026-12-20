@@ -1,6 +1,6 @@
 import { Repository } from '@sleekstack/model/server'
 import { type Selectable, sql } from 'kysely'
-import { DraftModel, type Tables } from '../../shared/models'
+import { DraftModel, models, type Tables } from '../../shared/models'
 
 type DraftRecord = Selectable<Tables['drafts']>
 export type DraftRow = Omit<DraftRecord, 'authorId' | 'target' | 'updatedAt'>
@@ -8,7 +8,7 @@ export type DraftRow = Omit<DraftRecord, 'authorId' | 'target' | 'updatedAt'>
 const one = sql<number>`1`.as('found')
 
 /** The drafts' Repository: the default `get` reads one draft; its own queries also keep the retired cover references. */
-export class DraftRepository extends Repository<DraftRepository, Tables>()(DraftModel) {
+export class DraftRepository extends Repository<DraftRepository, Tables>()(DraftModel, undefined, { models }) {
   *upsert(authorId: number, target: string, values: DraftRow & { updatedAt: string }) {
     yield* this.run(
       this.insertInto()

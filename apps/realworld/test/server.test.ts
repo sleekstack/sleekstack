@@ -3,7 +3,9 @@ import type { AddressInfo } from 'node:net'
 import { Readable, Writable } from 'node:stream'
 import { describe, expect, it, vi } from 'vitest'
 import { bellFrames } from './bell'
-import { Config, ConfigProvider, Deferred, Effect, Redacted, Result, Stream } from 'effect'
+import { Config, ConfigProvider, Deferred, Effect, Redacted, Result, Schema, Stream } from 'effect'
+import { validateMappedFields } from '../errors'
+import { ArticleModel } from '../modules/shared/models'
 import { Realtime } from '@sleekstack/realtime'
 import { HEAD_HEADER } from '@sleekstack/router'
 // @ts-expect-error jsdom has no bundled declarations
@@ -535,6 +537,350 @@ describe('account recovery pages', () => {
   ])('%s renders its form', async (path, button) => {
     const page = await app.fetch(new Request(`${ORIGIN}${path}`, { headers: { accept: 'text/html' } }))
     expect([page.status, await page.text()]).toEqual([200, expect.stringContaining(button)])
+  })
+})
+
+describe('article title validation', () => {
+  const content = { description: 'private summary', body: 'private body', tagList: ['quoted "tag"', '😀'] }
+  const rest = (method: string, path: string, input: unknown, token?: string) =>
+    app.fetch(
+      new Request(ORIGIN + path, {
+        method,
+        headers: { 'content-type': 'application/json', ...(token && { authorization: `Token ${token}` }) },
+        body: JSON.stringify(input),
+      }),
+    )
+  const editor = async (path: string, cookie: string) => {
+    const response = await app.fetch(new Request(ORIGIN + path, { headers: { cookie, accept: 'text/html' } }))
+    expect(response.status).toBe(200)
+    return { response, document: new JSDOM(await response.text()).window.document as Document }
+  }
+  const native = async (path: string, cookie: string, input: Record<string, string>) => {
+    const { document } = await editor(path, cookie)
+    const form = document.querySelector<HTMLFormElement>('.editor-page form')!
+    const button = form.querySelector('button[type="submit"]')!
+    const action = button.getAttribute('formaction')
+    expect(action).toMatch(/^\/_sleek\/form\//)
+    expect(button.getAttribute('formmethod')).toBe('post')
+    expect(form.querySelector('[name="title"]')?.hasAttribute('maxlength')).toBe(false)
+    const body = new URLSearchParams()
+    for (const field of form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input[name], textarea[name]')) {
+      if (field.type !== 'file') body.append(field.name, input[field.name] ?? field.value)
+    }
+    expect(body.getAll('tagListJson')).toHaveLength(1)
+    for (const field of ['title', 'description', 'body']) expect(body.has(field)).toBe(true)
+    return app.fetch(
+      new Request(ORIGIN + action, {
+        method: 'POST',
+        headers: { cookie, origin: ORIGIN, referer: ORIGIN + path },
+        body,
+      }),
+    )
+  }
+
+  it('returns title boundary verdicts on REST and does not change an article after a refused update', async () => {
+    const account = await rest('POST', '/api/users', { user: user('title-rest') })
+    const {
+      user: { token },
+    } = await account.json()
+    const create = (title: string, fields = content) =>
+      rest('POST', '/api/articles', { article: { ...fields, title } }, token)
+    const blank = await create('')
+    expect(blank.status).toBe(422)
+    expect(await blank.json()).toEqual({ errors: { title: ["can't be blank"] } })
+    const overlong = '😀'.repeat(100) + 'x'
+    const invalid = await create(overlong, { ...content, description: '', body: '' })
+    expect(invalid.status).toBe(422)
+    expect(await invalid.json()).toEqual({
+      errors: { title: ['must be at most 200 characters'], description: ["can't be blank"], body: ["can't be blank"] },
+    })
+    for (const title of ['X', '😀'.repeat(100)]) {
+      const response = await create(title)
+      expect(response.status).toBe(201)
+      const { article } = await response.json()
+      expect(article.title).toBe(title)
+      const refused = await rest(
+        'PUT',
+        `/api/articles/${article.slug}`,
+        { article: { title: overlong, body: 'changed' } },
+        token,
+      )
+      expect(refused.status).toBe(422)
+      expect(await refused.json()).toEqual({ errors: { title: ['must be at most 200 characters'] } })
+      const read = await app.fetch(new Request(`${ORIGIN}/api/articles/${article.slug}`))
+      expect((await read.json()).article).toMatchObject({ title, body: content.body })
+    }
+  })
+
+  it('publishes the rendered form without an existing Saved draft', async () => {
+    const cookie = pair((await call('IdentityApi.register', user('titlenativefresh'))).setCookie)
+    const response = await native('/editor', cookie, { title: 'Fresh', description: 'd', body: 'b' })
+    expect([response.status, response.headers.get('location')]).toEqual([303, '/'])
+    expect((await call('ArticlesApi.get', { slug: 'fresh' }, cookie)).body.value).toMatchObject({
+      title: 'Fresh',
+      tagList: [],
+    })
+  })
+
+  it('keeps the Record Type message and adds an independent Model issue', async () => {
+    const record = Schema.Struct({
+      title: Schema.String,
+      body: Schema.NonEmptyString.annotate({ message: 'Enter the draft body' }),
+    })
+    const model = Schema.Struct({ title: ArticleModel.insert.fields.title, body: ArticleModel.insert.fields.body })
+    const check = validateMappedFields(record, model, (fields) => fields)
+    const result = await Effect.runPromise(Effect.flip(check({ title: 'x'.repeat(201), body: '' })))
+    expect(result.errors).toEqual({ title: ['must be at most 200 characters'], body: ['Enter the draft body'] })
+  })
+
+  it.each([
+    ['', 'Enter a title.', 'Use at most 200 characters.', 'titlenativeen'],
+    ['/de', 'Gib einen Titel ein.', 'Verwende höchstens 200 Zeichen.', 'titlenativede'],
+  ])(
+    'posts the rendered form under %s with private feedback and a checked Saved draft revision',
+    async (base, blank, long, name) => {
+      const cookie = pair((await call('IdentityApi.register', user(name))).setCookie)
+      const path = `${base}/editor`
+      const before = (
+        await call(
+          'DraftsApi.save',
+          {
+            target: '',
+            articleId: '',
+            revision: '',
+            draft: { ...content, title: 'saved title' },
+          },
+          cookie,
+        )
+      ).body.value
+      for (const [title, message] of [
+        ['', blank],
+        ['😀'.repeat(100) + 'x', long],
+      ]) {
+        const rejected = await native(path, cookie, { title, body: 'not saved' })
+        const location = rejected.headers.get('location')!
+        expect(rejected.status).toBe(303)
+        expect(location).toMatch(new RegExp(`^${path}\\?attempt=[a-f0-9-]{36}$`))
+        expect(rejected.headers.get('cache-control')).toBe('private, no-store')
+        expect((await editor(location, cookie)).document.querySelector('#title-error')).toBeNull()
+        const proof = `${cookie}; ${pair(rejected.headers.getSetCookie())}`
+        const { response, document } = await editor(location, proof)
+        expect(response.headers.get('cache-control')).toContain('no-store')
+        expect(document.querySelector('#title-error')?.textContent).toBe(message)
+        expect(document.querySelector('[name="title"]')?.getAttribute('aria-describedby')).toBe('title-error')
+        expect(document.querySelector('[name="body"]')?.textContent).toBe(content.body)
+        expect((await editor(location, proof)).document.querySelector('#title-error')).toBeNull()
+        expect((await call('DraftsApi.get', { target: '' }, cookie)).body.value).toEqual(before)
+        expect((await call('ArticlesApi.list', { author: name }, cookie)).body.value.articlesCount).toBe(0)
+      }
+
+      const stale = await native(path, cookie, { 'editor[revision]': 'stale' })
+      expect(stale.headers.get('location')).toMatch(new RegExp(`^${path}\\?attempt=`))
+      expect((await call('DraftsApi.get', { target: '' }, cookie)).body.value).toEqual(before)
+      const badTags = await native(path, cookie, { tagListJson: '[1]' })
+      expect(badTags.headers.get('location')).toMatch(new RegExp(`^${path}\\?attempt=`))
+      expect((await call('DraftsApi.get', { target: '' }, cookie)).body.value).toEqual(before)
+
+      const title = base ? '😀'.repeat(100) : 'Y'
+      const published = await native(path, cookie, { title })
+      expect([published.status, published.headers.get('location')]).toEqual([303, base ? '/de' : '/'])
+      expect((await call('DraftsApi.get', { target: '' }, cookie)).body.value.draft).toBeNull()
+      expect((await call('ArticlesApi.list', { author: name }, cookie)).body.value.articles).toMatchObject([
+        { ...content, title },
+      ])
+    },
+  )
+})
+
+describe('weekly digest Settings', () => {
+  const read = (cookie?: string) =>
+    app.fetch(
+      new Request(`${ORIGIN}/_sleek/fn/IdentityApi.weeklyDigest`, {
+        method: 'POST',
+        headers: { origin: ORIGIN, 'content-type': 'application/json', ...(cookie && { cookie }) },
+      }),
+    )
+  const page = (cookie?: string, path = '/settings') =>
+    app.fetch(new Request(ORIGIN + path, { headers: { accept: 'text/html', ...(cookie && { cookie }) } }))
+  const submit = (action: string, body: FormData, cookie?: string, referer = '/settings') =>
+    app.fetch(
+      new Request(ORIGIN + action, {
+        method: 'POST',
+        headers: { origin: ORIGIN, referer: ORIGIN + referer, ...(cookie && { cookie }) },
+        body,
+      }),
+    )
+  const fields = (name: string) => {
+    const body = new FormData()
+    for (const [key, value] of Object.entries({ ...user(name), bio: '', password: '' })) body.set(key, value)
+    return body
+  }
+  const preference = async (cookie: string, enabled: boolean) => {
+    const response = await read(cookie)
+    expect(response.headers.get('cache-control')).toBe('private, no-store')
+    expect(await response.json()).toEqual({ _tag: 'Success', value: enabled })
+  }
+  const checkbox = (doc: Document) => doc.querySelector<HTMLInputElement>('input[type=checkbox][name=weeklyDigest]')!
+  const rpc = '/_sleek/fn/IdentityApi.settings'
+
+  it('saves a native unchecked checkbox and reloads only the viewer’s preference', async () => {
+    const name = 'digest-native'
+    const registered = await app.fetch(
+      new Request(`${ORIGIN}/api/users`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ user: user(name) }),
+      }),
+    )
+    const {
+      user: { token },
+    } = await registered.json()
+    const rest = () => app.fetch(new Request(`${ORIGIN}/api/user`, { headers: { authorization: `Token ${token}` } }))
+    const before = await (await rest()).json()
+    expect(before.user).toEqual({ username: name, email: user(name).email, bio: null, image: null, token })
+    const cookie = pair((await call('IdentityApi.login', user(name))).setCookie)
+    const other = pair((await call('IdentityApi.register', user('digest-other'))).setCookie)
+    const response = await page(cookie, '/de/settings')
+    expect(response.headers.get('cache-control')).toBe('private, no-store')
+    const window = new JSDOM(await response.text()).window
+    const input = checkbox(window.document)
+    expect(input.checked).toBe(true)
+    expect(input.labels?.[0]?.textContent?.trim()).toBe('Wöchentliche Zusammenfassung per E-Mail erhalten')
+    const button = input.form!.querySelector('button[type=submit]')!
+    expect(button.getAttribute('formmethod')).toBe('post')
+    expect(button.getAttribute('formenctype')).toBe('multipart/form-data')
+    input.checked = false
+    const body = new FormData()
+    for (const [key, value] of new window.FormData(input.form, button)) {
+      if (typeof value === 'string') body.append(key, value)
+    }
+    expect(body.get('weeklyDigestPresent')).toBe('1')
+    expect(body.has('weeklyDigest')).toBe(false)
+    const saved = await submit(button.getAttribute('formaction')!, body, cookie, '/de/settings')
+    expect([saved.status, saved.headers.get('location')]).toEqual([303, '/de'])
+    expect(checkbox(new JSDOM(await (await page(cookie)).text()).window.document).checked).toBe(false)
+    expect(checkbox(new JSDOM(await (await page(other)).text()).window.document).checked).toBe(true)
+    await preference(cookie, false)
+    await preference(other, true)
+    expect(await (await rest()).json()).toEqual(before)
+    expect((await call('IdentityApi.current', undefined, cookie)).body.value).not.toHaveProperty('weeklyDigest')
+    const profile = await app.fetch(new Request(`${ORIGIN}/api/profiles/${name}`))
+    expect(await profile.json()).toEqual({ profile: { username: name, bio: null, image: null, following: false } })
+    expect(await (await page(cookie, '/')).text()).not.toContain('weeklyDigest')
+
+    expect((await page()).headers.get('location')).toBe('/login')
+    const denied = await read()
+    expect(denied.headers.get('cache-control')).toBe('private, no-store')
+    expect(await denied.json()).toMatchObject({ _tag: 'Failure', error: { _tag: 'Unauthorized' } })
+    body.set('weeklyDigest', 'on')
+    expect((await submit(rpc, body)).status).toBe(401)
+    await preference(cookie, false)
+  })
+
+  it('saves the live checkbox through the hydrated Settings action', async () => {
+    const cookie = pair((await call('IdentityApi.register', user('digest-hydrated'))).setCookie)
+    const html = await (await page(cookie)).text()
+    const { builtinEnvironments } = await import('vitest/runtime')
+    const { startRouter } = await import('@sleekstack/router')
+    const { PublicValues, readPublicValues } = await import('@sleekstack/start/client')
+    const { Layer } = await import('effect')
+    const { pages } = await import('../app')
+    const { AppLive, QueriesLive } = await import('../layers')
+    const { publicDeclarations } = await import('../modules/shared/site')
+    const { default: ServerServicesLive } = await import('virtual:sleek/server')
+    const NativeFormData = FormData
+    const browser = await builtinEnvironments.jsdom.setup!(globalThis, { jsdom: { url: ORIGIN + '/settings' } })
+    let nav: Awaited<ReturnType<typeof startRouter>> | undefined
+    try {
+      const container = document.body.appendChild(document.createElement('div'))
+      container.innerHTML = html
+      window.scrollTo = vi.fn() as never
+      const fetch = vi.fn((path: string, init: RequestInit) => {
+        const headers = new Headers(init.headers)
+        headers.set('cookie', cookie)
+        headers.set('origin', ORIGIN)
+        let body = init.body
+        if (body instanceof FormData) {
+          const multipart = new NativeFormData()
+          for (const [key, value] of body.entries()) {
+            if (typeof value === 'string') multipart.append(key, value)
+          }
+          body = multipart
+        }
+        return app.fetch(new Request(new URL(path, ORIGIN), { ...init, headers, body }))
+      })
+      vi.stubGlobal('fetch', fetch)
+      const onError = vi.fn()
+      nav = await startRouter(pages, {
+        container,
+        onError,
+        layer: Layer.provideMerge(
+          Layer.mergeAll(AppLive, QueriesLive, Layer.succeed(PublicValues, readPublicValues(publicDeclarations, null))),
+          ServerServicesLive,
+        ),
+      })
+      const input = checkbox(document)
+      expect(input.checked).toBe(true)
+      input.click()
+      input.form!.requestSubmit(input.form!.querySelector<HTMLButtonElement>('button[type=submit]')!)
+      await vi.waitFor(() => expect(location.pathname).toBe('/'))
+      expect(onError).not.toHaveBeenCalled()
+      const posted = fetch.mock.calls.find(([path]) => path === rpc)?.[1].body as FormData
+      expect(posted.get('weeklyDigestPresent')).toBe('1')
+      expect(posted.has('weeklyDigest')).toBe(false)
+      await preference(cookie, false)
+      expect(checkbox(new JSDOM(await (await page(cookie)).text()).window.document).checked).toBe(false)
+    } finally {
+      await nav?.dispose()
+      vi.unstubAllGlobals()
+      await browser.teardown(globalThis)
+    }
+  })
+
+  it('keeps omission distinct from false and rejects bad controls without saving any fields', async () => {
+    const name = 'digest-controls'
+    const cookie = pair((await call('IdentityApi.register', user(name))).setCookie)
+    const unchecked = fields(name)
+    unchecked.set('weeklyDigestPresent', '1')
+    expect(await (await submit(rpc, unchecked, cookie)).json()).toMatchObject({ _tag: 'Success' })
+    expect(await (await submit(rpc, fields(name), cookie)).json()).toMatchObject({ _tag: 'Success' })
+    await preference(cookie, false)
+
+    for (const controls of [
+      [['weeklyDigest', 'on']],
+      [['weeklyDigestPresent', 'yes']],
+      [
+        ['weeklyDigestPresent', '1'],
+        ['weeklyDigest', 'false'],
+      ],
+      [
+        ['weeklyDigestPresent', '1'],
+        ['weeklyDigest', 'on'],
+        ['weeklyDigest', 'on'],
+      ],
+      [
+        ['weeklyDigestPresent', '1'],
+        ['weeklyDigestPresent', '1'],
+      ],
+      [
+        ['weeklyDigestPresent', '1'],
+        ['weeklyDigest[value]', 'on'],
+      ],
+    ] as const) {
+      const body = fields(name)
+      body.set('bio', 'must not save')
+      for (const [key, value] of controls) body.append(key, value)
+      const rejected = await submit(rpc, body, cookie)
+      expect(await rejected.json()).not.toMatchObject({ _tag: 'Success' })
+      expect((await call('IdentityApi.current', undefined, cookie)).body.value.bio).toBeNull()
+      await preference(cookie, false)
+    }
+
+    const checked = fields(name)
+    checked.set('weeklyDigestPresent', '1')
+    checked.set('weeklyDigest', 'on')
+    expect(await (await submit(rpc, checked, cookie)).json()).toMatchObject({ _tag: 'Success' })
+    await preference(cookie, true)
   })
 })
 

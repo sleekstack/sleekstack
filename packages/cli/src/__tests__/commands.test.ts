@@ -262,6 +262,9 @@ describe('make', () => {
     expect(read('modules/billing/domain/record.ts')).toContain('export const Billing = Schema.Struct')
     expect(read('modules/billing/services/on-paid.layer.ts')).toContain("import { InvoicePaid } from '..'")
     expect(read('app/reports/[id]/page.tsx')).toContain('<h1>Id</h1>')
+    const route = read('app/api/reports/route.ts')
+    expect(route).toContain('export default class extends Controller()')
+    expect(route).toContain('*GET(): Gen<{ readonly ok: boolean }>')
   })
 
   it('numbers migrations after the newest, and never overwrites a file', async () => {

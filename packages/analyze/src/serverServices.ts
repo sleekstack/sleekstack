@@ -83,6 +83,8 @@ export interface SignatureContext extends AppDirs {
 interface Accept {
   /** Refuses a parameter type, returning why. */
   readonly input?: (type: ts.Type) => string | undefined
+  /** Accept a success type without generating a wire Schema. */
+  readonly skipSuccess?: (type: ts.Type) => boolean
   /** `'any'`: `E` may be any type and is not read (a Controller's never crosses the wire). Default: tagged errors. */
   readonly errors?: 'any'
 }
@@ -101,7 +103,7 @@ const unionOf = (checker: ts.TypeChecker, types: readonly ts.Type[]): ts.Type =>
  * `A`, `E` and `R` of an inferred `function*` return type `Generator<Y, A, N>`: `E` and `R` are the unions of each
  * yielded Effect's, as `Effect.gen` reads them. Undefined when it is not a `Generator` or yields a non-Effect.
  */
-const generatorTypes = (t: ts.Type, checker: ts.TypeChecker): readonly ts.Type[] | undefined => {
+export const generatorTypes = (t: ts.Type, checker: ts.TypeChecker): readonly ts.Type[] | undefined => {
   if (t.getSymbol()?.getName() !== 'Generator') return undefined
   const [yielded, success] = checker.getTypeArguments(t as ts.TypeReference)
   if (!yielded || !success) return undefined
@@ -197,7 +199,7 @@ export function readSignature(
     { ...ctx, serverOnly: (file) => isServerOnly(file, ctx) },
     {
       input,
-      success,
+      success: accept.skipSuccess?.(success) ? undefined : success,
       error: accept.errors === 'any' ? undefined : error,
       written: sig,
       inferSuccess: accept.returns === 'inferred',
@@ -209,7 +211,7 @@ export function readSignature(
 }
 
 /**
- * The types of a Controller Method a class inherits from a generic view, read as `readSignature` reads a written one:
+ * The types of a method inherited from a Collection or Detail Controller, read as `readSignature` reads a written one:
  * its one input and its `Gen<A, E, R>`. `cls` is the inheriting class, where a refusal points.
  */
 export function readInherited(

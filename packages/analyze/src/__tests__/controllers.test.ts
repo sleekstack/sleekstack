@@ -122,10 +122,12 @@ describe('analyzeControllers', () => {
       'Controller "/missing" POST requires "Viewer", which no wrap above it and no Layer File provides',
       // An inherited method requires what its definition's hooks do, reported at the hook.
       'Controller "/notes/[id]" DELETE requires "Audit", which no wrap above it and no Layer File provides',
+      'Controller "/notes/tags/[id]" class declares "viewer" as "Viewer", which no wrap above it and no Layer File provides',
+      'Controller "/notes/tags/[id]" DELETE requires "Audit", which no wrap above it and no Layer File provides',
     ])
   })
 
-  it('reads the inherited methods of a generic view from its definition: types, summaries and the object lookup', () => {
+  it('reads inherited methods from defineActionSet: signatures, summaries and the object lookup', () => {
     const methods = (route: string) =>
       report.controllers
         .find((c) => c.route === route)!
@@ -140,7 +142,7 @@ describe('analyzeControllers', () => {
       ['GET', 'One note.', 'Users'],
       ['DELETE', undefined, 'Users | Audit'],
     ])
-    expect(methods('/notes/tags')).toEqual([['GET', 'Every tag.', 'never']])
+
     const [get, post] = report.controllers.find((c) => c.route === '/notes')!.methods
     expect(get!.schema.input).toEqual({
       kind: 'object',
@@ -175,6 +177,71 @@ describe('analyzeControllers', () => {
     expect(detail.declaredErrors).toEqual([{ identity: 'schemas.ts#Missing', tag: 'UserMissing' }])
   })
 
+  it('infers signatures and OpenAPI summaries from a shared Action Set class and prefers Controller overrides', () => {
+    const get = (route: string) =>
+      report.controllers.find((c) => c.route === route)?.methods.find((m) => m.name === 'GET')
+    const object = (name: string, type: unknown) => ({ kind: 'object', properties: [{ name, optional: false, type }] })
+    const number = { kind: 'number', codec: 'string' }
+    const labels = object('labels', { kind: 'array', element: { kind: 'string' } })
+    const list = get('/labels')
+    expect(list).toMatchObject({
+      summary: 'Labels on `page`.',
+      schema: { input: object('query', object('page', number)), success: labels },
+    })
+    expect(report.checker.typeToString(list!.requires)).toBe('Users')
+    expect(get('/labels/[id]')).toMatchObject({
+      summary: 'One label.',
+      schema: { input: object('params', object('id', number)), success: object('label', { kind: 'string' }) },
+      declaredErrors: [{ identity: 'schemas.ts#Missing', tag: 'UserMissing' }],
+    })
+    const recent = get('/labels/recent')
+    expect(recent).toMatchObject({
+      summary: 'Recent labels.',
+      schema: { input: { kind: 'object', properties: [] }, success: labels },
+    })
+    expect(report.checker.typeToString(recent!.requires)).toBe('never')
+  })
+
+  it('reads the summary of a list method inherited by an Action Set subclass', () => {
+    const archived = report.controllers.find((c) => c.route === '/labels/archived')
+    expect(archived?.methods.find((m) => m.name === 'GET')?.summary).toBe('Labels on `page`.')
+  })
+
+  it('reads inherited and class action signatures, summaries, errors and declared Tags', () => {
+    const string = { kind: 'string' }
+    const object = (name: string, type: unknown) => ({ kind: 'object', properties: [{ name, optional: false, type }] })
+    const read = (suffix: string) => report.controllers.find((c) => c.route === `/notes/tags${suffix}`)
+    expect(read('')).toMatchObject({
+      kind: 'class',
+      methods: [
+        {
+          name: 'GET',
+          summary: 'Every tag.',
+          schema: {
+            input: { kind: 'object', properties: [] },
+            success: object('tags', { kind: 'array', element: string }),
+          },
+        },
+      ],
+    })
+    expect(read('/[id]')).toMatchObject({
+      kind: 'class',
+      declared: [{ name: 'users' }, { name: 'viewer' }],
+      methods: [
+        {
+          name: 'GET',
+          summary: 'One tag by ID.',
+          declaredErrors: [{ identity: 'schemas.ts#Missing', tag: 'UserMissing' }],
+          schema: {
+            input: object('params', object('id', { kind: 'number', codec: 'string' })),
+            success: object('tag', string),
+          },
+        },
+        { name: 'DELETE' },
+      ],
+    })
+  })
+
   it('reads a default-exported class Controller as the equivalent named-export one, with its declared Tags', () => {
     const read = (route: string) => report.controllers.find((c) => c.route === route)!
     const methods = (route: string) =>
@@ -187,6 +254,15 @@ describe('analyzeControllers', () => {
     expect(
       read('/twin/class/[id]').declared.map((d) => [d.name, report.checker.typeToString(d.tag), d.location.line]),
     ).toEqual([['users', 'typeof Users', 7]])
+  })
+
+  it('does not generate a JSON success schema for a Response or a method that always fails', () => {
+    const methods = report.controllers.find((c) => c.route === '/classes/no-gen')!.methods
+    expect(methods.map((m) => [m.name, m.schema.success])).toEqual([
+      ['HEAD', undefined],
+      ['OPTIONS', undefined],
+    ])
+    expect(methods[1]!.declaredErrors).toEqual([{ identity: 'schemas.ts#Missing', tag: 'UserMissing' }])
   })
 
   it.each([
@@ -202,13 +278,13 @@ describe('analyzeControllers', () => {
     ],
     [
       'classes/no-gen/route.ts',
-      6,
+      7,
       'Controller "/classes/no-gen" GET does not return a written `Gen<A, E, R>`; write the return type `Gen<A, E, R>` imported from `@sleekstack/start`',
     ],
     [
       // A local alias of the whole `Gen` is refused.
       'classes/no-gen/route.ts',
-      7,
+      8,
       'Controller "/classes/no-gen" POST does not return a written `Gen<A, E, R>`; write the return type `Gen<A, E, R>` imported from `@sleekstack/start`',
     ],
     [

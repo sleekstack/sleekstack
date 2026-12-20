@@ -5,6 +5,7 @@ import { type AtomStore, makeAtomStore } from '@sleekstack/core'
 import { type Navigation, startRouter } from '@sleekstack/router'
 import { flush } from '@sleekstack/testing'
 import sharp from 'sharp'
+import { DatabaseSync } from 'node:sqlite'
 import { coverAuthors, run, drafts } from './support'
 import { articles } from './articles-effects'
 import { Db } from '../modules/shared/services/db'
@@ -876,10 +877,89 @@ describe('editor', () => {
     await type('textarea', 'first edit')
     await type('textarea', 'kept')
     await submit('button[type="submit"]')
-    expect(all('.error-messages li')).toEqual(["title can't be blank", "description can't be blank"])
+    expect(all('#title-error')).toEqual(['Enter a title.'])
+    expect(all('.error-messages li')).toEqual(["description can't be blank"])
     expect(calls).not.toHaveBeenCalledWith('ArticlesApi.create')
     expect([location.pathname, $<HTMLTextAreaElement>('textarea')!.value]).toEqual(['/editor', 'kept'])
     expect((await draftOf('', writer.session)).body).toBe('kept')
+  })
+
+  it.each([
+    ['', 'Article Title', 'Enter a title.', 'Use at most 200 characters.'],
+    ['/de', 'Artikeltitel', 'Gib einen Titel ein.', 'Verwende höchstens 200 Zeichen.'],
+  ])(
+    'associates blank and overlong title errors and keeps the Saved draft under %s',
+    async (base, label, blank, long) => {
+      const writer = await user()
+      web.cookie = writer.session
+      await open(`${base}/editor`)
+      const title = `input[placeholder="${label}"]`
+      await type('textarea', 'unfinished body')
+      await submit('button[type="submit"]')
+      expect($(title)?.getAttribute('aria-invalid')).toBe('true')
+      expect($(title)?.getAttribute('aria-describedby')).toBe('title-error')
+      expect(all('#title-error')).toEqual([blank])
+
+      const overlong = '😀'.repeat(100) + 'x'
+      await type(title, overlong)
+      await submit('button[type="submit"]')
+      expect(all('#title-error')).toEqual([long])
+      expect(all('.error-messages li')).toEqual([base ? 'Gib eine Beschreibung ein.' : "description can't be blank"])
+      expect(calls).not.toHaveBeenCalledWith('ArticlesApi.create')
+      expect((await fn('ArticlesApi.list', { author: writer.name }, writer.session)).value.articlesCount).toBe(0)
+      expect(await draftOf('', writer.session)).toEqual({
+        title: overlong,
+        description: '',
+        body: 'unfinished body',
+        tagList: [],
+      })
+      await act(() => web.close())
+      await open(`${base}/editor`)
+      expect($<HTMLInputElement>(title)?.value).toBe(overlong)
+    },
+  )
+
+  it.each(['X', '😀'.repeat(100)])('publishes valid title %s', async (title) => {
+    const writer = await user()
+    web.cookie = writer.session
+    await open('/editor')
+    await type('input[placeholder="Article Title"]', title)
+    await type(`input[placeholder="What's this article about?"]`, 'summary')
+    await type('textarea', 'body')
+    await submit('button[type="submit"]')
+    await vi.waitFor(() => expect(all('.banner h1')).toEqual([title]))
+    expect(await draftOf('', writer.session)).toBeNull()
+  })
+
+  it('publishes a body-only edit without resubmitting the legacy title', async () => {
+    const writer = await user()
+    web.cookie = writer.session
+    const slug = await post(writer.session, 'Legacy title', 'old body')
+    const title = 'x'.repeat(201)
+    const db = new DatabaseSync(process.env.CONDUIT_DB!)
+    try {
+      db.prepare('UPDATE articles SET title = ? WHERE slug = ?').run(title, slug)
+    } finally {
+      db.close()
+    }
+    expect((await fn('ArticlesApi.list', { author: writer.name }, writer.session)).value.articles[0].title).toBe(title)
+    await open(`/editor/${slug}`)
+    expect($<HTMLInputElement>('input[placeholder="Article Title"]')?.value).toBe(title)
+    await fn('ArticlesApi.update', { slug, article: { description: 'newer description' } }, writer.session)
+    await type('textarea', 'updated body')
+    await submit('button[type="submit"]')
+    await vi.waitFor(() => expect(location.pathname).toBe(`/article/${slug}`))
+    expect((await fn('ArticlesApi.get', { slug }, writer.session)).value).toMatchObject({
+      title,
+      body: 'updated body',
+      description: 'newer description',
+    })
+    const explicit = await call('ArticlesApi.update', { slug, article: { title } }, writer.session)
+    expect(explicit.result.error).toMatchObject({
+      _tag: 'ValidationError',
+      errors: { title: ['must be at most 200 characters'] },
+      reasons: { title: 'invalid' },
+    })
   })
 
   it("the author edits: the form holds the article's values and a new title lands on the new slug", async () => {
@@ -925,7 +1005,7 @@ describe('editor', () => {
       const before = store.get(Article.atom(slug))
       await type('input[placeholder="Article Title"]', '')
       await submit('button[type="submit"]')
-      expect(all('.error-messages li')).toEqual(["title can't be blank"])
+      expect(all('#title-error')).toEqual(['Enter a title.'])
       expect(calls).not.toHaveBeenCalledWith('ArticlesApi.update')
       expect(store.get(Article.atom(slug))).toBe(before)
     })

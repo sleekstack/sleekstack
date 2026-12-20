@@ -1,3 +1,3 @@
-import { TagsView } from '../../../views'
+import { TagsCollection } from '../../../action-set'
 
-export default class Tags extends TagsView {}
+export default class Tags extends TagsCollection {}
