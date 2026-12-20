@@ -5,11 +5,18 @@ import { type Gen, Service } from '@sleekstack/start'
 import { Storage } from '@sleekstack/storage'
 import { slugify, type SqlError, uniqueSlug } from '@sleekstack/db'
 import { Clock, Effect, Option, Schema, Struct } from 'effect'
-import { type Forbidden, NotFound, type Unauthorized, ValidationError, validateMappedFields } from '../../../errors'
+import {
+  type Forbidden,
+  NotFound,
+  type Unauthorized,
+  type ValidationError,
+  validateFields,
+  validateMappedFields,
+} from '../../../errors'
 import {
   type Article,
   type ArticleList,
-  type ArticleQuery,
+  ArticleQuery,
   ArticlePublished,
   ArticleSerializer,
   type NewArticle,
@@ -18,7 +25,7 @@ import {
   type Page,
   type UpdateArticle,
 } from '..'
-import { ArticleRecord } from '../domain/record'
+import { ArticleRecord, Day } from '../domain/record'
 import { ProfileSerializer, Viewer } from '../../identity'
 
 import { Db } from '../../shared/services/db'
@@ -41,31 +48,44 @@ const serialize = (row: Row) =>
     author: ProfileSerializer.serialize(row, { following: Boolean(row.following) }),
   }) satisfies Article
 
-const param = (name: 'limit' | 'offset', value: string | number | undefined, fallback: number) =>
-  Effect.gen(function* () {
-    if (value === undefined || value === '') return fallback
-    const n = typeof value === 'number' ? value : value.trim() === '' ? Number.NaN : Number(value)
-    if (!Number.isFinite(n)) return yield* new ValidationError({ errors: { [name]: ['must be a number'] } })
-    return Math.floor(n)
-  })
+const toNumber = (value: string | number) =>
+  typeof value === 'number' ? value : value.trim() === '' ? Number.NaN : Number(value)
+const PageNumber = Schema.Union([Schema.String, Schema.Number]).check(
+  Schema.makeFilter((value) => value === '' || Number.isFinite(toNumber(value)), { message: 'must be a number' }),
+)
 
-/** A published-day filter: `YYYY-MM-DD` naming a real day (not `2026-02-30`), else it fails for its field. */
-const day = (name: 'since' | 'until', value: string | undefined) => {
-  if (value === undefined) return Effect.succeed(undefined)
-  const ms = /^\d{4}-\d{2}-\d{2}$/.test(value) ? Date.parse(value) : Number.NaN
-  return !Number.isNaN(ms) && new Date(ms).toISOString().startsWith(value)
-    ? Effect.succeed(value)
-    : new ValidationError({ errors: { [name]: ['must be a day, YYYY-MM-DD'] } })
-}
+/** The list query as the service reads it: page numbers and published days checked, each failing for its own field. */
+const readListQuery = validateFields(
+  Schema.Struct({
+    ...ArticleQuery.fields,
+    limit: Schema.optional(PageNumber),
+    offset: Schema.optional(PageNumber),
+    since: Schema.optional(Day),
+    until: Schema.optional(Day),
+  }),
+)
 
-/** `limit` (default 20, clamped to [1, 100]) and `offset` (default 0, clamped to [0, a SQLite integer]); non-numeric fails per field. */
-const paging = (page: Page) =>
-  Effect.all({ limit: param('limit', page.limit, 20), offset: param('offset', page.offset, 0) }).pipe(
-    Effect.map(({ limit, offset }) => ({
-      limit: Math.min(100, Math.max(1, limit)),
-      offset: Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, offset)),
-    })),
-  )
+/** Unset or blank takes `fallback`; otherwise floored and clamped to [`min`, `max`]. */
+const pageNumber = (value: string | number | undefined, fallback: number, min: number, max: number) =>
+  value === undefined || value === '' ? fallback : Math.min(max, Math.max(min, Math.floor(toNumber(value))))
+
+/** The UTC day after `day` (`2026-01-31` gives `2026-02-01`). */
+const nextDay = (day: string) => new Date(Date.parse(day) + 86_400_000).toISOString().slice(0, 10)
+
+/**
+ * The Repository's selection for `query`: `limit` defaults to 20 within [1, 100], `offset` to 0 within [0, a SQLite
+ * integer], and `until` includes its whole day.
+ */
+const listSelection = (query: ArticleQuery) =>
+  Effect.map(readListQuery(query), (q) => ({
+    author: q.author,
+    tag: q.tag,
+    favorited: q.favorited,
+    since: q.since,
+    before: q.until && nextDay(q.until),
+    limit: pageNumber(q.limit, 20, 1, 100),
+    offset: pageNumber(q.offset, 0, 0, Number.MAX_SAFE_INTEGER),
+  }))
 
 // `/api/articles/feed` is the feed, so no article may take that slug.
 const RESERVED_SLUGS = new Set(['feed'])
@@ -95,9 +115,6 @@ const validateUpdateArticle = validateMappedFields(
 
 /** The cache tag of what depends on the tags in use. */
 const TAGS = 'tags'
-
-/** The UTC day after `day` (`2026-01-31` gives `2026-02-01`). */
-const nextDay = (day: string) => new Date(Date.parse(day) + 86_400_000).toISOString().slice(0, 10)
 
 /** The current time from the Effect `Clock`, as the ISO string the columns hold. */
 export const now = Effect.map(Clock.currentTimeMillis, (ms) => new Date(ms).toISOString())
@@ -170,18 +187,10 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
   }
 
   private *page(query: ArticleQuery, order: 'asc' | 'desc', follower?: number) {
-    const [since, until] = yield* Effect.all([day('since', query.since), day('until', query.until)])
-    const { limit, offset } = yield* paging(query)
     const selection = this.articles.selectArticles(yield* viewerId, {
-      author: query.author,
-      tag: query.tag,
-      favorited: query.favorited,
-      since,
-      before: until && nextDay(until),
+      ...(yield* listSelection(query)),
       follower,
       order,
-      limit,
-      offset,
     })
     const rows = yield* selection.rows.pipe(Effect.orDie)
     const [total] = yield* selection.total.pipe(Effect.orDie)

@@ -13,7 +13,16 @@ const PageParam = Schema.optional(Schema.Union([Schema.String, Schema.Number]))
 export const Page = Schema.Struct({ limit: PageParam, offset: PageParam })
 export type Page = typeof Page.Type
 
-const Day = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/))
+/** A real calendar day as `YYYY-MM-DD` (not `2026-02-30`). The service checks it, so the wire Schema keeps a string. */
+export const Day = Schema.String.check(
+  Schema.makeFilter(
+    (value) => {
+      const ms = /^\d{4}-\d{2}-\d{2}$/.test(value) ? Date.parse(value) : Number.NaN
+      return !Number.isNaN(ms) && new Date(ms).toISOString().startsWith(value)
+    },
+    { message: 'must be a day, YYYY-MM-DD' },
+  ),
+)
 
 const tags = Schema.Array(Schema.String)
 
@@ -40,8 +49,8 @@ const record = defineRecord('article', {
     tag: Schema.optional(Schema.String),
     author: Schema.optional(Schema.String),
     favorited: Schema.optional(Schema.String),
-    since: Schema.optional(Day),
-    until: Schema.optional(Day),
+    since: Schema.optional(Schema.String),
+    until: Schema.optional(Schema.String),
   },
 })
 
