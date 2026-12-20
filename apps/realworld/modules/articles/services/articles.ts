@@ -1,11 +1,11 @@
 import { Cache, revalidatePath } from '@sleekstack/cache'
 import { Events } from '@sleekstack/events'
 import { Jobs } from '@sleekstack/jobs'
-import { Service } from '@sleekstack/start'
+import { type Gen, Service } from '@sleekstack/start'
 import { Storage } from '@sleekstack/storage'
-import { slugify, type SqlError, transaction, uniqueSlug } from '@sleekstack/db'
+import { slugify, type SqlError, uniqueSlug } from '@sleekstack/db'
 import { Clock, Effect, Option, Schema, Struct } from 'effect'
-import { NotFound, ValidationError, validateMappedFields } from '../../../errors'
+import { type Forbidden, NotFound, type Unauthorized, ValidationError, validateMappedFields } from '../../../errors'
 import {
   type Article,
   type ArticleList,
@@ -13,6 +13,7 @@ import {
   ArticlePublished,
   ArticleSerializer,
   type NewArticle,
+  type DraftConflict,
   type DraftRef,
   type Page,
   type UpdateArticle,
@@ -26,7 +27,7 @@ import { ArticleRepository, type ArticleRow as Row } from './article-repository'
 import { DraftRepository } from './draft-repository'
 import { Covers } from './covers'
 import { consumeDraft } from './drafts'
-import { lockAuthor, ownedArticle } from './policy'
+import { authorWrite } from './author-write'
 import { PruneTags } from './prune-tags'
 
 /** The viewer's id for SQL, or null (which matches no favorite or follow) when anonymous. */
@@ -214,75 +215,91 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
     return Effect.andThen(this.cache.invalidate(TAGS), this.jobs.dispatch(new PruneTags(), { unique: true }))
   }
 
-  /** Publishes an article by the signed-in viewer, under a slug made unique from its title. */
-  *create(input: NewArticle) {
-    return yield* Effect.gen({ self: this }, function* () {
-      return yield* this.publishNew(input)
-    }).pipe(Effect.catchTag('DraftConflict', Effect.die))
-  }
-
-  *publishNew(fields: NewArticle, editor?: DraftRef) {
+  /**
+   * Publishes an article by the signed-in viewer, under a slug made unique from its title. With `editor`, the Saved
+   * draft it names is consumed in the same transaction, or `DraftConflict`; without one no draft is read.
+   */
+  create(input: NewArticle): Gen<Article, Unauthorized | ValidationError | NotFound, Viewer>
+  create(
+    input: NewArticle,
+    editor?: DraftRef,
+  ): Gen<Article, Unauthorized | ValidationError | NotFound | DraftConflict, Viewer>
+  *create(
+    fields: NewArticle,
+    editor?: DraftRef,
+  ): Gen<Article, Unauthorized | ValidationError | NotFound | DraftConflict, Viewer> {
     const viewer = yield* requireViewer
     const input = yield* validateNewArticle(fields)
     const at = yield* now
     const sql = this.sql
-    const [article, id] = yield* Effect.gen({ self: this }, function* () {
-      yield* lockAuthor(this.articles, viewer.id)
-      const coverKey = yield* consumeDraft(this.drafts, this.covers, viewer.id, '', null, editor)
-      const cover = yield* this.cover(this.covers.publish(coverKey))
-      const [slug, inserted] = yield* withSlug(sql, input.title, (slug) =>
-        this.articles.create({
-          slug,
-          editorId: crypto.randomUUID(),
-          ...cover,
-          title: input.title.trim(),
-          description: input.description,
-          body: input.body,
-          authorId: viewer.id,
-          createdAt: at,
-          updatedAt: at,
-        }),
-      )
-      yield* this.articles.replaceTags(inserted.id, cleanTags(input.tagList ?? []))
-      return [yield* this.get(slug), inserted.id] as const
-    }).pipe(transaction(sql))
+    const [article, id] = yield* authorWrite(this, viewer, null, 'update', () =>
+      Effect.gen({ self: this }, function* () {
+        const coverKey = yield* consumeDraft(this.drafts, this.covers, viewer.id, '', null, editor)
+        const cover = yield* this.cover(this.covers.publish(coverKey))
+        const [slug, inserted] = yield* withSlug(sql, input.title, (slug) =>
+          this.articles.create({
+            slug,
+            editorId: crypto.randomUUID(),
+            ...cover,
+            title: input.title.trim(),
+            description: input.description,
+            body: input.body,
+            authorId: viewer.id,
+            createdAt: at,
+            updatedAt: at,
+          }),
+        )
+        yield* this.articles.replaceTags(inserted.id, cleanTags(input.tagList ?? []))
+        return [yield* this.get(slug), inserted.id] as const
+      }),
+    ).pipe(Effect.catchTag('SqlError', Effect.die))
     yield* this.cache.invalidate(TAGS)
     yield* this.refresh(article)
     yield* this.events.publish(new ArticlePublished({ articleId: id, slug: article.slug, authorId: viewer.id }))
     return article
   }
 
-  /** Updates the given fields of the viewer's own article; a new title gives a new slug, returned in the article. */
-  *update(slug: string, input: UpdateArticle) {
-    return yield* Effect.gen({ self: this }, function* () {
-      return yield* this.publishEdit(slug, input)
-    }).pipe(Effect.catchTag('DraftConflict', Effect.die))
-  }
-
-  *publishEdit(slug: string, fields: UpdateArticle, editor?: DraftRef) {
+  /**
+   * Updates the given fields of the viewer's own article; a new title gives a new slug, returned in the article. With
+   * `editor`, as `create`; without one the published cover stays and private draft changes are not published.
+   */
+  update(
+    slug: string,
+    input: UpdateArticle,
+  ): Gen<Article, Unauthorized | ValidationError | Forbidden | NotFound, Viewer>
+  update(
+    slug: string,
+    input: UpdateArticle,
+    editor?: DraftRef,
+  ): Gen<Article, Unauthorized | ValidationError | Forbidden | NotFound | DraftConflict, Viewer>
+  *update(
+    slug: string,
+    fields: UpdateArticle,
+    editor?: DraftRef,
+  ): Gen<Article, Unauthorized | ValidationError | Forbidden | NotFound | DraftConflict, Viewer> {
     const viewer = yield* requireViewer
     const input = yield* validateUpdateArticle(fields)
     const at = yield* now
     // Only the given columns are written, so a concurrent update to another field is kept.
     const changes = { ...articleColumns(input), updatedAt: at }
     const sql = this.sql
-    const [before, after] = yield* Effect.gen({ self: this }, function* () {
-      yield* lockAuthor(this.articles, viewer.id)
-      const current = yield* ownedArticle(this.articles, viewer, slug, 'update')
-      const { id } = current
-      const before = yield* this.get(slug)
-      const coverKey = yield* consumeDraft(this.drafts, this.covers, viewer.id, slug, current, editor)
-      const cover = coverKey === current.coverKey ? {} : yield* this.cover(this.covers.publish(coverKey))
-      yield* this.articles.update({ id }, { ...changes, ...cover })
-      if (input.tagList !== undefined) yield* this.articles.replaceTags(id, cleanTags(input.tagList))
-      let next = slug
-      if (changes.title !== undefined && changes.title !== current.title) {
-        const [renamed] = yield* withSlug(sql, changes.title, (s) => this.articles.update({ id }, { slug: s }))
-        next = renamed
-        yield* this.drafts.renameTarget(id, next)
-      }
-      return [before, yield* this.get(next)] as const
-    }).pipe(transaction(sql))
+    const [before, after] = yield* authorWrite(this, viewer, slug, 'update', (current) =>
+      Effect.gen({ self: this }, function* () {
+        const { id } = current!
+        const before = yield* this.get(slug)
+        const coverKey = yield* consumeDraft(this.drafts, this.covers, viewer.id, slug, current, editor)
+        const cover = coverKey === current!.coverKey ? {} : yield* this.cover(this.covers.publish(coverKey))
+        yield* this.articles.update({ id }, { ...changes, ...cover })
+        if (input.tagList !== undefined) yield* this.articles.replaceTags(id, cleanTags(input.tagList))
+        let next = slug
+        if (changes.title !== undefined && changes.title !== current!.title) {
+          const [renamed] = yield* withSlug(sql, changes.title, (s) => this.articles.update({ id }, { slug: s }))
+          next = renamed
+          yield* this.drafts.renameTarget(id, next)
+        }
+        return [before, yield* this.get(next)] as const
+      }),
+    ).pipe(Effect.catchTag('SqlError', Effect.die))
     yield* this.refresh(before, after)
     if (input.tagList !== undefined) yield* this.tagsChanged
     return after
@@ -291,16 +308,16 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
   /** Deletes the viewer's own article with its tags links, favorites and comments. */
   *delete(slug: string) {
     const viewer = yield* requireViewer
-    const sql = this.sql
-    const before = yield* Effect.gen({ self: this }, function* () {
-      yield* lockAuthor(this.articles, viewer.id)
-      const { id, coverKey } = yield* ownedArticle(this.articles, viewer, slug, 'delete')
-      const article = yield* this.get(slug)
-      yield* this.covers.retire(coverKey)
-      yield* this.covers.retireDrafts(id)
-      yield* this.articles.delete({ id })
-      return article
-    }).pipe(transaction(sql))
+    const before = yield* authorWrite(this, viewer, slug, 'delete', (current) =>
+      Effect.gen({ self: this }, function* () {
+        const { id, coverKey } = current!
+        const article = yield* this.get(slug)
+        yield* this.covers.retire(coverKey)
+        yield* this.covers.retireDrafts(id)
+        yield* this.articles.delete({ id })
+        return article
+      }),
+    ).pipe(Effect.catchTag('SqlError', Effect.die))
     yield* this.refresh(before)
     yield* this.tagsChanged
   }

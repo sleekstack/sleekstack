@@ -69,7 +69,7 @@ export const recordView = (input: typeof ViewIncrement.Type): Effect.Effect<void
 export function* create(
   input: typeof PublishArticle.Type,
 ): Gen<Article, ValidationError | Unauthorized | DraftConflict | NotFound, Articles | Viewer> {
-  return yield* (yield* Articles).publishNew(input, input.editor)
+  return yield* (yield* Articles).create(input, input.editor)
 }
 
 /** Publishes from the editor's Form fallback. */
@@ -84,7 +84,7 @@ export function* createFromForm(input: {
   const tagList = yield* readTags(tagListJson).pipe(
     Effect.mapError(() => new ValidationError({ errors: { tagListJson: ['must be a JSON list of tags'] } })),
   )
-  return yield* (yield* Articles).publishNew({ ...fields, tagList }, editor)
+  return yield* (yield* Articles).create({ ...fields, tagList }, editor)
 }
 
 /** Updates the given fields of the viewer's own article at `slug`. */
@@ -93,7 +93,7 @@ export function* update(input: {
   readonly article: typeof UpdateArticle.Type
   readonly editor?: typeof DraftRef.Type
 }): Gen<Article, ValidationError | Unauthorized | Forbidden | NotFound | DraftConflict, Articles | Viewer> {
-  return yield* (yield* Articles).publishEdit(input.slug, input.article, input.editor)
+  return yield* (yield* Articles).update(input.slug, input.article, input.editor)
 }
 
 /** Deletes the viewer's own article at `slug`. */

@@ -144,7 +144,9 @@ The comments routes use a [Collection Controller and a Detail Controller](/docs/
 
 ## Transactions
 
-`transaction(db)(effect)` commits when `effect` succeeds and rolls back when it fails. It treats an unhandled `SqlError` as a defect. On publish, the `Articles` service uses one transaction for the article write, tag links and any saved draft changes. A failed tag link rolls back the article write and draft changes too. An empty tag list removes the links. The service checks ownership before edits and deletes. `UserRepository`'s `updateSettings` locks the account row on Postgres (`FOR UPDATE`) before it updates it, inside the settings service's transaction.
+`transaction(db)(effect)` commits when `effect` succeeds and rolls back when it fails. It treats an unhandled `SqlError` as a defect. Every write by an article's author, a publication, an edit, a delete or a Saved draft save, runs in `authorWrite`: one transaction that first takes the author's lock, then checks the Policy for the edited article. On publish, the `Articles` service puts the article write, tag links and any saved draft changes in it. A failed tag link rolls back the article write and draft changes too. An empty tag list removes the links. `UserRepository`'s `updateSettings` locks the account row on Postgres (`FOR UPDATE`) before it updates it, inside the settings service's transaction.
+
+<include>../../../realworld/modules/articles/services/author-write.ts</include>
 
 A write that a unique index may refuse runs through `unique(effect)`. Its refusal fails as `UniqueViolation` with the `table` and `column` on both Dialects; any other SQL failure is a defect. Registration turns a refused email or username into a `has already been taken` field error, so two concurrent sign-ups with one email get 422, not 500. `uniqueSlug(db, slugify(title), write, { reserved })` retries `write` with `x-2`, `x-3` until the slug's unique index accepts it, each attempt in a savepoint:
 

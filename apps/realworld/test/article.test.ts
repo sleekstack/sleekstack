@@ -698,7 +698,7 @@ describe('editor', () => {
           }),
         )
         expect((yield* read()).coverUrl).toBe(previous)
-        const publish = author(articles.publishEdit(slug, text, staged))
+        const publish = author(articles.update(slug, text, staged))
         if (height > 5000) {
           expect((yield* Effect.flip(publish))._tag).toBe('ValidationError')
           expect(yield* read()).toMatchObject({ coverUrl: previous, coverDimensions: { width: 8000, height: 5000 } })

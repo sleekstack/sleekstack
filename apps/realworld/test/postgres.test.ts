@@ -111,7 +111,7 @@ describe.each([
       const plain = yield* other(articles.create(text))
       expect(plain).not.toHaveProperty('coverUrl')
       const saved = yield* author(saveDraft(empty, text, file))
-      const published = yield* author(articles.publishNew(text, saved))
+      const published = yield* author(articles.create(text, saved))
       expect(published.coverUrl).toMatch(/^\/covers\//)
       expect((yield* author(savedDraft(''))).draft).toBeNull()
       const renamed = yield* author(articles.update(published.slug, { title: 'Moved' }))
@@ -119,7 +119,7 @@ describe.each([
       expect((yield* Effect.flip(visitor(articles.get(published.slug))))._tag).toBe('NotFound')
       const edit = yield* other(savedDraft(plain.slug))
       const staged = yield* other(saveDraft(edit, text, file))
-      expect((yield* other(articles.publishEdit(plain.slug, text, staged))).coverUrl).toMatch(/^\/covers\//)
+      expect((yield* other(articles.update(plain.slug, text, staged))).coverUrl).toMatch(/^\/covers\//)
     })
   })
 
@@ -138,6 +138,28 @@ describe.each([
         if (result._tag === 'Success') expect(current).toEqual(result.success)
         else expect(result.failure._tag).toBe('DraftConflict')
       }
+    })
+  })
+
+  it.skipIf(!url)('lets one of a concurrent save and publish of one revision win, never both', async () => {
+    const run = await scenario()
+    await run(function* () {
+      const { author } = yield* coverAuthors()
+      const ref = yield* author(saveDraft(yield* author(savedDraft('')), text))
+      const [saved, published] = yield* Effect.all(
+        [
+          Effect.result(author(saveDraft(ref, { ...text, body: 'later' }))),
+          Effect.result(author(articles.create(text, ref))),
+        ],
+        { concurrency: 'unbounded' },
+      )
+      expect([saved._tag, published._tag].sort()).toEqual(['Failure', 'Success'])
+      const failure = saved._tag === 'Failure' ? saved.failure : published._tag === 'Failure' ? published.failure : null
+      expect(failure?._tag).toBe('DraftConflict')
+      // The publication consumed the draft, or the save left the newer revision for the next publish.
+      const current = yield* author(savedDraft(''))
+      if (published._tag === 'Success') expect(current.draft).toBeNull()
+      else expect(current).toEqual(saved._tag === 'Success' ? saved.success : null)
     })
   })
 
@@ -162,8 +184,8 @@ describe.each([
       const absent = [false, 404, false]
       const empty = yield* author(savedDraft(''))
       const first = yield* author(saveDraft(empty, text, file))
-      const live = yield* author(articles.publishNew(text, first))
-      const control = yield* other(articles.publishNew(text, yield* other(saveDraft(empty, text, file))))
+      const live = yield* author(articles.create(text, first))
+      const control = yield* other(articles.create(text, yield* other(saveDraft(empty, text, file))))
       expect(yield* bytes(live.coverUrl!)).toEqual(present)
       const edit = yield* author(savedDraft(live.slug))
       const pending = yield* author(saveDraft(edit, text, file))
@@ -172,13 +194,11 @@ describe.each([
       const next = yield* author(saveDraft(pending, text, file))
       expect(yield* bytes(preview(pending))).toEqual(absent)
       expect((yield* Effect.flip(author(saveDraft(pending, text, file))))._tag).toBe('DraftConflict')
-      expect((yield* Effect.flip(author(articles.publishEdit(live.slug, text, pending))))._tag).toBe('DraftConflict')
-      expect((yield* Effect.flip(author(articles.publishEdit(live.slug, { title: '' }, next))))._tag).toBe(
-        'ValidationError',
-      )
+      expect((yield* Effect.flip(author(articles.update(live.slug, text, pending))))._tag).toBe('DraftConflict')
+      expect((yield* Effect.flip(author(articles.update(live.slug, { title: '' }, next))))._tag).toBe('ValidationError')
       expect(yield* author(savedDraft(live.slug))).toEqual(next)
       expect(yield* bytes(live.coverUrl!)).toEqual(present)
-      const replaced = yield* author(articles.publishEdit(live.slug, text, next))
+      const replaced = yield* author(articles.update(live.slug, text, next))
       expect(yield* bytes(live.coverUrl!)).toEqual(absent)
       expect(yield* bytes(replaced.coverUrl!)).toEqual(present)
       const proposed = yield* author(saveDraft(edit, text, file))
@@ -189,9 +209,9 @@ describe.each([
       const removal = yield* author(saveDraft(edit, text, 'remove'))
       expect(yield* bytes(preview(proposed))).toEqual(absent)
       expect(yield* bytes(replaced.coverUrl!)).toEqual(present)
-      expect(yield* author(articles.publishEdit(live.slug, text, removal))).not.toHaveProperty('coverUrl')
+      expect(yield* author(articles.update(live.slug, text, removal))).not.toHaveProperty('coverUrl')
       expect(yield* bytes(replaced.coverUrl!)).toEqual(absent)
-      const again = yield* author(articles.publishEdit(live.slug, text, yield* author(saveDraft(edit, text, file))))
+      const again = yield* author(articles.update(live.slug, text, yield* author(saveDraft(edit, text, file))))
       const last = yield* author(saveDraft(edit, text, file))
       const moved = yield* author(articles.update(live.slug, { title: 'Moved' }))
       expect((yield* author(savedDraft(moved.slug))).cover).toEqual(last.cover)

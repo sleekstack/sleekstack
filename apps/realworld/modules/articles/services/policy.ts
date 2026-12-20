@@ -12,9 +12,7 @@ export const articlePolicy = policy<{ readonly id: number }, { readonly authorId
   delete: (viewer, article) => article.authorId === viewer.id,
 })
 
-// Lock even when no draft exists yet. The same first write serializes SQLite and Postgres transactions.
-export const lockAuthor = (articles: Articles, id: number) => articles.lockAuthor(id)
-
+/** The article at `slug` once the Policy allows `viewer` the `action` on it, else `NotFound` or `Forbidden`. */
 export const ownedArticle = (articles: Articles, viewer: { id: number }, slug: string, action: 'update' | 'delete') =>
   Effect.gen(function* () {
     const [article] = yield* articles.selectOwnerTarget(slug)

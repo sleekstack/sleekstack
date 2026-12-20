@@ -8,7 +8,8 @@ import { Db } from '../../shared/services/db'
 import { ArticleRepository } from './article-repository'
 import { Covers } from './covers'
 import { DraftRepository, type DraftRow } from './draft-repository'
-import { lockAuthor, ownedArticle } from './policy'
+import { authorWrite } from './author-write'
+import { ownedArticle } from './policy'
 
 /** The drafts' Repository as a Service holds it. */
 type DraftRows = Context.Service.Shape<typeof DraftRepository>
@@ -91,34 +92,34 @@ export class Drafts extends Service<Drafts>()('realworld/server/Drafts', {
    */
   *save(ref: DraftRef, draft?: ArticleDraft, change?: Upload | 'keep' | 'remove' | 'discard') {
     const file = typeof change === 'object' ? change : undefined
-    const { sql: db, articles, drafts, covers } = this
+    const { drafts, covers } = this
     const viewer = yield* requireViewer
     return yield* covers
       .staged(file, (key) =>
-        Effect.gen(function* () {
-          yield* lockAuthor(articles, viewer.id)
-          const article = ref.target ? yield* ownedArticle(articles, viewer, ref.target, 'update') : null
-          const previous = yield* checked(drafts, viewer.id, ref.target, article, ref)
-          if (change && previous?.coverKey) yield* covers.retire(previous.coverKey)
-          if (change === 'discard') {
-            yield* drafts.delete({ authorId: viewer.id, target: ref.target })
-            return state(ref.target, ref.articleId)
-          }
-          const tags = !draft && !previous && article ? yield* drafts.tagNames(article.id) : []
-          const row: DraftRow = {
-            articleId: article?.id ?? null,
-            title: draft?.title ?? previous?.title ?? article?.title ?? '',
-            description: draft?.description ?? previous?.description ?? article?.description ?? '',
-            body: draft?.body ?? previous?.body ?? article?.body ?? '',
-            tagList: draft?.tagList ?? previous?.tagList ?? tags,
-            revision: crypto.randomUUID(),
-            coverAction: typeof change === 'string' ? change : key ? 'replace' : (previous?.coverAction ?? 'keep'),
-            coverKey: change ? key : (previous?.coverKey ?? null),
-          }
-          const values = { ...row, updatedAt: new Date(yield* Clock.currentTimeMillis).toISOString() }
-          yield* drafts.upsert(viewer.id, ref.target, values)
-          return state(ref.target, ref.articleId, row)
-        }).pipe(db.withTransaction),
+        authorWrite(this, viewer, ref.target || null, 'update', (article) =>
+          Effect.gen(function* () {
+            const previous = yield* checked(drafts, viewer.id, ref.target, article, ref)
+            if (change && previous?.coverKey) yield* covers.retire(previous.coverKey)
+            if (change === 'discard') {
+              yield* drafts.delete({ authorId: viewer.id, target: ref.target })
+              return state(ref.target, ref.articleId)
+            }
+            const tags = !draft && !previous && article ? yield* drafts.tagNames(article.id) : []
+            const row: DraftRow = {
+              articleId: article?.id ?? null,
+              title: draft?.title ?? previous?.title ?? article?.title ?? '',
+              description: draft?.description ?? previous?.description ?? article?.description ?? '',
+              body: draft?.body ?? previous?.body ?? article?.body ?? '',
+              tagList: draft?.tagList ?? previous?.tagList ?? tags,
+              revision: crypto.randomUUID(),
+              coverAction: typeof change === 'string' ? change : key ? 'replace' : (previous?.coverAction ?? 'keep'),
+              coverKey: change ? key : (previous?.coverKey ?? null),
+            }
+            const values = { ...row, updatedAt: new Date(yield* Clock.currentTimeMillis).toISOString() }
+            yield* drafts.upsert(viewer.id, ref.target, values)
+            return state(ref.target, ref.articleId, row)
+          }),
+        ),
       )
       .pipe(
         Effect.catchTag('SqlError', () =>
