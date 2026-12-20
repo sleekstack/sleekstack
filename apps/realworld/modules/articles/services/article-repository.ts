@@ -204,11 +204,6 @@ export class ArticleRepository extends Repository<ArticleRepository, Tables>()(A
     )
   }
 
-  *hasPublishedCover(key: string) {
-    const rows = yield* this.run(this.selectFrom().select('id').where('coverKey', '=', key).limit(1))
-    return rows.length !== 0
-  }
-
   digest(readerId: number, sinceIso: string): Effect.Effect<ReadonlyArray<DigestRow>, SqlError> {
     return this.run(
       this.query

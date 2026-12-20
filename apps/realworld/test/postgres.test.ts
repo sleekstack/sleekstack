@@ -19,7 +19,7 @@ import * as comments from '../server/comments-api.rpc'
 import { userFactory } from '../modules/identity/services/factories'
 import { Db, DbLive, migrations } from '../modules/shared/services/db'
 import { articles } from './articles-effects'
-import { readCover } from '../modules/articles/services/drafts'
+import { readCover } from '../modules/articles/services/covers'
 import { actingAs, coverAuthors, testAppOn, drafts, identity, updateUser } from './support'
 
 const follow = identity.follow

@@ -3,7 +3,8 @@ import { ValidationError, type Forbidden, type NotFound, type Unauthorized } fro
 import type { ArticleDraft, DraftConflict, DraftRef, EditorState } from '../modules/articles'
 import type { Viewer } from '../modules/identity'
 import type { Storage } from '@sleekstack/storage'
-import { Drafts, readCover } from '../modules/articles/services/drafts'
+import { readCover } from '../modules/articles/services/covers'
+import { Drafts } from '../modules/articles/services/drafts'
 
 /** A replacement cover arrives as a multipart form. */
 export const options: RpcOptions = { replaceCover: { multipart: { field: 'cover', read: readCover } } }

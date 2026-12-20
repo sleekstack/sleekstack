@@ -112,7 +112,7 @@ A query can fail with `SqlError`. Services usually treat unexpected SQL failures
 
 `Articles.list` filters before paging. It sorts by publication time and id in the same direction. The default is newest first. A service caller can pass `asc` as the second argument. The page query joins the author and collects tag names per article. A second query counts all matches, even past the last page. Neither shared authors nor extra tags add a query.
 
-Its default `create`, `update` and `delete` write one article. `ArticleRepository` also replaces tag links, increments views and checks whether a cover is published. The weekly digest uses `FollowRepository` to find readers and `UserRepository` for their email addresses. Each reader's Job calls `ArticleRepository`'s `digest` for recent articles by the authors they follow.
+Its default `create`, `update` and `delete` write one article. `ArticleRepository` also replaces tag links and increments views. The weekly digest uses `FollowRepository` to find readers and `UserRepository` for their email addresses. Each reader's Job calls `ArticleRepository`'s `digest` for recent articles by the authors they follow.
 
 <include>../../../realworld/modules/articles/services/article-repository.ts</include>
 
@@ -120,7 +120,7 @@ Its default `create`, `update` and `delete` write one article. `ArticleRepositor
 
 ### Saved draft queries
 
-`DraftRepository` maps saved drafts and retired cover references. The draft service checks ownership and the expected revision before it calls the Repository to save a draft. The cover Controllers call `ArticleRepository`'s `hasPublishedCover` for `/covers/:id` and `DraftRepository`'s `hasPrivateCover` for `/draft-covers/:id`. The private route supplies the signed-in viewer's id.
+`DraftRepository` maps saved drafts. The draft service checks ownership and the expected revision before it calls the Repository to save a draft. `CoverRepository` keeps the retired cover keys and answers whether an article or a draft still names a key; only the `Covers` service calls it (see [Article covers](/docs/storage#article-covers)).
 
 <include>../../../realworld/modules/articles/services/draft-repository.ts</include>
 

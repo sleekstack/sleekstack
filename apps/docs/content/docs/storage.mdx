@@ -65,6 +65,12 @@ The public Article pairs `coverUrl` with `coverDimensions`. The Controller check
 
 Conduit records displaced keys in the same transaction as the change. After commit it checks both articles and drafts before deleting the original and its Image sizes. A later write retries failed deletions.
 
+The `Covers` service holds this whole life: it stages an Upload, measures a published cover, retires a displaced key, sweeps the unused ones and serves both cover routes. Each method uses its caller's `Storage`:
+
+<include>../../../realworld/modules/articles/services/covers.ts</include>
+
+<include>../../../realworld/modules/articles/services/cover-repository.ts</include>
+
 ## Linked avatars
 
 Leave `CONDUIT_AVATAR_ORIGINS` empty to keep the server from fetching linked avatars. To enable resizing, set it to a comma-separated list of exact HTTPS origins and restart Conduit. List each subdomain and nondefault port separately. Invalid settings prevent startup.

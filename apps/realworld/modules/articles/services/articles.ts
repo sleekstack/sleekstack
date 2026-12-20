@@ -2,8 +2,7 @@ import { Cache, revalidatePath } from '@sleekstack/cache'
 import { Events } from '@sleekstack/events'
 import { Jobs } from '@sleekstack/jobs'
 import { Service } from '@sleekstack/start'
-import { Storage, type StorageService } from '@sleekstack/storage'
-import sharp from 'sharp'
+import { Storage } from '@sleekstack/storage'
 import { slugify, type SqlError, transaction, uniqueSlug } from '@sleekstack/db'
 import { Clock, Effect, Option, Schema, Struct } from 'effect'
 import { NotFound, ValidationError, validateMappedFields } from '../../../errors'
@@ -25,60 +24,21 @@ import { Db } from '../../shared/services/db'
 import { requireViewer } from '../../identity/services/identity'
 import { ArticleRepository, type ArticleRow as Row } from './article-repository'
 import { DraftRepository } from './draft-repository'
-import { cleanCovers, consumeDraft, retire } from './drafts'
+import { Covers } from './covers'
+import { consumeDraft } from './drafts'
 import { lockAuthor, ownedArticle } from './policy'
 import { PruneTags } from './prune-tags'
 
 /** The viewer's id for SQL, or null (which matches no favorite or follow) when anonymous. */
 export const viewerId = Effect.map(Viewer, (viewer) => Option.getOrNull(Option.map(viewer, (v) => v.id)))
 
-const measure = (storage: StorageService, key: string, prepare: boolean) =>
-  Effect.gen(function* () {
-    const file = yield* storage.get(key)
-    if (Option.isNone(file)) return yield* Effect.fail('missing')
-    return yield* Effect.tryPromise(async () => {
-      const image = sharp(file.value.data, { limitInputPixels: 40_000_000 })
-      const { width, height } = (await image.metadata()).autoOrient
-      if (
-        !Number.isSafeInteger(width) ||
-        !Number.isSafeInteger(height) ||
-        width <= 0 ||
-        height <= 0 ||
-        width * height > 40_000_000
-      )
-        throw new Error('Invalid dimensions')
-      if (prepare) {
-        // A browser that selects AVIF will not retry WebP after a failed download.
-        const sample = image.rotate().resize({ width: 800, withoutEnlargement: true })
-        await sample.clone().avif().toBuffer()
-        await sample.webp({ quality: 75 }).toBuffer()
-      }
-      return { width, height }
-    })
-  }).pipe(Effect.mapError(() => new ValidationError({ errors: { cover: ['could not be processed'] } })))
-
-const publication = (storage: StorageService, coverKey: string | null) =>
-  Effect.gen(function* () {
-    const size = coverKey ? yield* measure(storage, coverKey, true) : null
-    return { coverKey, coverWidth: size?.width ?? null, coverHeight: size?.height ?? null }
-  })
-
-const toArticle = (stored: Row, storage: StorageService) =>
-  Effect.gen(function* () {
-    // A cover stored without its size is measured here; the Model computes the cover fields from the size.
-    const size =
-      stored.coverKey && !(stored.coverWidth && stored.coverHeight)
-        ? yield* measure(storage, stored.coverKey, false).pipe(Effect.orElseSucceed(() => null))
-        : undefined
-    const row =
-      size === undefined ? stored : { ...stored, coverWidth: size?.width ?? null, coverHeight: size?.height ?? null }
-    return ArticleSerializer.serialize(row, {
-      tagList: (JSON.parse(row.tags) as string[]).sort(),
-      favorited: Boolean(row.favorited),
-      favoritesCount: row.favoritesCount,
-      author: ProfileSerializer.serialize(row, { following: Boolean(row.following) }),
-    }) satisfies Article
-  })
+const serialize = (row: Row) =>
+  ArticleSerializer.serialize(row, {
+    tagList: (JSON.parse(row.tags) as string[]).sort(),
+    favorited: Boolean(row.favorited),
+    favoritesCount: row.favoritesCount,
+    author: ProfileSerializer.serialize(row, { following: Boolean(row.following) }),
+  }) satisfies Article
 
 const param = (name: 'limit' | 'offset', value: string | number | undefined, fallback: number) =>
   Effect.gen(function* () {
@@ -149,6 +109,7 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
   sql: Db,
   articles: ArticleRepository,
   drafts: DraftRepository,
+  covers: Covers,
   cache: Cache,
   events: Events,
   jobs: Jobs,
@@ -161,16 +122,26 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
     return row ?? (yield* new NotFound({ resource: 'article' }))
   }
 
+  /** A cover operation over this service's `Storage`. */
+  private cover<A, E>(effect: Effect.Effect<A, E, Storage>) {
+    return Effect.provideService(effect, Storage, this.storage)
+  }
+
+  /** The Model computes the cover fields from the size, so a cover stored without one is measured first. */
+  private toArticle(row: Row) {
+    return Effect.map(this.cover(this.covers.sized(row)), serialize)
+  }
+
   /** The article at `slug` as the viewer sees it, or `NotFound`. */
   *get(slug: string) {
-    return yield* toArticle(yield* this.published(slug), this.storage)
+    return yield* this.toArticle(yield* this.published(slug))
   }
 
   /** Read the content and its target together: a title edit can transfer the slug to another article. */
   readArticle(slug: string) {
     return Effect.gen({ self: this }, function* () {
       const row = yield* this.published(slug)
-      return { article: yield* toArticle(row, this.storage), id: row.id, views: row.views }
+      return { article: yield* this.toArticle(row), id: row.id, views: row.views }
     })
   }
 
@@ -193,7 +164,7 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
     // Shared pages use the same path tag across language segments.
     return Effect.andThen(
       Effect.provideService(revalidatePath(...paths), Cache, this.cache),
-      cleanCovers(this.drafts, this.storage),
+      this.cover(this.covers.sweep),
     )
   }
 
@@ -214,7 +185,7 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
     const rows = yield* selection.rows.pipe(Effect.orDie)
     const [total] = yield* selection.total.pipe(Effect.orDie)
     return {
-      articles: yield* Effect.forEach(rows, (row) => toArticle(row, this.storage)),
+      articles: yield* Effect.forEach(rows, (row) => this.toArticle(row)),
       articlesCount: total!.n,
     } satisfies ArticleList
   }
@@ -257,8 +228,8 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
     const sql = this.sql
     const [article, id] = yield* Effect.gen({ self: this }, function* () {
       yield* lockAuthor(this.articles, viewer.id)
-      const coverKey = yield* consumeDraft(this.drafts, viewer.id, '', null, editor)
-      const cover = yield* publication(this.storage, coverKey)
+      const coverKey = yield* consumeDraft(this.drafts, this.covers, viewer.id, '', null, editor)
+      const cover = yield* this.cover(this.covers.publish(coverKey))
       const [slug, inserted] = yield* withSlug(sql, input.title, (slug) =>
         this.articles.create({
           slug,
@@ -300,8 +271,8 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
       const current = yield* ownedArticle(this.articles, viewer, slug, 'update')
       const { id } = current
       const before = yield* this.get(slug)
-      const coverKey = yield* consumeDraft(this.drafts, viewer.id, slug, current, editor)
-      const cover = coverKey === current.coverKey ? {} : yield* publication(this.storage, coverKey)
+      const coverKey = yield* consumeDraft(this.drafts, this.covers, viewer.id, slug, current, editor)
+      const cover = coverKey === current.coverKey ? {} : yield* this.cover(this.covers.publish(coverKey))
       yield* this.articles.update({ id }, { ...changes, ...cover })
       if (input.tagList !== undefined) yield* this.articles.replaceTags(id, cleanTags(input.tagList))
       let next = slug
@@ -325,8 +296,8 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
       yield* lockAuthor(this.articles, viewer.id)
       const { id, coverKey } = yield* ownedArticle(this.articles, viewer, slug, 'delete')
       const article = yield* this.get(slug)
-      yield* retire(this.drafts, coverKey)
-      yield* this.drafts.retireArticleCovers(id)
+      yield* this.covers.retire(coverKey)
+      yield* this.covers.retireDrafts(id)
       yield* this.articles.delete({ id })
       return article
     }).pipe(transaction(sql))

@@ -15,6 +15,8 @@ import type { Upload } from '@sleekstack/storage'
 import { Effect, Layer, Redacted } from 'effect'
 import articleAdapter from '../modules/articles/services/article-adapter.layer'
 import articleRepository from '../modules/articles/services/article-repository.layer'
+import coverRepository from '../modules/articles/services/cover-repository.layer'
+import { Covers } from '../modules/articles/services/covers'
 import { Articles } from '../modules/articles/services/articles'
 import digest from '../modules/articles/services/digest.layer'
 import draftRepository from '../modules/articles/services/draft-repository.layer'
@@ -37,6 +39,7 @@ import { DbLive } from '../modules/shared/services/db'
 export const testAppOn = (url: string) =>
   Layer.mergeAll(articleAdapter, pruneTags, welcome, recoveryJobs, digest, notifyFollowed, notifyComment).pipe(
     Layer.provideMerge(Layer.mergeAll(Articles.Default, Identity.Default, Drafts.Default)),
+    Layer.provideMerge(Covers.Default),
     Layer.provideMerge(notificationsLayer),
     Layer.provideMerge(
       Layer.mergeAll(
@@ -50,7 +53,14 @@ export const testAppOn = (url: string) =>
       ),
     ),
     Layer.provideMerge(
-      Layer.mergeAll(articleRepository, draftRepository, commentRepository, userRepository, followRepository),
+      Layer.mergeAll(
+        articleRepository,
+        coverRepository,
+        draftRepository,
+        commentRepository,
+        userRepository,
+        followRepository,
+      ),
     ),
     Layer.provideMerge(DbLive(url)),
   )

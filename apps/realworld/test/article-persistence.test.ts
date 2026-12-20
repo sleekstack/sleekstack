@@ -2,6 +2,7 @@ import { testRunner } from '@sleekstack/testing'
 import { Effect, Layer } from 'effect'
 import { expect, it } from 'vitest'
 import { ArticleRepository } from '../modules/articles/services/article-repository'
+import { CoverRepository } from '../modules/articles/services/cover-repository'
 import { DraftRepository } from '../modules/articles/services/draft-repository'
 import { CommentRepository } from '../modules/comments/services/comment-repository'
 import { Db, DbLive } from '../modules/shared/services/db'
@@ -13,10 +14,21 @@ const databases = [
 
 const verify =
   (url: string) =>
-  (scenario: Effect.Effect<void, unknown, Db | ArticleRepository | DraftRepository | CommentRepository>) =>
+  (
+    scenario: Effect.Effect<
+      void,
+      unknown,
+      Db | ArticleRepository | CoverRepository | DraftRepository | CommentRepository
+    >,
+  ) =>
     testRunner(
       Layer.provideMerge(
-        Layer.mergeAll(ArticleRepository.Default, DraftRepository.Default, CommentRepository.Default),
+        Layer.mergeAll(
+          ArticleRepository.Default,
+          CoverRepository.Default,
+          DraftRepository.Default,
+          CommentRepository.Default,
+        ),
         DbLive(url),
       ),
     )(
@@ -95,15 +107,15 @@ for (const [name, url] of databases) {
     await verify(url!)(
       Effect.gen(function* () {
         const db = yield* Db
-        const articles = yield* ArticleRepository
+        const covers = yield* CoverRepository
         const author = yield* addUser(db, 'writer')
         const date = '2026-01-01T00:00:00.000Z'
         yield* addArticle(db, author, 'published', date, 'article-images/published.webp')
         yield* db`INSERT INTO drafts (author_id, target, title, description, body, tag_list, updated_at, revision,
           cover_action, cover_key) VALUES (${author}, '', 'draft', 'd', 'b', '[]', ${date}, 'rev',
           'replace', 'article-images/draft.webp')`
-        expect(yield* articles.hasPublishedCover('article-images/published.webp')).toBe(true)
-        expect(yield* articles.hasPublishedCover('article-images/draft.webp')).toBe(false)
+        expect(yield* covers.isPublished('article-images/published.webp')).toBe(true)
+        expect(yield* covers.isPublished('article-images/draft.webp')).toBe(false)
       }),
     )
   })

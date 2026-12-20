@@ -16,8 +16,9 @@ Set `CONDUIT_DB` to a `postgres://` URL for Postgres. Each table is a [Model](mo
 
 | Repository                                                             | Examples                                                                                             |
 | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| [`ArticleRepository`](modules/articles/services/article-repository.ts) | Article pages and totals, tag links, view counts, weekly digest articles and published cover checks  |
-| [`DraftRepository`](modules/articles/services/draft-repository.ts)     | Saved drafts, retired cover references and private cover checks                                      |
+| [`ArticleRepository`](modules/articles/services/article-repository.ts) | Article pages and totals, tag links, view counts and weekly digest articles                          |
+| [`DraftRepository`](modules/articles/services/draft-repository.ts)     | Saved drafts, their article's tags and slug renames                                                  |
+| [`CoverRepository`](modules/articles/services/cover-repository.ts)     | Retired cover keys, and published and private cover checks                                           |
 | [`CommentRepository`](modules/comments/services/comment-repository.ts) | Comment lists and writes, and comment notification lookups                                           |
 | [`UserRepository`](modules/identity/services/user-repository.ts)       | Settings, session revocation, password reset and email confirmation, and follow notification lookups |
 | [`FollowRepository`](modules/identity/services/follow-repository.ts)   | Follows and unfollows, and digest readers                                                            |
