@@ -23,6 +23,28 @@ export interface SerializerModel<
   readonly columns?: Cols
 }
 
+/** A list of related rows a Serializer reads and validates by one field of their Model: `nested(TagModel, 'name')`. */
+export interface NestedField<Read extends Schema.Top = Schema.Top, Write extends Schema.Top = Schema.Top> {
+  /** The values as a read answers them. */
+  readonly read: Read
+  /** The values as a write takes them: each checked by the related Model's write rules for the field. */
+  readonly write: Write
+}
+
+/**
+ * Related rows, as a list of one field of `model`, for a Serializer's `nested`: read as that field's values, and
+ * validated on a write by the field's insert Schema, so a refused value fails at its index (`tagList.2`) before anything
+ * is saved. The Repository's `relate` saves them with the parent.
+ */
+export const nested = <const F extends Fields, const K extends keyof F & string, const I extends Fields = F>(
+  model: { readonly fields: F; readonly insert?: { readonly fields: I } },
+  field: K,
+): NestedField<Schema.$Array<F[K]>, Schema.$Array<K extends keyof I ? I[K] : F[K]>> =>
+  ({
+    read: Schema.Array(model.fields[field]!),
+    write: Schema.Array((model.insert?.fields[field as keyof I] ?? model.fields[field]) as never),
+  }) as never
+
 /** The fields whose column is the auto-numbered key. */
 type Identity<Cols> = {
   [K in keyof Cols]: Cols[K] extends { readonly column: { readonly identity: true } } ? K : never
@@ -140,6 +162,7 @@ export const defineSerializer = <
   Cols = {},
   const ReadOnly extends Picked = never,
   Update extends Fields = {},
+  const Nested extends Readonly<Record<string, NestedField>> = {},
 >(
   model: SerializerModel<Columns, Computed, Insert, Cols, Update> & Getters<Computed>,
   options: {
@@ -147,14 +170,20 @@ export const defineSerializer = <
     readonly extra?: Extra
     /** Picked fields a body may not set; the auto-numbered key never is. */
     readonly readOnly?: ReadonlyArray<ReadOnly>
+    /** Lists of related rows a body may set and a read answers, each made with `nested(model, field)`. */
+    readonly nested?: Nested
   },
 ): Serializer<
   Columns,
   Picked,
-  Extra,
+  Extra & { readonly [K in keyof Nested]: Nested[K]['read'] },
   Computed,
-  SerializerInput<Insert, Picked, ReadOnly | Identity<Cols>>,
-  SerializerPartial<Columns, Picked, ReadOnly | Identity<Cols>, Update>
+  SerializerInput<Insert, Picked, ReadOnly | Identity<Cols>> & {
+    readonly [K in keyof Nested]: Schema.optionalKey<Nested[K]['write']>
+  },
+  SerializerPartial<Columns, Picked, ReadOnly | Identity<Cols>, Update> & {
+    readonly [K in keyof Nested]: Schema.optionalKey<Nested[K]['write']>
+  }
 > => {
   const computed: Fields = model.computed ?? {}
   const fields: Record<string, Fields[string]> = {}
@@ -182,9 +211,17 @@ export const defineSerializer = <
     createFields[name] = insert?.[name] ?? schema
     updateFields[name] = update?.[name] ?? Schema.optionalKey(schema)
   }
+  for (const [name, { write }] of Object.entries(options.nested ?? {})) {
+    createFields[name] = Schema.optionalKey(write)
+    updateFields[name] = Schema.optionalKey(write)
+  }
   const input = Schema.Struct(createFields)
   const partial = Schema.Struct(updateFields)
-  for (const [name, schema] of Object.entries(options.extra ?? {})) {
+  const extra = {
+    ...options.extra,
+    ...Object.fromEntries(Object.entries(options.nested ?? {}).map(([name, { read }]) => [name, read])),
+  }
+  for (const [name, schema] of Object.entries(extra)) {
     if (Object.hasOwn(fields, name)) throw new Error(`Extra field "${name}" shadows a field of "${model.table}"`)
     fields[name] = schema
   }

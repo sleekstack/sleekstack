@@ -2,6 +2,8 @@ export { defineRecord, fieldErrors, type RecordDefinition, type RecordWrites } f
 export type { RecordAdapter, RecordOperations } from './record-adapter'
 export {
   defineSerializer,
+  nested,
+  type NestedField,
   type Serializer,
   type SerializerFields,
   type SerializerInput,

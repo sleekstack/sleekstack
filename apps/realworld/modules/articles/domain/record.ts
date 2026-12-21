@@ -1,9 +1,9 @@
-import { defineRecord, defineSerializer } from '@sleekstack/record'
+import { defineRecord, defineSerializer, nested } from '@sleekstack/record'
 import type { DecodeError, NetworkError } from '@sleekstack/start/client'
 import { Context, Effect, Schema, Struct } from 'effect'
 import { type Forbidden, type NotFound, type Unauthorized, validateFields, type ValidationError } from '../../../errors'
 import { Profile } from '../../identity'
-import { ArticleModel } from '../../shared/models'
+import { ArticleModel, TagModel } from '../../shared/models'
 
 /** Where covers are stored and served: the Article Model computes its `coverUrl` with them. */
 export { coverKey, coverUrl } from '../../shared/models'
@@ -29,8 +29,9 @@ const tags = Schema.Array(Schema.String)
 /** An article row's public columns, its Model's cover, and what the article query computes: tags, favorites and author. */
 export const ArticleSerializer = defineSerializer(ArticleModel, {
   fields: ['slug', 'title', 'description', 'body', 'createdAt', 'updatedAt', 'coverUrl', 'coverDimensions'],
+  // The tags are read as names, and a write checks each with the Tag Model's rules.
+  nested: { tagList: nested(TagModel, 'name') },
   extra: {
-    tagList: tags,
     favorited: Schema.Boolean,
     favoritesCount: Schema.Number,
     author: Profile,

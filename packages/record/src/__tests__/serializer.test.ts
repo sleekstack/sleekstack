@@ -1,6 +1,6 @@
 import { Effect, Schema } from 'effect'
 import { expect, expectTypeOf, it } from 'vitest'
-import { defineRecord, defineSerializer, fieldErrors } from '../index'
+import { defineRecord, defineSerializer, fieldErrors, nested } from '../index'
 
 // What a Model class of `@sleekstack/model` has: its table and its Schema.Class fields.
 const posts = Object.assign(
@@ -176,4 +176,26 @@ it('checks supplied Model write values without tightening reads or adding non-wr
   expectTypeOf(serializer.partial.fields.title).toEqualTypeOf(PostModel.update.fields.title)
   expectTypeOf(serializer.partial.Type).toEqualTypeOf<{ readonly title?: string; readonly tags?: readonly string[] }>()
   expect(() => Schema.decodeUnknownSync(serializer.partial)({ title: undefined })).toThrow()
+})
+
+it('reads and validates nested related rows by one field of their Model', async () => {
+  const tags = Object.assign(Schema.Struct({ id: Schema.Number, name: Schema.String }), {
+    table: 'tags',
+    insert: { fields: { name: Schema.String.check(Schema.isMaxLength(5, { message: 'too long' })) } },
+  })
+  const Serializer = defineSerializer(posts, { fields: ['title'], nested: { tagList: nested(tags, 'name') } })
+  expect(Serializer.serialize({ title: 'T' }, { tagList: ['a', 'b'] })).toEqual({ title: 'T', tagList: ['a', 'b'] })
+  expect(await Effect.runPromise(Serializer.validate({ title: 'T', tagList: ['ok'] }))).toEqual({
+    title: 'T',
+    tagList: ['ok'],
+  })
+  const refused = await Effect.runPromise(
+    Effect.flip(Serializer.validate({ title: 'T', tagList: ['ok', 'far too long'] })),
+  )
+  expect(fieldErrors(refused)).toEqual({ 'tagList.1': ['too long'] })
+  expect(await Effect.runPromise(Serializer.validatePartial({ tagList: [] }))).toEqual({ tagList: [] })
+  expectTypeOf<typeof Serializer.input.Type>().toEqualTypeOf<{
+    readonly title: string
+    readonly tagList?: readonly string[]
+  }>()
 })

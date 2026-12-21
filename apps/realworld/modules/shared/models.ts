@@ -90,7 +90,10 @@ export class ArticleModel extends Model<ArticleModel>()(
   }
 }
 
-export class TagModel extends Model<TagModel>()('tags', { id: field.id(), name: field.text({ unique: true }) }) {}
+export class TagModel extends Model<TagModel>()('tags', {
+  id: field.id(),
+  name: field.text({ unique: true, max: { value: 100, message: 'must be at most 100 characters' } }),
+}) {}
 
 export class ArticleTagModel extends Model<ArticleTagModel>()(
   'article_tags',

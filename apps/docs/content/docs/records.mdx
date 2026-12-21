@@ -105,6 +105,8 @@ Conduit passes `Serializer.fields` as the Record Type's `fields`, so a field's t
 
 <include>../../../realworld/modules/articles/services/articles.ts</include>
 
+`nested: { tagList: nested(TagModel, 'name') }` adds a list of related rows by one field of their Model: a read answers the field's values, and `input` and `partial` check each value with the related Model's insert Schema, so a refused value fails at its place in the list (`tagList.1`) before anything is saved. Conduit's article Serializer reads and checks its tags this way, and the Repository's [`relate`](/docs/database#relations) saves them with the article.
+
 A Serializer's `input` uses `Model.insert` for a create body. Its `partial` uses `Model.update` for a partial update body. Both apply the Model's field rules to the listed writable Model columns. They exclude the auto-numbered key, `readOnly` fields, Computed Fields and `extra` fields. `input` allows omission where the Model's insert does; `partial` checks only supplied fields. [`validate(body)`](/docs/api/record#defineserializer) and `validatePartial(body)` decode the respective bodies. They drop fields the body may not set and report all issues by field path in a `SchemaError`. A [Collection Controller or Detail Controller](/docs/controllers#action-sets-and-controllers) uses these checks when you give it the Serializer, unless you supply a validation hook for that operation.
 
 ## Records and Models

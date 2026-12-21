@@ -30,7 +30,7 @@ class OpsLink extends Model<OpsLink>()(
     checks: { ops_links_rank_check: 'rank >= 0' },
   },
 ) {}
-class OpsTag extends Model<OpsTag>()('ops_tags', { id: field.id(), name: field.text() }) {}
+class OpsTag extends Model<OpsTag>()('ops_tags', { id: field.id(), name: field.text({ unique: true, max: 10 }) }) {}
 class OpsUserTag extends Model<OpsUserTag>()(
   'ops_user_tags',
   { userId: field.foreignKey(OpsUser, { onDelete: 'cascade' }), tagId: field.foreignKey(OpsTag) },
@@ -374,6 +374,33 @@ describe.each(databases)('%s', (_, url) => {
         expect(yield* dies(users.load(all, ['nope' as never]))).toBe(true)
         // @ts-expect-error a relation the Repository does not declare
         users.load(all, ['nope'])
+      }),
+    )
+  })
+
+  it.skipIf(!url)('saves a through relation by a unique field, all or none', async () => {
+    await verify(
+      url!,
+      Effect.gen(function* () {
+        const users = yield* Users
+        const tags = yield* Tags
+        const { ann, bob } = yield* seed
+        const names = (id: number) =>
+          Effect.map(users.get({ id }, { with: ['tags'] }), (user) => user!.tags.map((tag) => tag.name).sort())
+        yield* users.relate({ id: ann }, 'tags', ['red', 'blue', 'red'], { by: 'name' })
+        yield* users.relate({ id: bob }, 'tags', ['blue'], { by: 'name' })
+        expect([yield* names(ann), yield* names(bob)]).toEqual([['blue', 'red'], ['blue']])
+        yield* users.relate({ id: ann }, 'tags', ['blue', 'green'], { by: 'name' })
+        expect(yield* names(ann)).toEqual(['blue', 'green'])
+        // An existing target is reused: one 'blue' row.
+        expect(yield* tags.count({ name: 'blue' })).toBe(1)
+        yield* users.relate({ id: ann }, 'tags', [], { by: 'name' })
+        expect(yield* names(ann)).toEqual([])
+        // A value the target refuses is a defect before SQL, and the links stay.
+        expect(yield* dies(users.relate({ id: bob }, 'tags', ['far too long a tag'], { by: 'name' }))).toBe(true)
+        expect(yield* names(bob)).toEqual(['blue'])
+        expect(yield* dies(users.relate({ id: bob }, 'links' as never, [], { by: 'label' }))).toBe(true)
+        expect(yield* dies(users.relate({ id: bob }, 'tags', ['x'], { by: 'id' }))).toBe(true)
       }),
     )
   })

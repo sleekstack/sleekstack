@@ -31,9 +31,7 @@ import { ProfileSerializer, Viewer } from '../../identity'
 import { Db } from '../../shared/services/db'
 import { requireViewer } from '../../identity/services/identity'
 import { ArticleRepository, type ArticleRow as Row, type LoadedArticle as Loaded } from './article-repository'
-import { ArticleTagRepository } from './article-tag-repository'
 import { FavoriteRepository } from './favorite-repository'
-import { TagRepository } from './tag-repository'
 import { DraftRepository } from './draft-repository'
 import { Covers } from './covers'
 import { consumeDraft } from './drafts'
@@ -91,15 +89,21 @@ const articleColumns = ({ title, description, body }: UpdateArticle) => ({
   ...(description !== undefined && { description }),
   ...(body !== undefined && { body }),
 })
+// The tags are checked with the Tag Model's rules too, each at its place in the list, before anything is saved.
+const checkedFields = [...writeFields, 'tagList'] as const
+const checkedColumns = (input: UpdateArticle) => ({
+  ...articleColumns(input),
+  ...(input.tagList !== undefined && { tagList: input.tagList.map((tag) => tag.trim()) }),
+})
 const validateNewArticle = validateMappedFields(
   ArticleRecord.createSchema,
-  ArticleSerializer.input.mapFields((fields) => Struct.pick(fields, writeFields)),
-  articleColumns,
+  ArticleSerializer.input.mapFields((fields) => Struct.pick(fields, checkedFields)),
+  checkedColumns,
 )
 const validateUpdateArticle = validateMappedFields(
   ArticleRecord.updateSchema,
-  ArticleSerializer.partial.mapFields((fields) => Struct.pick(fields, writeFields)),
-  articleColumns,
+  ArticleSerializer.partial.mapFields((fields) => Struct.pick(fields, checkedFields)),
+  checkedColumns,
 )
 
 /** The cache tag of what depends on the tags in use. */
@@ -116,8 +120,6 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
   sql: Db,
   articles: ArticleRepository,
   favorites: FavoriteRepository,
-  tagRows: TagRepository,
-  articleTags: ArticleTagRepository,
   drafts: DraftRepository,
   covers: Covers,
   cache: Cache,
@@ -138,15 +140,9 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
     return row ?? (yield* new NotFound({ resource: 'article' }))
   }
 
-  /** Links article `articleId` to exactly the tags `names`, storing the new ones. The caller holds the transaction. */
-  private *saveTags(articleId: number, names: ReadonlyArray<string>) {
-    yield* this.articleTags.delete({ articleId })
-    yield* this.tagRows.createMany(
-      names.map((name) => ({ name })),
-      { onConflict: 'ignore' },
-    )
-    const stored = yield* this.tagRows.filter({ name: { in: names } })
-    yield* this.articleTags.createMany(stored.map((tag) => ({ articleId, tagId: tag.id })))
+  /** Links article `articleId` to exactly the tags `names`, storing the new ones, with the article's transaction. */
+  private saveTags(articleId: number, names: ReadonlyArray<string>) {
+    return this.articles.relate({ id: articleId }, 'tags', names, { by: 'name' })
   }
 
   /** A cover operation over this service's `Storage`. */

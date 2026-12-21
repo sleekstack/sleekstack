@@ -175,6 +175,29 @@ describe('create, get and update', () => {
     })
   })
 
+  it('refuses a tag the Tag Model refuses, saving neither the article nor any tag', async () => {
+    const long = 'x'.repeat(101)
+    const result = await run(
+      Effect.gen(function* () {
+        const { alice } = yield* people
+        const refused = yield* Effect.flip(alice(articles.create(draft('Tagged', ['fine', long]))))
+        const db = yield* Db
+        const [stored] = yield* db<{ articles: number; tags: number }>`SELECT
+          (SELECT CAST(count(*) AS INTEGER) FROM articles) AS articles, (SELECT CAST(count(*) AS INTEGER) FROM tags) AS tags`
+        const kept = yield* alice(articles.create(draft('Kept', ['fine'])))
+        const edit = yield* Effect.flip(alice(articles.update(kept.slug, { tagList: [long] })))
+        return { refused, stored, edit, after: (yield* alice(articles.get(kept.slug))).tagList }
+      }),
+    )
+    expect(result.refused).toMatchObject({
+      _tag: 'ValidationError',
+      errors: { 'tagList.1': ['must be at most 100 characters'] },
+    })
+    expect(result.stored).toEqual({ articles: 0, tags: 0 })
+    expect(result.edit).toMatchObject({ _tag: 'ValidationError' })
+    expect(result.after).toEqual(['fine'])
+  })
+
   it('suffixes a colliding slug, and a new title regenerates it', async () => {
     const slugs = await run(function* () {
       const { alice } = yield* people

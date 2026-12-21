@@ -261,6 +261,17 @@ export interface Repository<M extends Model, DB = any, R extends Relations = {}>
     options?: { readonly with?: ReadonlyArray<W> },
   ): Effect.Effect<WithRelations<R, W, M['Type']> | undefined, SqlError>
   /**
+   * Saves `values` as the rows the `through` relation `name` links to `owner`, by the target's unique field `by`: each
+   * value is checked by the target Model's insert Schema, the new ones are stored, and the owner's links become exactly
+   * these, all in one transaction (a savepoint inside the caller's). A value the Schema refuses is a defect before SQL.
+   */
+  relate<const W extends keyof R & string>(
+    owner: Readonly<Record<string, unknown>>,
+    name: W,
+    values: ReadonlyArray<unknown>,
+    options: { readonly by: string },
+  ): Effect.Effect<void, SqlError>
+  /**
    * `rows` (from a default read or an own query) with the relations `names` of `M` loaded onto them, in one query per
    * relation whatever the number of rows: a `one` relation gives the related row or null, `many` and `through` the
    * related rows by their primary key. Each row keeps its class.
@@ -558,6 +569,64 @@ export const Repository =
           )
         }
         return rows
+      }
+
+      *relate(
+        owner: Readonly<Record<string, unknown>>,
+        name: string,
+        values: ReadonlyArray<unknown>,
+        options: { readonly by: string },
+      ) {
+        const relation = relations[name]
+        if (!relation) throw new Error(`${model.table}: no relation "${name}"`)
+        // shortcut: only `through` relations are written; `one` and `many` rows are written by their own Repository.
+        if (relation.kind !== 'through') throw new Error(`${model.table}.${name}: relate writes a through relation`)
+        const target = relation.target()
+        const join = relation.join()
+        const [key, ...composite] = target.primaryKey
+        const [ownKey, ...ownComposite] = model.primaryKey
+        if (!key || composite.length || !ownKey || ownComposite.length)
+          throw new Error(`${model.table}.${name}: relate needs one primary key field on each side`)
+        if (!(target.columns as Record<string, Field>)[options.by]?.column.unique)
+          throw new Error(`${target.table}.${options.by}: relate stores targets by a unique field`)
+        const ownerKey = owner[ownKey]
+        if (ownerKey === undefined || ownerKey === null) throw new Error(`${model.table}: relate needs the owner's key`)
+        const unique = [...new Set(values)]
+        const rows = yield* Effect.forEach(unique, (value) => check(target.insert, { [options.by]: value }))
+        const size = Math.floor(parameterLimit[this.dialect] / 2)
+        const write = Effect.gen({ self: this }, function* () {
+          yield* this.run(this.query.deleteFrom(join.table).where(relation.from, '=', ownerKey))
+          const ids: Array<unknown> = []
+          for (let i = 0; i < rows.length; i += size) {
+            const chunk = rows.slice(i, i + size)
+            yield* this.run(
+              this.query
+                .insertInto(target.table)
+                .values(chunk as never)
+                .onConflict((conflict) => conflict.doNothing()),
+            )
+            const found = yield* this.run(
+              this.query
+                .selectFrom(target.table)
+                .select(key)
+                .where(
+                  options.by,
+                  'in',
+                  chunk.map((row) => (row as Record<string, unknown>)[options.by]),
+                ),
+            )
+            ids.push(...found.map((row) => (row as Record<string, unknown>)[key]))
+          }
+          for (let i = 0; i < ids.length; i += size)
+            yield* this.run(
+              this.query
+                .insertInto(join.table)
+                .values(
+                  ids.slice(i, i + size).map((id) => ({ [relation.from]: ownerKey, [relation.to]: id })) as never,
+                ),
+            )
+        })
+        yield* this.db.withTransaction(write)
       }
 
       *load(rows: ReadonlyArray<object>, names: ReadonlyArray<string>) {

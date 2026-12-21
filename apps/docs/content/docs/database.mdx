@@ -131,15 +131,15 @@ A field in `where` takes an equal value, where `null` matches a null column, or 
 - `upsert(values, { conflict, update })` inserts the row or, when it conflicts on `conflict`, sets `update` on the stored row; `update` defaults to every given field outside `conflict`. `conflict` is the primary key's fields or one unique field; anything else is a defect. Conduit saves a Saved draft on `['authorId', 'target']`.
 - `increment(where, amounts)` adds integer amounts to integer fields in one statement, never reading first, so concurrent view counts lose none. Neither the identity key nor a foreign key can be incremented.
 
-Each write checks its values with the Model's insert Schema first, as `create` does; an increment checks only that its amount is an integer. Conduit saves an article's tags with three of them in the article's transaction: `createMany` stores the new names, `filter({ name: { in: names } })` reads their ids, and `createMany` on `ArticleTagRepository` links them.
-
-<include>../../../realworld/modules/articles/services/tag-repository.ts</include>
+Each write checks its values with the Model's insert Schema first, as `create` does; an increment checks only that its amount is an integer.
 
 Kysely opens no connection, so `Db` owns every statement and transaction. Kysely's `CamelCasePlugin` writes each field as its column: a query names `a.createdAt`, and the SQL reads `"a"."created_at"`. Tables keep their SQL names, as in `selectFrom('article_tags')`. Declared JSON fields keep their keys as stored, including nested keys.
 
 #### Relations
 
 A Repository declares how its Model's rows relate to other tables in its `relations` option: `one(target, foreignKey)` for the row this row's key points at, `many(target, foreignKey)` for the rows whose key points at this row, and `through(join, from, to, target)` for rows linked by a join table. Each target is a function, so a relation may name a Model declared later; the relations live on the Repository because two Model classes cannot name each other in their own declarations. `load(rows, names)` adds them to rows from a default read or an own query, and `all`, `filter` and `get` take `with: names`. Each relation is one query over an `in` list of the rows' keys, whatever the number of rows: `one` gives the related Model instance or `null`, and `many` and `through` give arrays by the related primary key. A row keeps its class, so computed fields still work. Pass `{ models }` with the related Models, as for an own query over their tables.
+
+`relate(owner, name, values, { by })` saves the rows a `through` relation links to `owner`, by a unique field of the target: each value is checked by the target Model's insert Schema, the new ones are stored and the rest reused, and the owner's links become exactly these, in one transaction, a savepoint inside the caller's. Conduit's `Articles` saves an article's tags this way, inside the article's own write, so a failure leaves neither; its Serializer's [`nested`](/docs/records#serializers) field has already checked each tag.
 
 #### Own Kysely queries
 
