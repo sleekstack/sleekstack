@@ -55,6 +55,10 @@ jobs:
       - name: Check realworld
         run: pnpm --filter realworld check
 
+      # Fails when a Model changed without its Migration.
+      - name: Check realworld Models against their Migrations
+        run: pnpm --filter realworld exec sleekstack make:migration --check
+
       # The populated Migration fixture starts at 0007, separate from the already migrated app suites.
       - name: Create isolated Conduit test databases
         run: |

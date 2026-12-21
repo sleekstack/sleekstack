@@ -321,6 +321,40 @@ export const models = { Note }`,
     expect(read(`${migrations}/0003_data.ts`)).toContain("'0003_data: not written yet'")
   })
 
+  it('checks the Models against the snapshot, names renames, and writes each Migration with its down', async () => {
+    fs.writeFileSync(path.join(cwd, 'package.json'), '{}')
+    fs.mkdirSync(path.join(cwd, 'node_modules/@sleekstack'), { recursive: true })
+    fs.symlinkSync(path.resolve(__dirname, '../../../model'), path.join(cwd, 'node_modules/@sleekstack/model'))
+    const models = (fields: string) => {
+      fs.mkdirSync(path.join(cwd, 'modules/shared'), { recursive: true })
+      fs.writeFileSync(
+        path.join(cwd, 'modules/shared/models.ts'),
+        `import { field, Model } from '@sleekstack/model'
+export class Note extends Model<Note>()('notes', { id: field.id(), ${fields} }) {}
+export const models = { Note }`,
+      )
+    }
+    const migrations = 'modules/shared/services/migrations'
+    models('body: field.text(), createdAt: field.text()')
+    expect(await main(['make:migration', '--check'], io())).toBe(2)
+    expect(await main(['make:migration', 'init'], io())).toBe(0)
+    expect(await main(['make:migration', '--check'], io())).toBe(0)
+
+    models('text: field.text(), createdAt: field.datetime()')
+    expect(await main(['make:migration', '--check'], io())).toBe(1)
+    expect(out).toContain('error: the Models changed without a Migration: run `sleekstack make:migration <name>`')
+    expect(await main(['make:migration', 'rename', '--rename', 'notes.body=text'], io())).toBe(0)
+    expect(await main(['make:migration', '--check'], io())).toBe(0)
+    const rename = read(`${migrations}/0002_rename.ts`)
+    const [up, down] = rename.split('export function* down()')
+    expect(up).toContain('ALTER TABLE \\"notes\\" RENAME COLUMN \\"body\\" TO \\"text\\"')
+    expect(up).toContain('TYPE TIMESTAMPTZ(3)')
+    expect(down).toContain('ALTER TABLE \\"notes\\" RENAME COLUMN \\"text\\" TO \\"body\\"')
+    expect(down).toContain('TYPE TEXT USING to_char')
+    expect(rename).not.toContain('by hand')
+    expect(await main(['make:migration', 'bad', '--rename', 'notes.body'], io())).toBe(2)
+  })
+
   it('prints the usage for a malformed argument or an unknown command', async () => {
     expect(await main(['make:job', 'NoModule'], io())).toBe(2)
     expect(await main(['make:nothing'], io())).toBe(2)

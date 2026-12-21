@@ -6,7 +6,5 @@
     "jsx": "react-jsx",
     "jsxImportSource": "@sleekstack/ui"
   },
-  "include": [
-    "src"
-  ]
+  "include": ["src"]
 }

@@ -16,7 +16,8 @@ const run = (file) =>
     })
 
 if (args[0] === 'check' || args[0] === 'explain') run('../src/check.ts')
-else if (/^(make|db|jobs|schedule|routes):/.test(args[0] ?? '') || ['prerender', 'build', 'export'].includes(args[0])) run('../src/commands.ts')
+else if (/^(make|db|jobs|schedule|routes):/.test(args[0] ?? '') || ['prerender', 'build', 'export'].includes(args[0]))
+  run('../src/commands.ts')
 else if (args[0] === '--version' || args[0] === '-v') console.log(pkg.version)
 else
   jiti()

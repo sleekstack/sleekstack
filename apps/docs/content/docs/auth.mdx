@@ -5,14 +5,14 @@ description: Passwords, signed tokens and the session cookie, with @sleekstack/a
 
 `@sleekstack/auth` holds the parts of signing in that every app writes the same way: password hashes, signed tokens and the session cookie. The app keeps its own users table and decides who the viewer is.
 
-| Export                          | What it does                                                                                     |
-| ------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `hashPassword`, `verifyPassword` | A salted scrypt hash, and a constant-time check against it                                      |
-| `signToken`, `verifyToken`      | A JWT (HS256) naming a user id, valid for a `ttl` (30 days); a bad or expired one is `InvalidToken` |
-| `AuthSecret`, `authSecret`      | The signing secret, read from a [Config](/docs/config); a production boot without it fails       |
-| `session(name)`                 | The session cookie: `token`, `start(token)` (`HttpOnly`, `SameSite=Lax`, `Secure` over https) and `end` |
-| `policy`, `authorize`, `Forbidden` | Who may take which action on a resource; `authorize` fails with `Forbidden` |
-| `signOneTime`, `verifyOneTime` | A link token for one purpose, expiring, spent once the subject's state changes |
+| Export                             | What it does                                                                                            |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `hashPassword`, `verifyPassword`   | A salted scrypt hash, and a constant-time check against it                                              |
+| `signToken`, `verifyToken`         | A JWT (HS256) naming a user id, valid for a `ttl` (30 days); a bad or expired one is `InvalidToken`     |
+| `AuthSecret`, `authSecret`         | The signing secret, read from a [Config](/docs/config); a production boot without it fails              |
+| `session(name)`                    | The session cookie: `token`, `start(token)` (`HttpOnly`, `SameSite=Lax`, `Secure` over https) and `end` |
+| `policy`, `authorize`, `Forbidden` | Who may take which action on a resource; `authorize` fails with `Forbidden`                             |
+| `signOneTime`, `verifyOneTime`     | A link token for one purpose, expiring, spent once the subject's state changes                          |
 
 ## The secret
 

@@ -98,10 +98,10 @@
         }
       },
       "created_at": {
-        "type": "text"
+        "type": "datetime"
       },
       "updated_at": {
-        "type": "text"
+        "type": "datetime"
       },
       "views": {
         "type": "integer",

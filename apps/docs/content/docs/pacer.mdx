@@ -5,10 +5,10 @@ description: Debounced and throttled calls in components, with TanStack Pacer bo
 
 `@sleekstack/pacer` binds [TanStack Pacer](https://tanstack.com/pacer) to `@sleekstack/ui` components, the way `@sleekstack/query` binds Query. Each hook keeps one Pacer instance for the component instance: every run gives it the run's function and options, and a call still pending when the component is removed runs then, so the last edit is never lost.
 
-| Export                           | What it does                                                                          |
-| -------------------------------- | ------------------------------------------------------------------------------------- |
-| `useDebouncer(fn, { wait })`     | `maybeExecute(...args)` calls `fn` once calls stop for `wait` ms                       |
-| `useThrottler(fn, { wait })`     | `maybeExecute(...args)` calls `fn` at most once per `wait` ms, the last call of a burst on the trailing edge |
+| Export                       | What it does                                                                                                 |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `useDebouncer(fn, { wait })` | `maybeExecute(...args)` calls `fn` once calls stop for `wait` ms                                             |
+| `useThrottler(fn, { wait })` | `maybeExecute(...args)` calls `fn` at most once per `wait` ms, the last call of a burst on the trailing edge |
 
 ## Debounced search
 

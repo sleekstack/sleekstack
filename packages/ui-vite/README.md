@@ -13,11 +13,11 @@ export default defineConfig({ plugins: [sleekstack()] })
 
 Register these plugins separately, as in [Conduit's Vite config](../../apps/realworld/vite.config.ts):
 
-| Plugin | Output and requirements |
-| --- | --- |
-| `fonts(families)` | Writes `/_sleek/fonts.css` with one `@font-face` per public file and a Fallback face per family. `metricsSrc` selects the metrics file instead of the first face. `fontMetrics` reads WOFF2, TTF and OTF. Only files marked `preload` get preload links. |
-| `fonts()` with `unicodeRange` | Validates each file's CSS range and emits `unicode-range`. Supply the Font subsets yourself. The plugin does not split fonts or verify glyph coverage. |
-| `touchIcons({ src, sizes, render, inspect })` | Uses app callbacks to render and inspect a square PNG per distinct size from a public SVG. Serves hashed URLs in development, emits files for the build and adds `apple-touch-icon` links. Wrong dimensions or format fail validation. |
+| Plugin                                        | Output and requirements                                                                                                                                                                                                                                  |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fonts(families)`                             | Writes `/_sleek/fonts.css` with one `@font-face` per public file and a Fallback face per family. `metricsSrc` selects the metrics file instead of the first face. `fontMetrics` reads WOFF2, TTF and OTF. Only files marked `preload` get preload links. |
+| `fonts()` with `unicodeRange`                 | Validates each file's CSS range and emits `unicode-range`. Supply the Font subsets yourself. The plugin does not split fonts or verify glyph coverage.                                                                                                   |
+| `touchIcons({ src, sizes, render, inspect })` | Uses app callbacks to render and inspect a square PNG per distinct size from a public SVG. Serves hashed URLs in development, emits files for the build and adds `apple-touch-icon` links. Wrong dimensions or format fail validation.                   |
 
 `sleekstack(options?)` returns both plugins: `routes` (`sleekstack:routes`) and `serverServices()` (`sleekstack:server-services`). JSX is compiled for `@sleekstack/ui` when `tsconfig.json` sets `"jsxImportSource": "@sleekstack/ui"`. `serverServices()` also loads the mode's `.env` files into `process.env` for the server code, never over a variable already set, and gives the browser only `PUBLIC_` variables (`envPrefix`): an app file in the browser build reading another fails the build with its file and line.
 
@@ -29,12 +29,12 @@ With the local `sleekstack` CLI installed, the plugin runs `sleekstack check --j
 
 ## Options
 
-| Option              | Default               | What it does                                                                                                   |
-| ------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `appDir`            | `app`                 | The app directory: pages, layouts and Controllers (`route.ts`), relative to the Vite root.      |
-| `serverDir`         | `server`              | The server directory: the RPC Files (`*.rpc.ts`) and nothing else; any other file fails the build.             |
-| `modulesDir`        | `modules`             | The modules directory: a module's `services/` folder (`modules/<name>/services/`) is server-only.             |
-| `serverDeclaration` | `server.gen.d.ts`     | The declaration of the server modules below.                                                                   |
+| Option              | Default           | What it does                                                                                       |
+| ------------------- | ----------------- | -------------------------------------------------------------------------------------------------- |
+| `appDir`            | `app`             | The app directory: pages, layouts and Controllers (`route.ts`), relative to the Vite root.         |
+| `serverDir`         | `server`          | The server directory: the RPC Files (`*.rpc.ts`) and nothing else; any other file fails the build. |
+| `modulesDir`        | `modules`         | The modules directory: a module's `services/` folder (`modules/<name>/services/`) is server-only.  |
+| `serverDeclaration` | `server.gen.d.ts` | The declaration of the server modules below.                                                       |
 
 ## The app directory
 
@@ -42,21 +42,21 @@ With the local `sleekstack` CLI installed, the plugin runs `sleekstack check --j
 
 ### Slot discovery
 
-| File under a layout's `@name/` | Selection |
-| --- | --- |
-| `page.tsx` or `tag/[tag]/page.tsx` | Matches the layout path or a descendant path on the server and in the browser. More specific patterns win. The `@name` folder adds no URL segment or public route. |
-| `default.tsx` | Optional fallback when no candidate matches. Without it the Slot renders nothing. |
-| A Page under `(.)`, `(..)` or `(...)` | Adds an Intercepting route to `intercepts`. It takes priority during eligible browser navigation only. |
+| File under a layout's `@name/`        | Selection                                                                                                                                                          |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `page.tsx` or `tag/[tag]/page.tsx`    | Matches the layout path or a descendant path on the server and in the browser. More specific patterns win. The `@name` folder adds no URL segment or public route. |
+| `default.tsx`                         | Optional fallback when no candidate matches. Without it the Slot renders nothing.                                                                                  |
+| A Page under `(.)`, `(..)` or `(...)` | Adds an Intercepting route to `intercepts`. It takes priority during eligible browser navigation only.                                                             |
 
 Ordinary Slot candidates export a default Component, not runtime named exports such as `loaders` or `metadata`. Duplicate patterns in one Slot fail discovery. The generated `SlotPages` type lists candidates separately from public routes.
 
 ## Server modules
 
-| Module                          | What it is                                                                     |
-| ------------------------------- | ------------------------------------------------------------------------------ |
-| `virtual:sleek/rpc`             | The service Tag of each RPC File, safe in the browser                          |
-| `virtual:sleek/server`          | In the browser, the Layer of RPC clients; on the server, the RPC Files' Layer  |
-| `virtual:sleek/server-registry` | The RPC Files for `start`, with the Layer Files composed under them            |
+| Module                          | What it is                                                                                                                           |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `virtual:sleek/rpc`             | The service Tag of each RPC File, safe in the browser                                                                                |
+| `virtual:sleek/server`          | In the browser, the Layer of RPC clients; on the server, the RPC Files' Layer                                                        |
+| `virtual:sleek/server-registry` | The RPC Files for `start`, with the Layer Files composed under them                                                                  |
 | `virtual:sleek/server-app`      | Controllers with their Defaults, method summaries and declared error identities and tags, plus `isControllerPath` for the dev server |
 
 The plugin puts `summary` and `declaredErrors` in the server module only. In development, even a JSDoc-only edit to `route.ts` refreshes the module. The browser declarations do not change.

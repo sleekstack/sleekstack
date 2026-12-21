@@ -15,6 +15,7 @@ export {
   type SqliteOptions,
   sqlite,
 } from './sqlite.js'
+export { downsFrom, migrationStatus, rollback } from './migrations.js'
 export { type DatabaseOptions, database, idColumn, isPostgres, type PostgresOptions, postgres } from './postgres.js'
 export { type Factory, type FactoryOptions, factory, type Seeder, seed } from './factory.js'
 export { slugify, transaction, unique, UniqueViolation, uniqueSlug, uniqueViolation } from './unique.js'

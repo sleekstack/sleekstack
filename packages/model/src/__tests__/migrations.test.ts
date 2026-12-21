@@ -150,7 +150,7 @@ it('creates codec columns and escapes their literal defaults for both Dialects',
   })
 })
 
-it('adds nullable and defaulted codec columns, but leaves type conversions to hand-written Migrations', () => {
+it('adds nullable and defaulted codec columns, and converts a text column to a datetime', () => {
   const before = Model()('notes', { id: field.id(), createdAt: field.text() })
   const after = Model()('notes', {
     id: field.id(),
@@ -164,13 +164,15 @@ it('adds nullable and defaulted codec columns, but leaves type conversions to ha
       'ALTER TABLE "notes" ADD COLUMN "seen_at" TEXT',
       'ALTER TABLE "notes" ADD COLUMN "weekly_digest" INTEGER NOT NULL DEFAULT 1',
       `ALTER TABLE "notes" ADD COLUMN "tag_list" TEXT NOT NULL DEFAULT '[]'`,
+      `UPDATE "notes" SET "created_at" = strftime('%Y-%m-%dT%H:%M:%fZ', "created_at")`,
     ],
     pg: [
       'ALTER TABLE "notes" ADD COLUMN "seen_at" TIMESTAMPTZ(3)',
       'ALTER TABLE "notes" ADD COLUMN "weekly_digest" BOOLEAN NOT NULL DEFAULT TRUE',
       `ALTER TABLE "notes" ADD COLUMN "tag_list" JSONB NOT NULL DEFAULT '[]'::jsonb`,
+      'ALTER TABLE "notes" ALTER COLUMN "created_at" TYPE TIMESTAMPTZ(3) USING "created_at"::TIMESTAMPTZ(3)',
     ],
-    byHand: ['notes.created_at: changed from {"type":"text"} to {"type":"datetime"}'],
+    byHand: [],
   })
 })
 
@@ -355,5 +357,88 @@ describe('indexes and checks', () => {
       pg: ['DROP INDEX "posts_feed"'],
       byHand: ['posts.created_at: removed, but SQLite cannot drop an indexed column'],
     })
+  })
+})
+
+describe('conversions and renames', () => {
+  const text = Model()('notes', { id: field.id(), createdAt: field.text(), seenAt: field.text({ null: true }) })
+  const dated = Model()('notes', { id: field.id(), createdAt: field.datetime(), seenAt: field.text({ null: true }) })
+
+  it('converts between text and datetime, and leaves a nullable or defaulted change by hand', () => {
+    const forward = migrationOf(snapshotOf({ text }), snapshotOf({ dated }))!
+    const back = migrationOf(snapshotOf({ dated }), snapshotOf({ text }))!
+    expect(back).toEqual({
+      sqlite: [],
+      pg: [
+        `ALTER TABLE "notes" ALTER COLUMN "created_at" TYPE TEXT USING to_char("created_at" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
+      ],
+      byHand: [],
+    })
+    expect(forward.byHand).toEqual([])
+    const nullable = Model()('notes', {
+      id: field.id(),
+      createdAt: field.text(),
+      seenAt: field.datetime({ null: true }),
+    })
+    expect(migrationOf(snapshotOf({ text }), snapshotOf({ nullable }))?.byHand).toEqual([
+      'notes.seen_at: changed from {"type":"text","null":true} to {"type":"datetime","null":true}',
+    ])
+
+    const sqlite = new DatabaseSync(':memory:')
+    try {
+      for (const sql of migrationOf({}, snapshotOf({ text }))!.sqlite) sqlite.exec(sql)
+      sqlite.exec(`INSERT INTO notes (created_at) VALUES ('2024-02-29T01:00:00+01:00'), ('2024-03-01T00:00:00.000Z')`)
+      for (const sql of forward.sqlite) sqlite.exec(sql)
+      expect(sqlite.prepare('SELECT created_at FROM notes ORDER BY id').all()).toEqual([
+        { created_at: '2024-02-29T00:00:00.000Z' },
+        { created_at: '2024-03-01T00:00:00.000Z' },
+      ])
+      sqlite.exec(`INSERT INTO notes (created_at) VALUES ('not a date')`)
+      expect(() => forward.sqlite.forEach((sql) => sqlite.exec(sql))).toThrow('NOT NULL')
+    } finally {
+      sqlite.close()
+    }
+  })
+
+  it('renames named columns and tables first, with their indexes and the foreign keys to them', () => {
+    const users = Model()('users', { id: field.id() })
+    const posts = Model()('posts', { id: field.id(), authorId: field.foreignKey(users), body: field.text() })
+    const people = Model()('people', { id: field.id() })
+    const renamedPosts = Model()('posts', { id: field.id(), writerId: field.foreignKey(people), text: field.text() })
+    const before = snapshotOf({ users, posts })
+    const after = snapshotOf({ people, posts: renamedPosts })
+    expect(migrationOf(before, after)?.byHand.length).toBeGreaterThan(0)
+    const renames = { users: 'people', 'posts.author_id': 'writer_id', 'posts.body': 'text' }
+    expect(migrationOf(before, after, { renames })).toEqual({
+      sqlite: [
+        'ALTER TABLE "users" RENAME TO "people"',
+        'ALTER TABLE "posts" RENAME COLUMN "author_id" TO "writer_id"',
+        'ALTER TABLE "posts" RENAME COLUMN "body" TO "text"',
+        'DROP INDEX "posts_author_id_idx"',
+        'CREATE INDEX "posts_writer_id_idx" ON "posts" ("writer_id")',
+      ],
+      pg: [
+        'ALTER TABLE "users" RENAME TO "people"',
+        'ALTER TABLE "posts" RENAME COLUMN "author_id" TO "writer_id"',
+        'ALTER TABLE "posts" RENAME COLUMN "body" TO "text"',
+        'DROP INDEX "posts_author_id_idx"',
+        'CREATE INDEX "posts_writer_id_idx" ON "posts" ("writer_id")',
+      ],
+      byHand: [],
+    })
+    const back = { people: 'users', 'posts.writer_id': 'author_id', 'posts.text': 'body' }
+    expect(migrationOf(after, before, { renames: back })?.byHand).toEqual([])
+    expect(() => migrationOf(before, after, { renames: { 'posts.nope': 'x' } })).toThrow('Cannot rename column')
+    expect(() => migrationOf(before, after, { renames: { nope: 'x' } })).toThrow('Cannot rename table')
+
+    const sqlite = new DatabaseSync(':memory:')
+    try {
+      for (const sql of migrationOf({}, before)!.sqlite) sqlite.exec(sql)
+      sqlite.exec(`INSERT INTO users DEFAULT VALUES; INSERT INTO posts (author_id, body) VALUES (1, 'kept')`)
+      for (const sql of migrationOf(before, after, { renames })!.sqlite) sqlite.exec(sql)
+      expect(sqlite.prepare('SELECT writer_id, text FROM posts').all()).toEqual([{ writer_id: 1, text: 'kept' }])
+    } finally {
+      sqlite.close()
+    }
   })
 })

@@ -139,13 +139,103 @@ const createIndex = (table: string, name: string, index: IndexSnapshot) =>
     .map(([column, direction]) => (direction === 'desc' ? `${quote(column)} DESC` : quote(column)))
     .join(', ')})`
 
+/** The options of `migrationOf`. */
+export interface MigrationOptions {
+  /**
+   * Renames the developer names, run first: `'table.old': 'new'` renames a column, `'old': 'new'` a table. A rename is
+   * never guessed, since a wrong guess would drop a column's values.
+   */
+  readonly renames?: Readonly<Record<string, string>>
+}
+
+/** `snapshot` with `renames` applied, and the statements that apply them. */
+const renamed = (snapshot: Snapshot, renames: Readonly<Record<string, string>>) => {
+  const tables: Record<string, TableSnapshot> = { ...snapshot }
+  const statements: Array<string> = []
+  // Other tables' foreign keys follow a renamed table or column, as both databases rename them.
+  const retarget = (from: { table: string; column?: string }, to: { table: string; column?: string }) => {
+    for (const [name, table] of Object.entries(tables)) {
+      const columns = Object.fromEntries(
+        Object.entries(table.columns).map(([column, c]) => {
+          const ref = c.references
+          if (!ref || ref.table !== from.table || (from.column && ref.column !== from.column)) return [column, c]
+          return [column, { ...c, references: { ...ref, table: to.table, column: to.column ?? ref.column } }]
+        }),
+      )
+      tables[name] = { ...table, columns }
+    }
+  }
+  for (const [from, to] of Object.entries(renames)) {
+    const dot = from.indexOf('.')
+    if (dot < 0) {
+      const table = tables[from]
+      if (!table || tables[to]) throw new Error(`Cannot rename table "${from}" to "${to}"`)
+      delete tables[from]
+      tables[to] = table
+      retarget({ table: from }, { table: to })
+      statements.push(`ALTER TABLE ${quote(from)} RENAME TO ${quote(to)}`)
+      continue
+    }
+    const name = from.slice(0, dot)
+    const column = from.slice(dot + 1)
+    const table = tables[name]
+    if (!table?.columns[column] || table.columns[to]) throw new Error(`Cannot rename column "${from}" to "${to}"`)
+    const rename = (c: string) => (c === column ? to : c)
+    tables[name] = {
+      ...table,
+      columns: Object.fromEntries(Object.entries(table.columns).map(([c, def]) => [rename(c), def])),
+      primaryKey: table.primaryKey.map(rename),
+      ...(table.indexes && {
+        indexes: Object.fromEntries(
+          Object.entries(table.indexes).map(([index, def]) => [
+            index,
+            { ...def, columns: def.columns.map(([c, direction]) => [rename(c), direction] as const) },
+          ]),
+        ),
+      }),
+    }
+    retarget({ table: name, column }, { table: name, column: to })
+    statements.push(`ALTER TABLE ${quote(name)} RENAME COLUMN ${quote(column)} TO ${quote(to)}`)
+  }
+  return { tables, statements }
+}
+
+const toUtcText = `'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'`
+
 /**
- * The statements that take a database from `before` to `after`, or undefined when they hold the same tables. New
- * tables are created and new columns added; removed ones are dropped. What SQLite cannot alter in place, or what may be
- * a rename (a column or table removed while another is added, whose values a drop would lose), is left to `byHand`.
+ * The statements for a column whose type alone changed between text and datetime, or undefined. SQLite stores both as
+ * text: to a datetime it rewrites each value in the canonical form, and a value that is no date becomes NULL, which
+ * the NOT NULL column refuses, failing the Migration. A nullable column is left by hand.
  */
-export const migrationOf = (before: Snapshot, after: Snapshot): MigrationPlan | undefined => {
-  const statements: Array<(dialect: Dialect) => string> = []
+const conversion = (table: string, column: string, was: Column, c: Column) => {
+  const types = new Set([was.type, c.type])
+  if (!types.has('text') || !types.has('datetime') || was.default !== undefined || c.default !== undefined) return
+  if (!same({ ...was, type: c.type }, c) || c.null) return
+  const name = `${quote(table)} ALTER COLUMN ${quote(column)}`
+  return c.type === 'datetime'
+    ? (dialect: Dialect) =>
+        dialect === 'pg'
+          ? `ALTER TABLE ${name} TYPE TIMESTAMPTZ(3) USING ${quote(column)}::TIMESTAMPTZ(3)`
+          : `UPDATE ${quote(table)} SET ${quote(column)} = strftime('%Y-%m-%dT%H:%M:%fZ', ${quote(column)})`
+    : (dialect: Dialect) =>
+        dialect === 'pg'
+          ? `ALTER TABLE ${name} TYPE TEXT USING to_char(${quote(column)} AT TIME ZONE 'UTC', ${toUtcText})`
+          : undefined
+}
+
+/**
+ * The statements that take a database from `before` to `after`, or undefined when they hold the same tables. Named
+ * `renames` run first. New tables are created and new columns added; removed ones are dropped, and a column changed
+ * between text and datetime is converted. What SQLite cannot alter in place, or what may be a rename (a column or
+ * table removed while another is added, whose values a drop would lose), is left to `byHand`.
+ */
+export const migrationOf = (
+  given: Snapshot,
+  after: Snapshot,
+  options: MigrationOptions = {},
+): MigrationPlan | undefined => {
+  const { tables: before, statements: renames } = renamed(given, options.renames ?? {})
+  const statements: Array<(dialect: Dialect) => string | undefined> = renames.map((statement) => () => statement)
   const byHand: string[] = []
   let citext = false
   const created = Object.keys(after).filter((name) => !before[name])
@@ -210,8 +300,10 @@ export const migrationOf = (before: Snapshot, after: Snapshot): MigrationPlan | 
     }
     for (const [column, c] of Object.entries(table.columns)) {
       const was = old.columns[column]
-      if (was && !same(was, c))
-        byHand.push(`${name}.${column}: changed from ${JSON.stringify(was)} to ${JSON.stringify(c)}`)
+      if (!was || same(was, c)) continue
+      const convert = conversion(name, column, was, c)
+      if (convert) statements.push(convert)
+      else byHand.push(`${name}.${column}: changed from ${JSON.stringify(was)} to ${JSON.stringify(c)}`)
     }
     for (const [index, definition] of Object.entries(indexes)) {
       if (oldIndexes[index] && !changedIndexes.includes(index)) continue
@@ -226,7 +318,9 @@ export const migrationOf = (before: Snapshot, after: Snapshot): MigrationPlan | 
   }
 
   if (!statements.length && !byHand.length) return undefined
-  const sqlite = statements.map((statement) => statement('sqlite'))
-  const pg = statements.map((statement) => statement('pg'))
+  const forDialect = (dialect: Dialect) =>
+    statements.map((statement) => statement(dialect)).filter((statement) => statement !== undefined)
+  const sqlite = forDialect('sqlite')
+  const pg = forDialect('pg')
   return { pg: citext ? ['CREATE EXTENSION IF NOT EXISTS citext', ...pg] : pg, sqlite, byHand }
 }

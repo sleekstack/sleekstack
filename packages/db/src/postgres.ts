@@ -1,7 +1,7 @@
 import { PgClient } from '@effect/sql-pg'
 import { Effect, Layer, Redacted } from 'effect'
 import { Migrator, SqlClient } from 'effect/sql'
-import { Db, type Migration, migrationLoader, type SqlError, sqlite } from './sqlite.js'
+import { Db, type Migration, migratesOnBuild, migrationLoader, type SqlError, sqlite } from './sqlite.js'
 
 /** The options of `postgres`. */
 export interface PostgresOptions {
@@ -19,7 +19,7 @@ export const postgres = (options: PostgresOptions): Layer.Layer<Db, SqlError | M
     Db,
     Effect.gen(function* () {
       const client = yield* SqlClient.SqlClient
-      if (options.migrations)
+      if (options.migrations && migratesOnBuild())
         yield* Migrator.make({})({ loader: migrationLoader(options.migrations) }).pipe(
           Effect.provideService(Db, client),
         )

@@ -19,24 +19,23 @@ A method takes one input object with any of `params`, `query`, and `body`. The s
 
 Existing Controllers can still export HTTP methods as named functions instead of a default class. A named method can yield Effects as a `function*` or return an Effect.
 
-
 ## Action Sets and Controllers
 
 An Action Set groups the actions for a collection and its records. Extend `ActionSet(options)` from `@sleekstack/start` and put the actions that REST and RPC share on the class. Use `defineActionSet(options)` only for an object definition. Action hooks take one input object with written types. A hook can be a generator or return an Effect:
 
-| Hook               | Serves                                |
-| ------------------ | ------------------------------------- |
-| `list`             | `GET` on the collection               |
-| `create`           | `POST` on the collection: 201         |
-| `retrieve`         | `GET` on one record                   |
-| `update`           | `PUT` on one record                   |
-| `destroy`          | `DELETE` on one record: 204           |
-| `serializer`       | a row callback or a Serializer        |
-| `policies` | ordered action and record checks |
-| `record`           | loads the record for a detail action  |
-| `authorize`       | extra check after the Policies   |
+| Hook              | Serves                                |
+| ----------------- | ------------------------------------- |
+| `list`            | `GET` on the collection               |
+| `create`          | `POST` on the collection: 201         |
+| `retrieve`        | `GET` on one record                   |
+| `update`          | `PUT` on one record                   |
+| `destroy`         | `DELETE` on one record: 204           |
+| `serializer`      | a row callback or a Serializer        |
+| `policies`        | ordered action and record checks      |
+| `record`          | loads the record for a detail action  |
+| `authorize`       | extra check after the Policies        |
 | `authorizeRecord` | checks the record after lookup        |
-| `validate`         | the body, before `create` or `update` |
+| `validate`        | the body, before `create` or `update` |
 
 `name` gives the envelope: `['comment', 'comments']` produces `{ comment }` and `{ comments }` and reads a request body under `comment`. A `list` that returns `{ rows, count }` produces `{ comments, commentsCount }`. Call `collection()` and `detail()` on the class to get the two Controller bases. Call `actions()` for direct access without HTTP. Object definitions expose `collection`, `detail` and `actions` as properties instead.
 

@@ -92,7 +92,7 @@ for (const [name, url] of articleDatabases) {
         const draft = { description: 'd', body: 'b' }
         for (const title of ['one', 'two', 'three', 'four', 'five']) yield* author(articles.create({ ...draft, title }))
         yield* other(articles.create({ ...draft, title: 'foreign' }))
-        yield* db`UPDATE articles SET created_at='2001-01-01' WHERE slug IN ('two','three')`
+        yield* db`UPDATE articles SET created_at='2001-01-01T00:00:00.000Z' WHERE slug IN ('two','three')`
         for (const order of ['asc', 'desc'] as const) {
           const expected = ['one', 'four', 'five', 'two', 'three']
           if (order === 'desc') expected.reverse()

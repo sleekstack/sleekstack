@@ -39,6 +39,9 @@ export type EffectOf<T> =
 export const effectOf = <A, E, R>(e: Effectful<A, E, R>): Effect.Effect<A, E, R> =>
   Effect.isEffect(e) ? e : Effect.gen(e)
 
+/** Whether a Db Layer runs its Migrations when built: not when `SLEEK_DB_MIGRATE` is `false`, as for `db:status`. */
+export const migratesOnBuild = (): boolean => process.env.SLEEK_DB_MIGRATE !== 'false'
+
 /** The Migrator's loader over `migrations`. */
 export const migrationLoader = (migrations: Readonly<Record<string, Migration>>) =>
   Migrator.fromRecord(Object.fromEntries(Object.entries(migrations).map(([id, m]) => [id, effectOf(m)])))
@@ -179,7 +182,7 @@ export const sqlite = (options: SqliteOptions): Layer.Layer<Db, SqlError | Migra
     Db,
     Effect.gen(function* () {
       const client = yield* makeSqlite(options.filename)
-      if (options.migrations)
+      if (options.migrations && migratesOnBuild())
         yield* Migrator.make({})({ loader: migrationLoader(options.migrations) }).pipe(
           Effect.provideService(Db, client),
         )

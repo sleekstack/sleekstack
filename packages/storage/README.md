@@ -2,21 +2,21 @@
 
 The app's files: on disk, uploaded from a form, served or signed. A guide is at [`/docs/storage`](../../apps/docs/content/docs/storage.mdx); `apps/realworld/modules/identity/services/avatar.ts` is the example.
 
-| Export                                  | What it does                                                                                     |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `Storage`, `StorageService`             | The Tag: `put`, `get`, `delete`, `url`, `signedUrl` and `serve` by key                           |
-| `diskStorage({ root, publicPath })`     | `Storage` on the local disk; `private` and `secret` serve only signed URLs                       |
-| `memoryStorage(options?)`               | `Storage` in memory, empty when built: the fake for tests                                        |
-| `imageWidths`, `ImageFormat` | `serve` rounds `w` up to a supported width, capped at 1920 pixels. `format` selects `avif` or `webp`. Storage keeps separate copies by key, width and format. |
-| `remoteImagePolicy`, `RemoteImagePolicy` | Exact HTTPS origins and byte, pixel and time limits for linked avatars |
-| `resizeRemoteImage(source, width, policy, io?, reader?)` | Checks the origin and public addresses at each hop, rounds the width to an Image size and returns WebP bytes without storing them. `reader` is an abort signal. |
-| `remoteImageIO`, `RemoteImageIO` | Server DNS, HTTPS, clock and decoder dependencies, replaceable in tests |
-| `RemoteDenied`, `RemoteInvalid`, `RemoteLimit`, `RemoteUnavailable` | Refused destination, invalid image, exceeded budget or provider failure |
-| `readMultipart(request, policy)`, `MultipartPolicy` | Returns ordered text `fields` as `URLSearchParams` and one `upload`, or `undefined` if optional and not selected. `field` defaults to `file`. |
-| `readUpload(request, options)` | Requires one Upload and rejects text fields. Use `readMultipart` if the form includes other fields. |
-| `UploadError`, `InvalidKey`             | Why an upload was refused; a key that would leave the root                                       |
-| `sniff`, `contentTypeOf`                | A file's type from its bytes; a key's type from its extension                                    |
-| `Key`, `StoredFile`, `Upload`, `UploadOptions`, `StorageOptions`, `DiskStorageOptions` | The types                                                           |
+| Export                                                                                 | What it does                                                                                                                                                    |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Storage`, `StorageService`                                                            | The Tag: `put`, `get`, `delete`, `url`, `signedUrl` and `serve` by key                                                                                          |
+| `diskStorage({ root, publicPath })`                                                    | `Storage` on the local disk; `private` and `secret` serve only signed URLs                                                                                      |
+| `memoryStorage(options?)`                                                              | `Storage` in memory, empty when built: the fake for tests                                                                                                       |
+| `imageWidths`, `ImageFormat`                                                           | `serve` rounds `w` up to a supported width, capped at 1920 pixels. `format` selects `avif` or `webp`. Storage keeps separate copies by key, width and format.   |
+| `remoteImagePolicy`, `RemoteImagePolicy`                                               | Exact HTTPS origins and byte, pixel and time limits for linked avatars                                                                                          |
+| `resizeRemoteImage(source, width, policy, io?, reader?)`                               | Checks the origin and public addresses at each hop, rounds the width to an Image size and returns WebP bytes without storing them. `reader` is an abort signal. |
+| `remoteImageIO`, `RemoteImageIO`                                                       | Server DNS, HTTPS, clock and decoder dependencies, replaceable in tests                                                                                         |
+| `RemoteDenied`, `RemoteInvalid`, `RemoteLimit`, `RemoteUnavailable`                    | Refused destination, invalid image, exceeded budget or provider failure                                                                                         |
+| `readMultipart(request, policy)`, `MultipartPolicy`                                    | Returns ordered text `fields` as `URLSearchParams` and one `upload`, or `undefined` if optional and not selected. `field` defaults to `file`.                   |
+| `readUpload(request, options)`                                                         | Requires one Upload and rejects text fields. Use `readMultipart` if the form includes other fields.                                                             |
+| `UploadError`, `InvalidKey`                                                            | Why an upload was refused; a key that would leave the root                                                                                                      |
+| `sniff`, `contentTypeOf`                                                               | A file's type from its bytes; a key's type from its extension                                                                                                   |
+| `Key`, `StoredFile`, `Upload`, `UploadOptions`, `StorageOptions`, `DiskStorageOptions` | The types                                                                                                                                                       |
 
 ## Multipart limits
 

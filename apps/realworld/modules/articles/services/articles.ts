@@ -84,8 +84,9 @@ const listSelection = (query: ArticleQuery) =>
     author: q.author,
     tag: q.tag,
     favorited: q.favorited,
-    since: q.since,
-    before: q.until && nextDay(q.until),
+    // Datetimes compare by time, so each day bound is its first instant in UTC.
+    since: q.since && `${q.since}T00:00:00.000Z`,
+    before: q.until && `${nextDay(q.until)}T00:00:00.000Z`,
     limit: pageNumber(q.limit, 20, 1, 100),
     offset: pageNumber(q.offset, 0, 0, Number.MAX_SAFE_INTEGER),
   }))

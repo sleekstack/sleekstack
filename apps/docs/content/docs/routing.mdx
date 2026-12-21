@@ -7,22 +7,22 @@ Routing is `@sleekstack/router`, with the `sleekstack:routes` plugin of `@sleeks
 
 ## File names
 
-| File                                | Serves                                                                  |
-| ----------------------------------- | ----------------------------------------------------------------------- |
-| `page.tsx`                          | `/`                                                                     |
-| `login/page.tsx`                    | `/login`                                                                |
-| `article/[slug]/page.tsx`           | `/article/:slug`                                                        |
-| `(guarded)/settings/page.tsx`       | `/settings`: a `(group)` folder adds a layout, not a segment            |
-| `layout.tsx`                        | wraps every page in its folder and below                                |
-| `loading.tsx`                       | shown inside the layout while a page in its folder or below waits       |
-| `error.tsx`                         | shown inside the layout when a page in its folder or below fails        |
-| `global-error.tsx`                  | shown when anything fails, the root layout included, at the root only   |
-| `docs/[[...slug]]/page.tsx`         | `/docs` and anything below it: an optional catch-all             |
-| `feed/@modal/default.tsx`           | the `modal` prop of `feed/layout.tsx` when nothing fills it      |
-| `feed/@modal/(..)article/[slug]/page.tsx` | `/article/:slug` in the `modal` slot, on a navigation from the feed |
-| `not-found.tsx`                     | the page for a path no route matches, at the root only                  |
-| `api/articles/route.ts`             | the Controller at `/api/articles`; see [Controllers](/docs/controllers) |
-| `_home.tsx`, `profile/_profile.tsx` | nothing: a `_` file or folder is private                                |
+| File                                      | Serves                                                                  |
+| ----------------------------------------- | ----------------------------------------------------------------------- |
+| `page.tsx`                                | `/`                                                                     |
+| `login/page.tsx`                          | `/login`                                                                |
+| `article/[slug]/page.tsx`                 | `/article/:slug`                                                        |
+| `(guarded)/settings/page.tsx`             | `/settings`: a `(group)` folder adds a layout, not a segment            |
+| `layout.tsx`                              | wraps every page in its folder and below                                |
+| `loading.tsx`                             | shown inside the layout while a page in its folder or below waits       |
+| `error.tsx`                               | shown inside the layout when a page in its folder or below fails        |
+| `global-error.tsx`                        | shown when anything fails, the root layout included, at the root only   |
+| `docs/[[...slug]]/page.tsx`               | `/docs` and anything below it: an optional catch-all                    |
+| `feed/@modal/default.tsx`                 | the `modal` prop of `feed/layout.tsx` when nothing fills it             |
+| `feed/@modal/(..)article/[slug]/page.tsx` | `/article/:slug` in the `modal` slot, on a navigation from the feed     |
+| `not-found.tsx`                           | the page for a path no route matches, at the root only                  |
+| `api/articles/route.ts`                   | the Controller at `/api/articles`; see [Controllers](/docs/controllers) |
+| `_home.tsx`, `profile/_profile.tsx`       | nothing: a `_` file or folder is private                                |
 
 `[...name]` matches the rest of the path and must be the last folder; `[[...name]]` also matches nothing. Any other folder name, such as `[[name]]`, is an error, and so are two `page` files in one folder, a `not-found` or `global-error` below the root, and a page and a Controller at one path. A `page` file's default export is its page, and its route name is its folder: `/article/[slug]`. `routes.gen.d.ts` is written into `app` so `table` and `pages` are typed.
 

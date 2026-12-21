@@ -5,8 +5,8 @@ description: Range sliders in components, with TanStack Ranger bound to @sleekst
 
 `@sleekstack/ranger` binds [TanStack Ranger](https://tanstack.com/ranger) to `@sleekstack/ui` components, the way `@sleekstack/virtual` binds Virtual. Ranger computes a slider's handles, steps and ticks; the markup and its accessibility are the component's.
 
-| Export               | What it does                                                                                                   |
-| -------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Export               | What it does                                                                                                  |
+| -------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `useRanger(options)` | One `Ranger` per component instance, given each run's options; a drag re-runs the component as a handle moves |
 
 `options.getRangerElement` returns the track, usually a `useRef` passed as its `ref`. `onChange` gets the instance once a handle is released or moved by an arrow key, its values in `sortedValues`; keep them in state and pass them back as `values`.

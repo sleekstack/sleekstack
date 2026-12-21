@@ -222,6 +222,10 @@ _Avoid_: Table, Schema file, entity, Record Type (the browser's)
 A write check on one supplied Model field value, with a message for a rejected value. It does not change the read Schema or the database column.
 _Avoid_: Database constraint, read check
 
+**Rollback**:
+Undoing the last applied Migration with its `down` export, which `make:migration` writes for each generated Migration (`sleekstack db:rollback`).
+_Avoid_: Revert, down migration (as a noun for the file)
+
 **Index**:
 A named index of a Model's table, declared in the Model's `indexes` with its fields and directions, unique or not. `sleekstack make:migration` writes it, and adds one for each foreign key no other index or the primary key starts with.
 _Avoid_: Key (for a non-unique index)
@@ -235,7 +239,7 @@ _Avoid_: Constraint (too broad), rule (a field rule checks app writes only)
 _Avoid_: Manager, query object, Server Model
 
 **Migration**:
-An Effect over `Db`, or a `function*` that yields them, under a `<id>_<name>` key (`0001_init`), run once per database, in id order. `sleekstack make:migration` writes one from the Models' changes since `models.json`, their snapshot.
+An Effect over `Db`, or a `function*` that yields them, under a `<id>_<name>` key (`0001_init`), run once per database, in id order. `sleekstack make:migration` writes one from the Models' changes since `models.json`, their snapshot, with a `down` that undoes it.
 _Avoid_: Schema file
 
 **Dialect**:

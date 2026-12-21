@@ -1,4 +1,5 @@
 import { database, Db } from '@sleekstack/db'
+import { randomUUID } from 'node:crypto'
 import { Effect, Exit, Layer, Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
 import { type Database, field, Model } from '../index'
@@ -42,18 +43,41 @@ const databases = [
   ['Postgres', process.env.TEST_POSTGRES_URL],
 ] as const
 
-// The tables are committed, so a write outside a transaction can be checked; they are dropped after each case.
-const verify = (url: string, scenario: Effect.Effect<void, unknown, Db | Users | Links>) =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const db = yield* Db
-      const users = yield* Users
-      const drop = Effect.forEach(['ops_links', 'ops_users'], (table) => db.unsafe(`DROP TABLE IF EXISTS ${table}`))
-      yield* drop
-      for (const statement of migrationOf({}, snapshotOf(models))![users.dialect]) yield* db.unsafe(statement)
-      yield* scenario.pipe(Effect.ensuring(Effect.orDie(drop)))
-    }).pipe(Effect.provide(Layer.mergeAll(Users.Default, Links.Default).pipe(Layer.provideMerge(database({ url }))))),
-  )
+// The tables are committed, so a write outside a transaction can be checked. On Postgres they live in a schema of
+// their own, dropped after each case, since other packages' tests share the database.
+const verify = async (url: string, scenario: Effect.Effect<void, unknown, Db | Users | Links>) => {
+  const schema = `ops_${randomUUID().replaceAll('-', '')}`
+  const admin = (sql: string) =>
+    Effect.runPromise(
+      Effect.provide(
+        Effect.flatMap(Db, (db) => db.unsafe(sql)),
+        database({ url }),
+      ),
+    )
+  let scoped = url
+  if (url !== ':memory:') {
+    await admin(`CREATE SCHEMA ${schema}`)
+    const withPath = new URL(url)
+    withPath.searchParams.set('options', `-c search_path=${schema},public`)
+    scoped = withPath.href
+  }
+  try {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const db = yield* Db
+        const users = yield* Users
+        for (const statement of migrationOf({}, snapshotOf(models))![users.dialect]) yield* db.unsafe(statement)
+        yield* scenario
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(Users.Default, Links.Default).pipe(Layer.provideMerge(database({ url: scoped }))),
+        ),
+      ),
+    )
+  } finally {
+    if (url !== ':memory:') await admin(`DROP SCHEMA ${schema} CASCADE`)
+  }
+}
 
 const seed = Effect.gen(function* () {
   const users = yield* Users

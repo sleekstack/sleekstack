@@ -25,7 +25,7 @@ for (const [name, url] of articleDatabases) {
             const tagList = i === 1 || i >= 47 ? [] : i % 2 === 0 ? ['common', slug] : [slug]
             expected.push({ slug, username, tagList })
             yield* db`INSERT INTO users (username,email,password_hash) VALUES (${username},${username},'h') ON CONFLICT DO NOTHING`
-            yield* db`INSERT INTO articles (slug,title,description,body,author_id,created_at,updated_at) SELECT ${slug},'t','d','b',id,${day + 'T00:' + String(49 - i).padStart(2, '0') + ':00.000Z'},'' FROM users WHERE username=${username}`
+            yield* db`INSERT INTO articles (slug,title,description,body,author_id,created_at,updated_at) SELECT ${slug},'t','d','b',id,${day + 'T00:' + String(49 - i).padStart(2, '0') + ':00.000Z'},${day + 'T00:00:00.000Z'} FROM users WHERE username=${username}`
             for (const tag of tagList) {
               yield* db`INSERT INTO tags(name) VALUES (${tag}) ON CONFLICT DO NOTHING`
               yield* db`INSERT INTO article_tags SELECT a.id,t.id FROM articles a,tags t WHERE a.slug=${slug} AND t.name=${tag}`

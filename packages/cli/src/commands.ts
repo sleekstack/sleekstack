@@ -36,14 +36,18 @@ export const USAGE = `Make (writes a file; never overwrites one):
   make:route <path>                 app/<path>/route.ts, a Controller
   make:rpc <name>                   server/<name>.rpc.ts, an RPC File
   make:module <name>                modules/<name>/index.ts and domain/record.ts
-  make:migration <name> [--dir d] [--models f]   <d>/<next id>_<name>.ts (d: modules/shared/services/migrations):
-                                    the DDL of the changes to the Models of <f> (modules/shared/models.ts) since
-                                    <d>/models.json (rewritten), else a hand-written stub
+  make:migration <name> [--dir d] [--models f] [--rename t[.c]=new]...   <d>/<next id>_<name>.ts
+                                    (d: modules/shared/services/migrations): the DDL of the changes to the Models of
+                                    <f> (modules/shared/models.ts) since <d>/models.json (rewritten), with its \`down\`,
+                                    else a hand-written stub. --rename names a renamed table or column
+  make:migration --check            Exits 1 when the Models changed without a Migration; writes nothing
   make:job <module>/<Name>          modules/<module>/services/<name>.ts and its .layer.ts handler
   make:mail <module>/<Name>         modules/<module>/services/<name>.tsx
   make:listener <module>/<name> <Event>   modules/<module>/services/<name>.layer.ts
 App (load the app through its Vite config):
   db:migrate                        Runs the migrations not yet run
+  db:status [--db f]                Each migration of <f> (modules/shared/services/db.ts), applied or pending
+  db:rollback [--db f]              Runs the last applied migration's \`down\` and marks it pending
   db:seed                           Runs the seeders server.ts exports as \`seeders\`, each once
   db:fresh [--seed] [--force]       Drops every table, migrates (and seeds); refused in production without --force
   jobs:work                         Runs the job worker and schedules until Ctrl-C
@@ -166,10 +170,18 @@ export type ${name} = typeof ${name}.Type
   },
   'make:migration': async (args, io) => {
     const [arg] = args
-    if (!arg || !/^\w[\w-]*$/.test(arg)) return 'make:migration <name> [--dir <dir>] [--models <file>]'
+    if (!arg || !/^\w[\w-]*$/.test(arg))
+      return 'make:migration <name> [--dir <dir>] [--models <file>] [--rename <table>[.<column>]=<new name>]...'
     const option = (name: string) => {
       const at = args.indexOf(name)
       return at >= 0 ? args[at + 1] : undefined
+    }
+    const renames: Record<string, string> = {}
+    for (const [i, flag] of args.entries()) {
+      if (flag !== '--rename') continue
+      const [from, to] = (args[i + 1] ?? '').split('=')
+      if (!from || !to) return 'make:migration <name> --rename <table>[.<column>]=<new name>'
+      renames[from] = to
     }
     const dir = option('--dir') ?? 'modules/shared/services/migrations'
     const ids = fs.existsSync(path.join(io.cwd, dir))
@@ -202,7 +214,11 @@ export default Effect.flatMap(Db, (_sql) => Effect.die(new Error('${migration}: 
     if (!models) return `make:migration <name>: ${path.relative(io.cwd, modelsFile)} exports no \`models\``
     const { migrationOf, snapshotOf } = await app.import<{
       snapshotOf: (models: object) => object
-      migrationOf: (before: object, after: object) => Record<'pg' | 'sqlite' | 'byHand', string[]> | undefined
+      migrationOf: (
+        before: object,
+        after: object,
+        options?: { renames?: Record<string, string> },
+      ) => Record<'pg' | 'sqlite' | 'byHand', string[]> | undefined
     }>('@sleekstack/model/migrations')
     const after = snapshotOf(models)
     const stored = path.join(io.cwd, dir, 'models.json')
@@ -215,23 +231,28 @@ export default Effect.flatMap(Db, (_sql) => Effect.die(new Error('${migration}: 
       io.out(`recorded the Models in ${dir}/models.json as the baseline: the migrations there already make them`)
       return []
     }
-    const plan = migrationOf(fs.existsSync(stored) ? JSON.parse(fs.readFileSync(stored, 'utf8')) : {}, after)
+    const before = fs.existsSync(stored) ? JSON.parse(fs.readFileSync(stored, 'utf8')) : {}
+    const plan = migrationOf(before, after, { renames })
     if (!plan) return handWritten
+    // Undoing applies the renames backwards, last first.
+    const back = Object.fromEntries(
+      Object.entries(renames)
+        .reverse()
+        .map(([from, to]) => {
+          const dot = from.indexOf('.')
+          return dot < 0 ? [to, from] : [`${from.slice(0, dot)}.${to}`, from.slice(dot + 1)]
+        }),
+    )
+    const undo = migrationOf(after, before, { renames: back })!
     save()
     io.out(`updated ${dir}/models.json`)
     const list = (statements: ReadonlyArray<string>) =>
       statements.map((statement) => `      ${JSON.stringify(statement)},`).join('\n')
-    const byHand = plan.byHand.length
-      ? `  // Write these by hand, then delete the failure:\n${plan.byHand.map((change) => `  // - ${change}\n`).join('')}  throw new Error('${migration}: has changes to write by hand')\n`
-      : ''
-    return [
-      [
-        file,
-        `import { Db } from '@sleekstack/db'
-
-/** ${summary}: written by \`sleekstack make:migration\` from the Models' changes. */
-export default function* () {
-${byHand}  const sql = yield* Db
+    const body = (plan: Record<'pg' | 'sqlite' | 'byHand', string[]>, what: string) => {
+      const byHand = plan.byHand.length
+        ? `  // Write these by hand, then delete the failure:\n${plan.byHand.map((change) => `  // - ${change}\n`).join('')}  throw new Error('${what}: has changes to write by hand')\n`
+        : ''
+      return `${byHand}  const sql = yield* Db
   const statements = sql.onDialectOrElse({
     pg: () => [
 ${list(plan.pg)}
@@ -240,7 +261,21 @@ ${list(plan.pg)}
 ${list(plan.sqlite)}
     ],
   })
-  for (const statement of statements) yield* sql.unsafe(statement)
+  for (const statement of statements) yield* sql.unsafe(statement)`
+    }
+    return [
+      [
+        file,
+        `import { Db } from '@sleekstack/db'
+
+/** ${summary}: written by \`sleekstack make:migration\` from the Models' changes. */
+export default function* () {
+${body(plan, migration)}
+}
+
+/** Undoes it, for \`sleekstack db:rollback\`: a dropped table or column comes back empty. */
+export function* down() {
+${body(undo, `${migration} down`)}
 }
 `,
       ],
@@ -351,6 +386,8 @@ const loadApp = async (cwd: string): Promise<App> => {
 /** The app commands' names: `main` takes these. */
 export const APP_COMMANDS = [
   'db:migrate',
+  'db:status',
+  'db:rollback',
   'db:seed',
   'db:fresh',
   'jobs:work',
@@ -366,6 +403,9 @@ const runApp = async (command: string, args: readonly string[], io: Io): Promise
     io.err('db:fresh drops every table: refused with NODE_ENV=production unless --force is given')
     return 1
   }
+  // The status and the rollback read the database as it is, so building it runs no Migration.
+  const migrate = process.env.SLEEK_DB_MIGRATE
+  if (command === 'db:status' || command === 'db:rollback') process.env.SLEEK_DB_MIGRATE = 'false'
   const app = await loadApp(io.cwd)
   try {
     const { Effect } = await app.load('effect')
@@ -381,7 +421,34 @@ const runApp = async (command: string, args: readonly string[], io: Io): Promise
       io.out(ran.length ? `seeded ${ran.join(', ')}` : 'nothing to seed')
       return 0
     }
+    const migrationsOf = async () => {
+      const at = args.indexOf('--db')
+      const file = at >= 0 ? args[at + 1] : 'modules/shared/services/db.ts'
+      const { migrations, downs } = await app.load(`/${file}`)
+      return { migrations: migrations ?? {}, downs: downs ?? {} }
+    }
     switch (command) {
+      case 'db:status': {
+        const { migrations } = await migrationsOf()
+        const { migrationStatus } = await db()
+        const list: ReadonlyArray<{ id: string; applied: boolean }> = await app.withRuntime((run) =>
+          run(migrationStatus(migrations)),
+        )
+        for (const m of list) io.out(`${m.applied ? 'applied' : 'pending'}  ${m.id}`)
+        return 0
+      }
+      case 'db:rollback': {
+        const { migrations, downs } = await migrationsOf()
+        const { rollback } = await db()
+        try {
+          const id: string | undefined = await app.withRuntime((run) => run(rollback(migrations, downs)))
+          io.out(id ? `rolled back ${id}` : 'no Migration to roll back')
+          return 0
+        } catch (error) {
+          io.err(`db:rollback: ${error instanceof Error ? error.message : String(error)}`)
+          return 1
+        }
+      }
       case 'db:migrate':
         await app.withRuntime(async () => undefined)
         io.out('migrated')
@@ -451,6 +518,8 @@ const runApp = async (command: string, args: readonly string[], io: Io): Promise
     io.err(`${error.key}: ${error.reason}`)
     return 1
   } finally {
+    if (migrate === undefined) delete process.env.SLEEK_DB_MIGRATE
+    else process.env.SLEEK_DB_MIGRATE = migrate
     await app.close()
   }
 }
@@ -561,9 +630,42 @@ import(${serverTs}).then(({ app }) => {
   return 0
 }
 
+/**
+ * `make:migration --check`: 0 when the Models match the stored snapshot, else 1 naming what a Migration would change,
+ * so CI fails on a Model changed without its Migration. It writes nothing.
+ */
+const checkMigrations = async (args: readonly string[], io: Io): Promise<number> => {
+  const option = (name: string) => {
+    const at = args.indexOf(name)
+    return at >= 0 ? args[at + 1] : undefined
+  }
+  const dir = option('--dir') ?? 'modules/shared/services/migrations'
+  const modelsFile = path.join(io.cwd, option('--models') ?? 'modules/shared/models.ts')
+  const stored = path.join(io.cwd, dir, 'models.json')
+  if (!fs.existsSync(modelsFile) || !fs.existsSync(stored)) {
+    io.err(`make:migration --check: needs ${path.relative(io.cwd, modelsFile)} and ${dir}/models.json`)
+    return 2
+  }
+  const app = createJiti(path.join(io.cwd, 'package.json'), { moduleCache: false })
+  const { models } = await app.import<{ models?: object }>(modelsFile)
+  const { migrationOf, snapshotOf } = await app.import<{
+    snapshotOf: (models: object) => object
+    migrationOf: (before: object, after: object) => Record<'pg' | 'sqlite' | 'byHand', string[]> | undefined
+  }>('@sleekstack/model/migrations')
+  const plan = migrationOf(JSON.parse(fs.readFileSync(stored, 'utf8')), snapshotOf(models ?? {}))
+  if (!plan) {
+    io.out('the Models match their Migrations')
+    return 0
+  }
+  io.err('the Models changed without a Migration: run `sleekstack make:migration <name>`')
+  for (const change of [...plan.sqlite, ...plan.byHand]) io.err(`  ${change}`)
+  return 1
+}
+
 /** Runs `argv` (a `make:*` or app command): the exit code. */
 export async function main(argv: readonly string[], io: Io = stdio()): Promise<number> {
   const [command, ...args] = argv
+  if (command === 'make:migration' && args.includes('--check')) return checkMigrations(args, io)
   const make = MAKE[command ?? '']
   if (make) {
     const files = await make(args, io)

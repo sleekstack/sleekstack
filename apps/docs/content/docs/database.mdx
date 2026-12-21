@@ -19,7 +19,7 @@ The app keeps one migration per file under `migrations/`, and `migrationsFrom` k
 
 <include>../../../realworld/modules/shared/services/migrations/0002_email_verified.ts</include>
 
-`sleekstack db:migrate` runs the pending migrations without starting the server, and `sleekstack db:fresh` drops every table (`dropAllTables`) and migrates from nothing.
+`sleekstack db:migrate` runs the pending migrations without starting the server, and `sleekstack db:fresh` drops every table (`dropAllTables`) and migrates from nothing. `sleekstack db:status` lists each migration as applied or pending: it builds `Db` with `SLEEK_DB_MIGRATE=false`, which skips the migrations a Db Layer otherwise runs when built.
 
 ## Change a Model
 
@@ -28,6 +28,22 @@ A schema change starts in the [Models](#models-and-repositories) of `modules/sha
 Changing only a [field rule](#field-rules) does not change `models.json` or generate DDL. To change the type of an existing column, write the conversion by hand. Conduit's `0008_model_fields` Migration checks existing comment dates and Saved draft tags before changing the columns. It preserves the exact comment timestamps and the tag order, then adds `weeklyDigest` with a default of `true`.
 
 <include>../../../realworld/modules/shared/services/migrations/0008_model_fields.ts</include>
+
+### Column changes
+
+A field changed between `field.text()` and `field.datetime()`, and nothing else, is converted. Postgres changes the column type. SQLite keeps storing text and rewrites each value in the canonical UTC form; a value that is no date becomes `NULL`, which the `NOT NULL` column refuses, so the Migration fails and changes nothing. A nullable column, and every other column change, is left to write by hand, since SQLite would have to rebuild the table. Conduit's article dates became datetimes this way; its REST answers keep the same strings, and the published-day filter compares from each day's first instant:
+
+<include>../../../realworld/modules/shared/services/migrations/0010_article_dates.ts</include>
+
+### Renames and rollback
+
+`make:migration` never guesses a rename, since a wrong guess drops a column's values. Name each one: `--rename notes.body=text` renames a column and `--rename notes=posts` a table. The renames run first, with the indexes and foreign keys that name them.
+
+A generated Migration also exports `down`: the DDL back to the previous snapshot, with the renames reversed. A table or column it dropped comes back empty, and changes it cannot write make it throw. `sleekstack db:rollback` runs the last applied Migration's `down` and its removal from `effect_sql_migrations` in one transaction; one without `down`, such as a hand-written one, is refused. The app collects the `down`s beside its migrations, as `downs`:
+
+<include>../../../realworld/modules/shared/services/db.ts</include>
+
+CI runs `sleekstack make:migration --check`, which writes nothing and exits 1 when the Models differ from `models.json`, so a Model change cannot merge without its Migration.
 
 Conduit's `0009_foreign_key_indexes` Migration is one `make:migration` wrote when Models started indexing each foreign key:
 
