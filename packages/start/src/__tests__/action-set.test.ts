@@ -342,7 +342,11 @@ const snippetRows = new Map<number, SnippetRow>()
 class Snippets extends Context.Service<
   Snippets,
   {
-    all(): Effect.Effect<ReadonlyArray<SnippetRow>, Store>
+    all(options?: {
+      readonly limit?: number
+      readonly offset?: number
+    }): Effect.Effect<ReadonlyArray<SnippetRow>, Store>
+    count(): Effect.Effect<number, Store>
     get(where: { readonly id: number }): Effect.Effect<SnippetRow | undefined, Store>
     create(values: Omit<SnippetRow, 'id'>): Effect.Effect<SnippetRow, Store>
     update(where: { readonly id: number }, values: Partial<SnippetRow>): Effect.Effect<void, Store>
@@ -350,7 +354,12 @@ class Snippets extends Context.Service<
   }
 >()('test/Snippets') {}
 const SnippetsLive = Layer.succeed(Snippets, {
-  all: () => Effect.sync(() => [...snippetRows.values()]),
+  all: (options) =>
+    Effect.sync(() => {
+      const offset = options?.offset ?? 0
+      return [...snippetRows.values()].slice(offset, options?.limit === undefined ? undefined : offset + options.limit)
+    }),
+  count: () => Effect.sync(() => snippetRows.size),
   get: ({ id }) => Effect.sync(() => snippetRows.get(id)),
   create: (values) =>
     Effect.sync(() => {
@@ -408,8 +417,9 @@ it('serves a Repository through a Serializer alone', async () => {
   expect(await run(SnippetDetail.run('PUT')({ params: { id: 1 }, body: { snippet: { code: 'pass' } } }))).toEqual(
     Exit.succeed({ snippet: { id: 1, title: 'Hi', code: 'pass' } }),
   )
+  // The default list is a page, with the count of every row.
   expect(await run(SnippetList.run('GET')({}))).toEqual(
-    Exit.succeed({ snippets: [{ id: 1, title: 'Hi', code: 'pass' }] }),
+    Exit.succeed({ snippets: [{ id: 1, title: 'Hi', code: 'pass' }], snippetsCount: 1 }),
   )
   // The Serializer validates each body, and its issues sit under the envelope, as a request decode puts them.
   const invalid = await run(Effect.flip(SnippetList.run('POST')({ body: { snippet: { title: '' } } })))
@@ -436,6 +446,32 @@ it('serves a Repository through a Serializer alone', async () => {
   }>()
   expectTypeOf<Effect.Error<ReturnType<Detail['PUT']>>>().toEqualTypeOf<Store | RouteNotFound | Schema.SchemaError>()
   expectTypeOf<Effect.Services<ReturnType<List['GET']>>>().toEqualTypeOf<Snippets>()
+})
+
+it("pages a Repository's default list, and refuses a page that is not a number at its query field", async () => {
+  const options = { name: ['snippet', 'snippets'], repository: Snippets, serializer: SnippetSerializer } as const
+  const List = class extends CollectionController({ ...options, page: { size: 2, max: 3 } }) {}
+  const run = <A, E>(effect: Effect.Effect<A, E, unknown>) =>
+    respond(Effect.provide(effect as Effect.Effect<A, E, Snippets>, SnippetsLive))
+  for (const id of [1, 2, 3, 4, 5]) snippetRows.set(id, { id, title: `t${id}`, code: 'c' })
+  try {
+    const ids = async (query: object) => {
+      const exit = await run(List.run('GET')({ query } as never))
+      return Exit.isSuccess(exit) ? (exit.value as any).snippets.map((row: SnippetRow) => row.id) : exit
+    }
+    expect(await ids({})).toEqual([1, 2])
+    expect(await ids({ offset: '2' })).toEqual([3, 4])
+    expect(await ids({ limit: '50', offset: '1' })).toEqual([2, 3, 4])
+    expect(await ids({ limit: '', offset: '4' })).toEqual([5])
+    expect(await ids({ limit: '0' })).toEqual([1])
+    const refused = await run(Effect.flip(List.run('GET')({ query: { limit: 'x', offset: 'y' } } as never)))
+    expect(Exit.isSuccess(refused) && Schema.isSchemaError(refused.value) && fieldErrors(refused.value)).toEqual({
+      'query.limit': ['must be a number'],
+      'query.offset': ['must be a number'],
+    })
+  } finally {
+    snippetRows.clear()
+  }
 })
 
 it('reports all write issues under the body envelope before a Repository write', async () => {

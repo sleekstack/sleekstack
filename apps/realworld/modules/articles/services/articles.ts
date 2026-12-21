@@ -1,7 +1,7 @@
 import { Cache, revalidatePath } from '@sleekstack/cache'
 import { Events } from '@sleekstack/events'
 import { Jobs } from '@sleekstack/jobs'
-import { type Gen, Service } from '@sleekstack/start'
+import { type Gen, pageFields, pageOf, Service } from '@sleekstack/start'
 import { Storage } from '@sleekstack/storage'
 import { slugify, type SqlError, uniqueSlug } from '@sleekstack/db'
 import { Clock, Effect, Option, Schema, Struct } from 'effect'
@@ -51,34 +51,20 @@ const serialize = (row: Loaded) =>
     author: ProfileSerializer.serialize(row.author!, { following: Boolean(row.following) }),
   }) satisfies Article
 
-const toNumber = (value: string | number) =>
-  typeof value === 'number' ? value : value.trim() === '' ? Number.NaN : Number(value)
-const PageNumber = Schema.Union([Schema.String, Schema.Number]).check(
-  Schema.makeFilter((value) => value === '' || Number.isFinite(toNumber(value)), { message: 'must be a number' }),
-)
-
 /** The list query as the service reads it: page numbers and published days checked, each failing for its own field. */
 const readListQuery = validateFields(
   Schema.Struct({
     ...ArticleQuery.fields,
-    limit: Schema.optional(PageNumber),
-    offset: Schema.optional(PageNumber),
+    ...pageFields,
     since: Schema.optional(Day),
     until: Schema.optional(Day),
   }),
 )
 
-/** Unset or blank takes `fallback`; otherwise floored and clamped to [`min`, `max`]. */
-const pageNumber = (value: string | number | undefined, fallback: number, min: number, max: number) =>
-  value === undefined || value === '' ? fallback : Math.min(max, Math.max(min, Math.floor(toNumber(value))))
-
 /** The UTC day after `day` (`2026-01-31` gives `2026-02-01`). */
 const nextDay = (day: string) => new Date(Date.parse(day) + 86_400_000).toISOString().slice(0, 10)
 
-/**
- * The Repository's selection for `query`: `limit` defaults to 20 within [1, 100], `offset` to 0 within [0, a SQLite
- * integer], and `until` includes its whole day.
- */
+/** The Repository's selection for `query`: a page of 20 by default, at most 100, and `until` includes its whole day. */
 const listSelection = (query: ArticleQuery) =>
   Effect.map(readListQuery(query), (q) => ({
     author: q.author,
@@ -87,8 +73,7 @@ const listSelection = (query: ArticleQuery) =>
     // Datetimes compare by time, so each day bound is its first instant in UTC.
     since: q.since && `${q.since}T00:00:00.000Z`,
     before: q.until && `${nextDay(q.until)}T00:00:00.000Z`,
-    limit: pageNumber(q.limit, 20, 1, 100),
-    offset: pageNumber(q.offset, 0, 0, Number.MAX_SAFE_INTEGER),
+    ...pageOf(q),
   }))
 
 // `/api/articles/feed` is the feed, so no article may take that slug.

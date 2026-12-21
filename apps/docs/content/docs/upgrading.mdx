@@ -5,6 +5,10 @@ description: What an app changes for each breaking change, newest first.
 
 This guide lists breaking changes and how to handle them, newest first.
 
+## Page a Repository's default list
+
+A Collection Controller's default list, from a `repository` without a `list` hook, now answers one page with the count of every row: `{ snippets, snippetsCount }`, 20 rows unless the query's `limit` asks for up to 100, after `offset`. A client that read every row from one answer follows `offset` until it has `snippetsCount` rows, or the Controller sets `page: { size, max }`. A Repository that is not one of `@sleekstack/model/server` adds `all({ limit, offset })` and `count()`.
+
 ## Read Services in Action Set methods
 
 Remove `dependencies` from `ActionSet` and `defineActionSet`. Read each Service with `yield*` inside the action that needs it. On a class, you can set `repository: CommentRepository` and replace `this.comments` with `this.repository`.

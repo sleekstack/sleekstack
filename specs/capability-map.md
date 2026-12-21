@@ -1,7 +1,7 @@
 # Capability map: data, API and admin completeness
 
 **Created**: 2026-12-17
-**Status**: Approved 2026-12-17 with the decisions below. Module specs are written and reviewed one at a time: [038](038-model-fields/spec.md), [039](039-model-constraints/spec.md), [040](040-migration-changes/spec.md), [041](041-query-operators/spec.md) and [042](042-model-relations/spec.md) are done.
+**Status**: Approved 2026-12-17 with the decisions below. Module specs are written and reviewed one at a time: [038](038-model-fields/spec.md), [039](039-model-constraints/spec.md), [040](040-migration-changes/spec.md), [041](041-query-operators/spec.md), [042](042-model-relations/spec.md) and [043](043-api-pagination/spec.md) are done.
 
 ## Objective
 
@@ -72,6 +72,7 @@ No current Conduit feature needs these. Each keeps an id and a start condition, 
 | --- | --- | --- |
 | `more-field-types` | Decimal, UUID, date only, time, duration and binary fields | A Conduit table needs one |
 | `more-aggregates` | Sum, min, max and average on a Repository, and get-or-create | A Conduit query needs one |
+| `cursor-pages` | Cursor pages for Collection Controllers and Repository reads | A Conduit list cannot stay correct with offset pages |
 | `mail-options` | Attachments, cc, bcc and reply-to | A Conduit mail needs one |
 | `api-versioning` | Several versions of one Controller | A second API version is planned |
 | `response-formats` | Negotiated formats besides JSON | A client needs one |

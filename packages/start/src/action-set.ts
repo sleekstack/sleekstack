@@ -3,6 +3,7 @@ import { type Context, Effect, Schema, SchemaIssue } from 'effect'
 import { Controller, type ControllerMethodShape, type Gen } from './class'
 import type { Method } from './controller'
 import { asEffect, type AsEffect } from './gen'
+import { defaultPage, type Page, type PageOptions, readPage } from './page'
 import { ResponseStatus } from './services'
 
 type Deps = NonNullable<Parameters<typeof Controller>[0]>
@@ -27,7 +28,8 @@ export interface ActionListPage<Row> {
  * The Controller lists with `all`, looks up with `get`, and writes with `create`, `update` and `delete`.
  */
 export interface ActionRepository {
-  all(): Effect.Effect<ReadonlyArray<any>, any, any>
+  all(options?: { readonly limit?: number; readonly offset?: number }): Effect.Effect<ReadonlyArray<any>, any, any>
+  count(): Effect.Effect<number, any, any>
   get(where: any): Effect.Effect<any, any, any>
   create(values: any): Effect.Effect<any, any, any>
   update(where: any, values: any): Effect.Effect<any, any, any>
@@ -80,6 +82,12 @@ export interface ActionSetOptions {
   readonly authorizeRecord?: (action: 'retrieve' | 'update' | 'destroy', record: any) => ActionResult
   /** A create or update body as the hook takes it: fail with the field errors to refuse it. */
   readonly validate?: { readonly create?: (body: any) => ActionResult; readonly update?: (body: any) => ActionResult }
+  /**
+   * How `list` pages: `size` rows unless the query's `limit` asks otherwise, at most `max` (20 and 100 by default). With
+   * it, the list hook gets `page`, read from the query's `limit` and `offset`; a value that is not a number is a decode
+   * failure at `query.limit` or `query.offset`. The default list of a `repository` always pages.
+   */
+  readonly page?: Partial<PageOptions>
   /** The rows of the collection, or a page of them with the count. */
   readonly list?: (ctx: any) => ActionResult<ReadonlyArray<any> | ActionListPage<any>>
   /** Saves a new row and returns it: the answer is 201. */
@@ -109,7 +117,9 @@ type LookupOf<C> = C extends { readonly lookup: infer L extends string } ? L : '
 type Encoded<Z extends ActionSerializer, K extends 'input' | 'partial'> = Z[K]['Encoded']
 /** The hooks a `repository` gives: each runs one of its default methods. */
 type RepositoryHooks<C, I, S> = {
-  readonly list: () => Effect.Effect<ReadonlyArray<RowOf<S>>, ErrorOf<S, 'all'>, I>
+  readonly list: (ctx: {
+    readonly page: Page
+  }) => Effect.Effect<ActionListPage<RowOf<S>>, ErrorOf<S, 'all'> | ErrorOf<S, 'count'>, I>
   readonly create: (ctx: { readonly body: unknown }) => Effect.Effect<RowOf<S>, ErrorOf<S, 'create'>, I>
   readonly record: (ctx: {
     readonly params: { readonly [P in LookupOf<C>]: P extends keyof RowOf<S> ? RowOf<S>[P] : string }
@@ -390,7 +400,11 @@ const resolve = (options: ControllerOptions) => {
         Effect.flatMap(r.get(where), (row) => (row === undefined ? Effect.fail(new NotFound()) : Effect.succeed(row))),
       )
     Object.assign(defaults, {
-      list: () => Effect.flatMap(repository, (r) => r.all()),
+      // A collection's default list is bounded: a page of it, ordered by its key, with the count of every row.
+      list: ({ page }: { readonly page: Page }) =>
+        Effect.flatMap(repository, (r) =>
+          Effect.all({ rows: r.all({ limit: page.limit, offset: page.offset }), count: r.count() }),
+        ),
       create: ({ body }: { readonly body: object }) => Effect.flatMap(repository, (r) => r.create(body)),
       record: ({ params }: { readonly params: Record<string, unknown> }) => found({ [key]: params[key] }),
       retrieve: ({ record }: { readonly record: unknown }) => Effect.succeed(record),
@@ -411,7 +425,9 @@ const resolve = (options: ControllerOptions) => {
         Effect.flatMap(repository, (r) => r.delete({ [key]: record[key] })),
     })
   }
-  return { ...defaults, ...options, serialize, validate: { ...defaults.validate, ...options.validate } }
+  // A repository's default list always pages, so it is bounded.
+  const paged = options.page !== undefined || (repository !== undefined && options.list === undefined)
+  return { ...defaults, ...options, serialize, paged, validate: { ...defaults.validate, ...options.validate } }
 }
 
 type ResolvedOptions = ReturnType<typeof resolve>
@@ -457,12 +473,15 @@ const actionsOf = (c: ResolvedOptions) => {
     })
   const actions: Partial<Record<ActionName, (ctx: any) => Fx>> = {}
   const { list, create, retrieve, update, destroy } = c
+  const pageOptions = { ...defaultPage, ...c.page }
   if (list)
     actions['list'] = (ctx) =>
       Effect.flatMap(
         Effect.andThen(
           authorize('list'),
-          asEffect(() => list(ctx)),
+          Effect.flatMap(c.paged ? readPage(ctx.query, pageOptions) : Effect.succeed(undefined), (page) =>
+            asEffect(() => list(page ? { ...ctx, page } : ctx)),
+          ),
         ),
         (found): Fx =>
           'rows' in found

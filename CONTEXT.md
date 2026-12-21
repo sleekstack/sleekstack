@@ -226,6 +226,10 @@ _Avoid_: Database constraint, read check
 Undoing the last applied Migration with its `down` export, which `make:migration` writes for each generated Migration (`sleekstack db:rollback`).
 _Avoid_: Revert, down migration (as a noun for the file)
 
+**Page**:
+One slice of a list: at most `limit` rows after skipping `offset`, read from a query by `readPage` or `pageOf` of `@sleekstack/start`. A Collection Controller's default list always answers one, with the count of every match.
+_Avoid_: Chunk, batch
+
 **Relation**:
 How a Model's rows relate to another table's rows, declared on its Repository (`one`, `many`, `through`) and loaded onto rows with `load` or `with`, one query per relation.
 _Avoid_: Association, join (a relation may load without one)

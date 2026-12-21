@@ -48,6 +48,7 @@ export { DecodeError, readBody } from './wire'
 export { accessors, Controller, Service } from './class'
 export type { Accessors, Call, ControllerFunctionsOf, ControllerMethodsOf, Gen } from './class'
 export { ActionSet, CollectionController, defineActionSet, DetailController } from './action-set'
+export { defaultPage, type Page, type PageOptions, pageFields, pageOf, readPage } from './page'
 export type {
   ActionClass,
   ActionControllerClass,
