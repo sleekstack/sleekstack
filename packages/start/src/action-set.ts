@@ -343,7 +343,49 @@ export interface ActionClass<C extends ActionSetOptions> {
   actions<T extends SharedClass>(this: T): ClassSet<T>['actions']
   collection<T extends SharedClass>(this: T): ClassSet<T>['collection']
   detail<T extends SharedClass>(this: T): ClassSet<T>['detail']
+  /**
+   * A Controller for an extra action at a route of its own, such as `/articles/:slug/favorite`: each HTTP method runs
+   * the named method of the subclass, after the `authorize` checks with that method's name, and answers its result
+   * serialized in the one-record envelope (`{ article }`).
+   */
+  route<T extends SharedClass, const M extends Partial<Record<Method, keyof InstanceType<T> & string>>>(
+    this: T,
+    methods: M,
+  ): ActionRouteClass<RouteMethods<T, M>, M>
   new (provided: RepositoryOf<C>): RepositoryOf<C>
+}
+
+/** The Controller class `route(methods)` returns: its metadata names the action each HTTP method runs. */
+export interface ActionRouteClass<M, Actions> {
+  new (): M & {
+    readonly '~sleekstack/action-controller': {
+      readonly scope: 'route'
+      readonly methods: M
+      readonly dependencies: {}
+      readonly actions: Actions
+    }
+  }
+  /** As `Controller(...)`'s: the generated entry runs a method through it. */
+  readonly run: <T extends abstract new (...args: any) => any>(
+    this: T,
+    method: Extract<keyof ControllerMethodShape<InstanceType<T>>, Method>,
+  ) => (input: any) => Effect.Effect<unknown, unknown, unknown>
+}
+
+type ClassResolved<T extends SharedClass> = ResolvedActionSet<ClassOptions<T['options'], InstanceType<T>>>
+/** The HTTP methods `route(methods)` serves: each takes its action method's input and answers its record. */
+type RouteMethods<T extends SharedClass, M> = {
+  readonly [H in keyof M]: M[H] extends keyof InstanceType<T>
+    ? InstanceType<T>[M[H]] extends (input: infer I) => infer G
+      ? (
+          input: I,
+        ) => Gen<
+          OneAnswer<ClassResolved<T>>,
+          E<G> | SE<ClassResolved<T>> | PE<ClassResolved<T>>,
+          R<G> | SR<ClassResolved<T>> | PR<ClassResolved<T>> | RepositoryId<T['options']>
+        >
+      : never
+    : never
 }
 
 /** Extend this base and call `collection()`, `detail()` or `actions()` on the subclass. */
@@ -360,6 +402,42 @@ export const ActionSet = <const C extends ActionSetOptions>(
     }
     static detail() {
       return sharedSet(this).detail
+    }
+    static route(this: SharedClass, methods: Partial<Record<Method, string>>) {
+      const Class = this
+      const resolved = resolve(classOptions(Class))
+      const { repository } = Class.options
+      const serialize = (row: unknown): Fx =>
+        resolved.serialize.constructor === GeneratorFunction
+          ? asEffect(() => resolved.serialize(row) as Gen<unknown, any, any>)
+          : Effect.suspend(() => {
+              const value = resolved.serialize(row)
+              return Effect.isEffect(value) ? value : Effect.succeed(value)
+            })
+      const authorize = (action: string) =>
+        Effect.gen(function* () {
+          for (const Policy of resolved.policies ?? []) {
+            const check = new Policy()
+            if (check.authorize) yield* asEffect(() => check.authorize!(action as ActionName))
+          }
+          if (resolved.authorize) yield* asEffect(() => resolved.authorize!(action as ActionName))
+        })
+      class ActionRoute extends Controller() {}
+      for (const [http, name] of Object.entries(methods)) {
+        const action = Class.prototype[name as keyof object] as unknown
+        if (typeof action !== 'function') throw new Error(`The Action Set has no method "${name}" for ${http}`)
+        Object.defineProperty(ActionRoute.prototype, http, {
+          configurable: true,
+          writable: true,
+          value: function* (input: unknown) {
+            yield* authorize(name)
+            const services = repository ? { repository: yield* repository } : {}
+            const result = yield* asEffect(() => (action as Function).call(new Class(services), input))
+            return { [resolved.name[0]]: yield* serialize(result) }
+          },
+        })
+      }
+      return ActionRoute
     }
     constructor(provided: RepositoryOf<C>) {
       Object.assign(this, provided)

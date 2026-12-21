@@ -63,6 +63,7 @@ export {
 export type {
   ActionClass,
   ActionControllerClass,
+  ActionRouteClass,
   ActionHandlers,
   ActionListPage,
   ActionName,

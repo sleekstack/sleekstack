@@ -48,6 +48,14 @@ Standalone `CollectionController` and `DetailController` definitions can still d
 
 Conduit's `Comments` Action Set returns joined rows from `list` and `create`. Its `serializer` callback adds the public author profile to each comment.
 
+### Actions with routes of their own
+
+An action that is neither a list nor a record operation, such as favoriting an article, is a method of the Action Set too, served at a route of its own: `ArticleActions.route({ POST: 'favorite', DELETE: 'unfavorite' })` is the base of the route file's class. Each HTTP method runs the named method with the request's `params`, `query` and `body`, after the Policies' `authorize` checks with the method's name, and answers its result in the one-record envelope (`{ article }`). The method's JSDoc is its operation's summary. Conduit's favorite route is one:
+
+<include>../../../realworld/modules/articles/services/article-actions.ts</include>
+
+<include>../../../realworld/app/api/articles/[slug]/favorite/route.ts</include>
+
 ### Action Set Policies
 
 `policies` lists classes with no constructor arguments. Each action gets fresh instances. The Action Set runs `authorize(action)` in order before validation or lookup. For a detail action, it then calls `record` and runs `authorizeRecord(action, record)` on the same instances. A record check requires a lookup. It does not filter list results.

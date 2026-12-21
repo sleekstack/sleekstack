@@ -43,7 +43,7 @@ const ACTION_CONTROLLER_BRAND = `start/action-set#${ACTION_CONTROLLER}`
 /** Map each inherited Controller Method to the hook that supplies its OpenAPI summary. */
 const METHOD_ACTIONS: Readonly<Record<string, Partial<Record<ControllerMethodName, string>>>> = {
   collection: { GET: 'list', POST: 'create' },
-  detail: { GET: 'retrieve', PUT: 'update', DELETE: 'destroy' },
+  detail: { GET: 'retrieve', PUT: 'update', PATCH: 'update', DELETE: 'destroy' },
 }
 /** The services `start` provides to every call (`RequestServices` of `@sleekstack/start`). */
 const REQUEST_SERVICES: ReadonlySet<string> = new Set(
@@ -103,7 +103,7 @@ const definitionOf = (
   if (ts.isObjectLiteralExpression(e)) return e
   if (ts.isCallExpression(e)) {
     const callee = unwrap(e.expression)
-    if (ts.isPropertyAccessExpression(callee) && (callee.name.text === 'collection' || callee.name.text === 'detail'))
+    if (ts.isPropertyAccessExpression(callee) && ['collection', 'detail', 'route'].includes(callee.name.text))
       return definitionOf(callee.expression, checker, seen)
     return e.arguments[0] && definitionOf(e.arguments[0], checker, seen)
   }
@@ -505,7 +505,19 @@ export function analyzeControllers(opts: {
     const definition = actionBase && definitionOf(actionBase, checker)
     const scope = actionMetadata?.getProperty('scope')
     const scopeType = scope && checker.getTypeOfSymbol(scope)
-    const endpoints = scopeType?.isStringLiteral() ? METHOD_ACTIONS[scopeType.value] : undefined
+    // A `route(methods)` names its own action per HTTP method, in its metadata's `actions`.
+    const routed = actionMetadata?.getProperty('actions')
+    const endpoints =
+      scopeType?.isStringLiteral() && scopeType.value === 'route' && routed
+        ? Object.fromEntries(
+            checker.getPropertiesOfType(checker.getTypeOfSymbol(routed)).flatMap((p) => {
+              const t = checker.getTypeOfSymbol(p)
+              return t.isStringLiteral() ? [[p.name, t.value]] : []
+            }),
+          )
+        : scopeType?.isStringLiteral()
+          ? METHOD_ACTIONS[scopeType.value]
+          : undefined
     const projected = actionMetadata?.getProperty('methods')
     const actionMethods = projected && checker.getTypeOfSymbol(projected)
     for (const name of METHODS) {

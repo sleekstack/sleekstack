@@ -1303,7 +1303,7 @@ describe('OpenAPI', () => {
     expect([response.status, doc.openapi]).toEqual([200, '3.1.0'])
     expect(Object.keys(doc.paths)).toEqual(expect.arrayContaining(['/api/articles/{slug}', '/api/users/login']))
     expect(Object.keys(doc.paths).some((p) => !p.startsWith('/api/'))).toBe(false)
-    expect(Object.keys(doc.paths['/api/articles/{slug}']!)).toEqual(['get', 'put', 'delete'])
+    expect(Object.keys(doc.paths['/api/articles/{slug}']!)).toEqual(['get', 'put', 'patch', 'delete'])
     const login = doc.paths['/api/users/login']!.post
     expect(login.requestBody.content['application/json'].schema.required).toEqual(['user'])
     expect(login.responses['200'].content['application/json'].schema).toMatchObject({ required: ['user'] })

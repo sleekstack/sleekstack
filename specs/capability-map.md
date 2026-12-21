@@ -1,7 +1,7 @@
 # Capability map: data, API and admin completeness
 
 **Created**: 2026-12-17
-**Status**: Approved 2026-12-17 with the decisions below. Module specs are written and reviewed one at a time: [038](038-model-fields/spec.md), [039](039-model-constraints/spec.md), [040](040-migration-changes/spec.md), [041](041-query-operators/spec.md), [042](042-model-relations/spec.md), [043](043-api-pagination/spec.md), [044](044-api-filters/spec.md), [048](048-auth-accounts/spec.md), [049](049-cli-tools/spec.md), [051](051-http-delivery/spec.md) and [052](052-site-feed/spec.md) are done; [045](045-api-actions/spec.md) and [047](047-api-docs/spec.md) are partly done.
+**Status**: Approved 2026-12-17 with the decisions below. Module specs are written and reviewed one at a time: [038](038-model-fields/spec.md), [039](039-model-constraints/spec.md), [040](040-migration-changes/spec.md), [041](041-query-operators/spec.md), [042](042-model-relations/spec.md), [043](043-api-pagination/spec.md), [044](044-api-filters/spec.md), [045](045-api-actions/spec.md), [048](048-auth-accounts/spec.md), [049](049-cli-tools/spec.md), [051](051-http-delivery/spec.md) and [052](052-site-feed/spec.md) are done; [047](047-api-docs/spec.md) is partly done.
 
 ## Objective
 

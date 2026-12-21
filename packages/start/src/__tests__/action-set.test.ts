@@ -4,6 +4,7 @@ import { Context, Data, Effect, Exit, Layer, Schema } from 'effect'
 import { expect, expectTypeOf, it } from 'vitest'
 import * as start from '../index'
 import {
+  type ActionName,
   ActionSet,
   CollectionController,
   type ControllerMethodsOf,
@@ -536,4 +537,35 @@ it('keeps the Serializer validating an update when the definition replaces only 
   snippetRows.clear()
   expectTypeOf<Parameters<typeof snippets.actions.update>[0]['body']>().toEqualTypeOf<{ readonly title?: string }>()
   expectTypeOf<Parameters<typeof snippets.actions.create>[0]['body']>().toEqualTypeOf<{ readonly title: string }>()
+})
+
+it('serves an extra action at a route of its own, through the policies and the record envelope', async () => {
+  const seen: Array<string> = []
+  class Audit {
+    authorize(action: ActionName) {
+      return Effect.sync(() => void seen.push(action))
+    }
+  }
+  class Stars extends ActionSet({
+    name: ['snippet', 'snippets'],
+    serializer: (row: SnippetRow) => ({ ...row, starred: true }),
+    policies: [Audit],
+  }) {
+    *star({ params }: { readonly params: { readonly id: number } }) {
+      return { id: params.id, title: 't', code: 'c' }
+    }
+    *unstar({ params }: { readonly params: { readonly id: number } }) {
+      return yield* Effect.succeed({ id: params.id, title: 't', code: 'c' })
+    }
+  }
+  const Star = class extends Stars.route({ POST: 'star', DELETE: 'unstar' }) {}
+  expect(await respond(Star.run('POST')({ params: { id: 3 } }))).toEqual(
+    Exit.succeed({ snippet: { id: 3, title: 't', code: 'c', starred: true } }),
+  )
+  expect(await respond(Star.run('DELETE')({ params: { id: 3 } }))).toMatchObject({ _tag: 'Success' })
+  expect(seen).toEqual(['star', 'unstar'])
+  type Methods = ControllerMethodsOf<typeof Star>
+  expectTypeOf<keyof Methods>().toEqualTypeOf<'POST' | 'DELETE'>()
+  expectTypeOf<Parameters<Methods['POST']>[0]>().toEqualTypeOf<{ readonly params: { readonly id: number } }>()
+  expect(() => Stars.route({ POST: 'missing' as never })).toThrow('no method "missing"')
 })

@@ -122,6 +122,24 @@ it('marks the operations that need a token in the OpenAPI document and its reade
   expect(html.split('<code>POST /api/articles</code>')[1]!.split('</section>')[0]).toContain('Needs Token.')
 })
 
+it('serves favoriting as an action of the articles Action Set, and PATCH as a partial update', async () => {
+  const token = await register('patcher')
+  await api('POST', 'articles', { token, body: { article: { title: 'Patch me', description: 'd', body: 'b' } } })
+  const patched = await api('PATCH', 'articles/patch-me', { token, body: { article: { body: 'changed' } } })
+  expect(patched).toMatchObject({
+    status: 200,
+    body: { article: { slug: 'patch-me', description: 'd', body: 'changed' } },
+  })
+  const favorited = await api('POST', 'articles/patch-me/favorite', { token })
+  expect(favorited).toMatchObject({ status: 200, body: { article: { favorited: true, favoritesCount: 1 } } })
+  const { body: doc } = await api('GET', 'openapi.json')
+  expect(doc.paths['/api/articles/{slug}/favorite'].post.summary).toBe('The viewer favorites the article at `slug`.')
+  expect(doc.paths['/api/articles/{slug}/favorite'].delete.summary).toBe(
+    'The viewer unfavorites the article at `slug`.',
+  )
+  expect(doc.paths['/api/articles/{slug}']).toHaveProperty('patch')
+})
+
 it('resolves every local $ref in the Conduit OpenAPI document', async () => {
   const { status, body: doc } = await api('GET', 'openapi.json')
   expect(status).toBe(200)
@@ -447,7 +465,7 @@ describe('auth and request errors', () => {
   it('an unknown route or method under /api/ is 404; other paths pass on', async () => {
     for (const [method, path] of [
       ['GET', 'nope'],
-      ['PATCH', 'user'],
+      ['DELETE', 'user'],
       ['GET', 'articles/%E0%A4%A/comments'],
     ] as const)
       expect(await api(method, path)).toEqual({ status: 404, body: { errors: { body: ['not found'] } } })
@@ -464,7 +482,7 @@ describe('auth and request errors', () => {
     for (const [method, path] of [
       ['GET', ''],
       ['GET', 'nope'],
-      ['PATCH', 'user'],
+      ['DELETE', 'user'],
       ['GET', 'articles/%E0%A4%A/comments'],
     ] as const)
       expect(await api(method, path, { auth: 'Token bad.token.here' })).toEqual({
