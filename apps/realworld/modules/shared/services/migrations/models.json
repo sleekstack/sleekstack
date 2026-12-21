@@ -37,6 +37,10 @@
       "weekly_digest": {
         "type": "boolean",
         "default": true
+      },
+      "roles": {
+        "type": "json",
+        "default": "[]"
       }
     },
     "primaryKey": ["id"]

@@ -1,4 +1,4 @@
-import { Config, ConfigProvider, Effect, Layer, Option, Redacted, Result } from 'effect'
+import { Config, ConfigProvider, Effect, Layer, Option, Redacted, Result, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
 import {
@@ -6,7 +6,10 @@ import {
   authSecret,
   authorize,
   Forbidden,
+  grants,
   hashPassword,
+  needsRehash,
+  passwordRule,
   policy,
   signOneTime,
   signToken,
@@ -27,6 +30,52 @@ describe('passwords', () => {
     expect(await run(verifyPassword('secret123', stored))).toBe(true)
     expect(await run(verifyPassword('secret124', stored))).toBe(false)
     expect(await run(verifyPassword('secret123', 'plain'))).toBe(false)
+  })
+
+  it('stores the cost, still verifies the older format, and says when a hash needs remaking', async () => {
+    const stored = await run(hashPassword('secret123'))
+    const [, cost, salt, key] = stored.split('$')
+    expect(cost).toBe('16384')
+    // The format before the cost was stored: the same key, made at the default cost.
+    const legacy = `scrypt$${salt}$${key}`
+    expect(await run(verifyPassword('secret123', legacy))).toBe(true)
+    expect([needsRehash(legacy), needsRehash(stored), needsRehash(stored, { cost: 32_768 })]).toEqual([
+      true,
+      false,
+      true,
+    ])
+    const stronger = await run(hashPassword('secret123', { cost: 32_768 }))
+    expect([await run(verifyPassword('secret123', stronger)), needsRehash(stronger, { cost: 32_768 })]).toEqual([
+      true,
+      false,
+    ])
+    for (const bad of ['scrypt$3$a$b', 'scrypt$x$a$b', 'scrypt$16384$a$b$c', 'bcrypt$a$b']) {
+      expect(await run(verifyPassword('secret123', bad))).toBe(false)
+      expect(needsRehash(bad)).toBe(true)
+    }
+  })
+
+  it('checks opt-in password rules, each with its own message', () => {
+    const rule = passwordRule({ min: 8, max: 12 })
+    const errors = (value: string) => {
+      const result = Schema.decodeUnknownResult(rule)(value)
+      return Result.isFailure(result) ? String(result.failure) : 'ok'
+    }
+    expect(errors('long enough')).toBe('ok')
+    expect(errors('short')).toContain('must be at least 8 characters')
+    expect(errors('far too long here')).toContain('must be at most 12 characters')
+    expect(Schema.decodeUnknownSync(passwordRule())('')).toBe('')
+  })
+})
+
+describe('grants', () => {
+  it("answers whether any of an account's roles has a grant", () => {
+    const access = grants({ moderator: ['comments.delete'], editor: ['articles.edit', 'comments.delete'] })
+    expect(access.has(['moderator'], 'comments.delete')).toBe(true)
+    expect(access.has(['editor'], 'articles.edit')).toBe(true)
+    expect(access.has(['moderator'], 'articles.edit')).toBe(false)
+    expect(access.has([], 'comments.delete')).toBe(false)
+    expect(access.has(['toString', 'admin'], 'comments.delete')).toBe(false)
   })
 })
 

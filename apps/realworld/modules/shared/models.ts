@@ -19,6 +19,8 @@ export class UserModel extends Model<UserModel>()('users', {
   emailVerifiedAt: field.text({ null: true }),
   sessionEpoch: field.integer({ default: 0 }),
   weeklyDigest: field.boolean({ default: true }),
+  // The roles an account holds; `access` in the identity module says what each may do.
+  roles: field.json(Schema.Array(Schema.Literals(['moderator'])), { default: [] }),
 }) {}
 
 export class FollowModel extends Model<FollowModel>()(

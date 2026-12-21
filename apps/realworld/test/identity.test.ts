@@ -130,6 +130,24 @@ describe('avatar ownership', () => {
 })
 
 describe('register and login', () => {
+  it('replaces a hash made with older settings at the next login, without ending a session', async () => {
+    const result = await run(function* () {
+      const user = yield* register(alice)
+      const db = yield* Db
+      const [{ password_hash: stored }] = yield* db<{ password_hash: string }>`SELECT password_hash FROM users`
+      // The format before the cost was stored: the same key at the default cost.
+      const [, , salt, key] = stored.split('$')
+      yield* db`UPDATE users SET password_hash = ${`scrypt$${salt}$${key}`}`
+      const signedIn = yield* login({ email: alice.email, password: alice.password })
+      const [{ password_hash: rehashed }] = yield* db<{ password_hash: string }>`SELECT password_hash FROM users`
+      const again = yield* login({ email: alice.email, password: alice.password })
+      return { signedIn, rehashed, again, current: yield* actingAs(user.token)(currentUser) }
+    })
+    expect(result.rehashed).toMatch(/^scrypt\$16384\$/)
+    expect(result.again.username).toBe('alice')
+    expect(result.current.username).toBe('alice')
+  })
+
   it('registers, signs in by email in any case, and the token resolves to the user', async () => {
     const [registered, signedIn, current] = await run(function* () {
       const user = yield* register(alice)

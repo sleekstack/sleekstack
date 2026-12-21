@@ -208,7 +208,7 @@ The [capability map](specs/capability-map.md) holds each item's Conduit acceptan
 | 12.8 | `api-actions` | `PATCH`, extra actions, one declaration for an Action Set's routes, Rate limits per action | None | partly done: [045](specs/045-api-actions/quickstart.md#verification-record), `PATCH` and per-action Rate limits; extra actions remain |
 | 12.9 | `nested-writes` | Related rows validated and saved with their parent | 12.5, 12.8 | planned |
 | 12.10 | `api-docs` | Authentication schemes, and sending a request from the reference | None | partly done: [047](specs/047-api-docs/quickstart.md#verification-record), authentication schemes; sending a request from the reader remains |
-| 12.11 | `auth-accounts` | Account fields, roles with stored grants, opt-in password rules, rehashing | 12.3 | planned |
+| 12.11 | `auth-accounts` | Account fields, roles with stored grants, opt-in password rules, rehashing | 12.3 | done: [048](specs/048-auth-accounts/quickstart.md#verification-record) |
 | 12.12 | `cli-tools` | An app's own commands, a shell, export and load of rows | 12.11 | planned |
 | 12.13 | `admin` | Generated lists, forms and bulk actions over chosen Models | 12.5, 12.7, 12.8, 12.11 | planned |
 | 12.14 | `http-delivery` | Compression and conditional requests | None | done: [051](specs/051-http-delivery/quickstart.md#verification-record) |

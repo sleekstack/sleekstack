@@ -91,6 +91,22 @@ describe('comments', () => {
     })
   })
 
+  it("lets a moderator delete anyone's comment, and no other reader", async () => {
+    const [refused, left] = await run(function* () {
+      const { alice, first } = yield* seeded()
+      const carol = yield* user('carol')
+      const mod = yield* user('mod')
+      const db = yield* Db
+      yield* db`UPDATE users SET roles = ${'["moderator"]'} WHERE username = 'mod'`
+      const refused = yield* Effect.flip(carol(destroy({ params: { ...params, id: first.id } })))
+      yield* Effect.flip(alice(destroy({ params: { ...params, id: first.id } })))
+      yield* mod(destroy({ params: { ...params, id: first.id } }))
+      return [refused, yield* anon(list({ params }))] as const
+    })
+    expect(refused).toMatchObject({ _tag: 'Forbidden' })
+    expect(left).toEqual([])
+  })
+
   it('lets the author delete their comment', async () => {
     const left = await run(function* () {
       const { bob, first } = yield* seeded()

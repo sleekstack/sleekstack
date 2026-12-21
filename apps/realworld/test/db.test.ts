@@ -38,6 +38,7 @@ it('creates the data directory, and keeps its rows on a second boot, which runs 
     { migration_id: 8, name: 'model_fields' },
     { migration_id: 9, name: 'foreign_key_indexes' },
     { migration_id: 10, name: 'article_dates' },
+    { migration_id: 11, name: 'account_roles' },
   ])
 })
 

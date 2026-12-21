@@ -3,10 +3,11 @@ import { Context, type Effect, type Option } from 'effect'
 import type { NotFound, Unauthorized } from '../../../errors'
 import type { Account, Profile } from './record'
 
-/** A signed-in viewer: their user id and the token they presented. */
+/** A signed-in viewer: their user id, the token they presented, and the roles their account holds. */
 export interface SignedIn {
   readonly id: number
   readonly token: string
+  readonly roles: ReadonlyArray<string>
 }
 
 /** Who is making the request, resolved once per request from its token; `None` is anonymous. */

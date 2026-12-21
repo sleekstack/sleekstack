@@ -27,9 +27,10 @@ it('migrates, seeds once, starts fresh, and lists the schedules and routes', { t
   })
   // The status and the rollback build Db without migrating; 0009 has no `down`, so it stays.
   const status = await cli('db:status')
-  expect(status.out.at(-1)).toBe('applied  0010_article_dates')
+  expect(status.out.at(-1)).toBe('applied  0011_account_roles')
+  expect(await cli('db:rollback')).toEqual({ code: 0, out: ['rolled back 0011_account_roles'] })
   expect(await cli('db:rollback')).toEqual({ code: 0, out: ['rolled back 0010_article_dates'] })
-  expect((await cli('db:status')).out.at(-1)).toBe('pending  0010_article_dates')
+  expect((await cli('db:status')).out.slice(-2)).toEqual(['pending  0010_article_dates', 'pending  0011_account_roles'])
   expect(await cli('db:rollback')).toEqual({
     code: 1,
     out: ['db:rollback: 0009_foreign_key_indexes has no down Migration'],

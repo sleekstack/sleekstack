@@ -60,11 +60,13 @@ for (const [dialect, url] of [
           { type: dialect === 'Postgres' ? 'timestamp(3) with time zone' : 'text' },
         ])
 
+        // Later Migrations roll back first.
+        expect(await on(rollback(migrations, downs), {})).toBe('0011_account_roles')
         expect(await on(rollback(migrations, downs), {})).toBe('0010_article_dates')
         expect(await on(columnType, {})).toEqual([{ type: 'text' }])
         expect(await on(dates, {})).toEqual(before)
         const status = await on(migrationStatus(migrations), {})
-        expect(status.filter((m) => !m.applied).map((m) => m.id)).toEqual(['0010_article_dates'])
+        expect(status.filter((m) => !m.applied).map((m) => m.id)).toEqual(['0010_article_dates', '0011_account_roles'])
       })
     })
 
@@ -75,7 +77,7 @@ for (const [dialect, url] of [
         await on(seed('not a date'))
         await expect(on(Effect.void, migrations)).rejects.toThrow()
         const status = await on(migrationStatus(migrations), {})
-        expect(status.filter((m) => !m.applied).map((m) => m.id)).toEqual(['0010_article_dates'])
+        expect(status.filter((m) => !m.applied).map((m) => m.id)).toEqual(['0010_article_dates', '0011_account_roles'])
         expect((await on(dates, {}))[1]?.created_at).toBe('not a date')
       })
     })

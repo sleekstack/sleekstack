@@ -1,5 +1,5 @@
 import { type SqlError, transaction, unique } from '@sleekstack/db'
-import { type AuthSecret, hashPassword, signToken, verifyPassword, verifyToken } from '@sleekstack/auth'
+import { type AuthSecret, hashPassword, needsRehash, signToken, verifyPassword, verifyToken } from '@sleekstack/auth'
 import { rateLimit, TooManyRequests } from '@sleekstack/cache'
 import { publish } from '@sleekstack/events'
 import { clientAddress, type FormFeedback, Service } from '@sleekstack/start'
@@ -149,6 +149,14 @@ export class Identity extends Service<Identity>()('realworld/server/Identity', {
       ? yield* verifyPassword(input.password, row.passwordHash)
       : yield* hashPassword(input.password).pipe(Effect.as(false))
     if (!row || !ok) return yield* WRONG_LOGIN
+    // A hash made with older settings is replaced now, while the password is known. Only the hash changes, and only
+    // if it is still the one checked, so no session ends and a concurrent password change wins.
+    if (needsRehash(row.passwordHash)) {
+      const fresh = yield* hashPassword(input.password)
+      yield* this.users
+        .update({ id: row.id, passwordHash: row.passwordHash }, { passwordHash: fresh })
+        .pipe(Effect.orDie)
+    }
     return toUser(row, yield* signed(row))
   }
 
@@ -272,6 +280,6 @@ export const ViewerLive = (token: string | undefined) =>
           const subject = subjectOf(yield* Effect.mapError(verifyToken(token), () => new Unauthorized()))
           const row = subject && (yield* (yield* UserRepository).byId(subject.id).pipe(Effect.orDie))
           if (!row || row.sessionEpoch !== subject.epoch) return yield* new Unauthorized()
-          return Option.some({ id: row.id, token })
+          return Option.some({ id: row.id, token, roles: row.roles })
         }),
   )

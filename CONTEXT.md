@@ -234,6 +234,10 @@ _Avoid_: Chunk, batch
 The fields a list is ordered by, from a query's `ordering` (`createdAt`, `-createdAt`), each one the Collection Controller declares in `ordering`; `readOrdering` of `@sleekstack/start` reads it.
 _Avoid_: Sort (as the query parameter)
 
+**Role**:
+A name an account holds, such as `moderator`, stored with the account; `grants` of `@sleekstack/auth` declares what each role may do, and a Policy asks.
+_Avoid_: Group, permission (a grant is what a role may do)
+
 **Relation**:
 How a Model's rows relate to another table's rows, declared on its Repository (`one`, `many`, `through`) and loaded onto rows with `load` or `with`, one query per relation.
 _Avoid_: Association, join (a relation may load without one)

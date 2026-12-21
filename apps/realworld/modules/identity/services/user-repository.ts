@@ -4,7 +4,7 @@ import { type Selectable, sql } from 'kysely'
 import { Account } from '../domain/record'
 import { models, type Tables, UserModel } from '../../shared/models'
 
-const accountFields = ['id', 'sessionEpoch', ...Struct.keys(Account.fields)] as const
+const accountFields = ['id', 'sessionEpoch', 'roles', ...Struct.keys(Account.fields)] as const
 const userFields = [...accountFields, 'passwordHash'] as const
 const contactFields = ['email', 'username'] as const
 const resetFields = [...contactFields, 'passwordHash'] as const

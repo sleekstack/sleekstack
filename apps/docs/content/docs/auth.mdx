@@ -7,7 +7,9 @@ description: Passwords, signed tokens and the session cookie, with @sleekstack/a
 
 | Export                          | What it does                                                                                     |
 | ------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `hashPassword`, `verifyPassword` | A salted scrypt hash, and a constant-time check against it                                      |
+| `hashPassword`, `verifyPassword` | A salted scrypt hash at a stored `cost`, and a constant-time check against it                  |
+| `needsRehash`, `passwordRule`   | Whether a stored hash was made with older settings; opt-in length rules for a new password       |
+| `grants`                        | What each role may do, by grant name, for Policies to ask                                        |
 | `signToken`, `verifyToken`      | A JWT (HS256) naming a user id, valid for a `ttl` (30 days); a bad or expired one is `InvalidToken` |
 | `AuthSecret`, `authSecret`      | The signing secret, read from a [Config](/docs/config); a production boot without it fails       |
 | `session(name)`                 | The session cookie: `token`, `start(token)` (`HttpOnly`, `SameSite=Lax`, `Secure` over https) and `end` |
@@ -38,11 +40,23 @@ The epoch is a column of the users table:
 
 <include>../../../realworld/modules/shared/services/migrations/0005_session_epoch.ts</include>
 
+### Rehashing and password rules
+
+A stored hash names its cost, `scrypt$<cost>$<salt>$<key>`, so raising `hashPassword(password, { cost })` later leaves every old hash still checkable. `needsRehash(stored, { cost })` says whether a hash was made otherwise, in the older format without a cost or at another one. After a successful sign-in, while the password is known, the app hashes it again and stores the new hash only if the old one is still there: Conduit's login does, and changes no session epoch, so no device is signed out.
+
+`passwordRule({ min, max })` is a password's Schema with length rules, each with its own message, for a registration or a password change. Rules are opt-in: Conduit keeps none, as RealWorld sets no minimum.
+
 ## Policies
 
 Who may change what is written once, as a policy per kind of resource: `policy<Viewer, Resource>()(rules)` takes one rule per action, and `policy.can(viewer, action, resource)` answers it. `authorize(policy, viewer, action, resource)` fails with `Forbidden` (naming the action) when the rule says no. The app keeps a policy beside each service:
 
 <include>../../../realworld/modules/articles/services/policy.ts</include>
+
+An account's roles, and what each may do, add to a rule. `grants({ moderator: ['comments.delete'] })` declares the grants of each role in code; the account stores the names of its roles, Conduit in a JSON `roles` field of `UserModel`; `has(roles, grant)` answers whether any of them grants it. A role the declaration does not name grants nothing. Conduit's viewer carries the account's roles, and its comment policy lets the author or a moderator delete a comment:
+
+<include>../../../realworld/modules/identity/services/access.ts</include>
+
+<include>../../../realworld/modules/comments/services/policy.ts</include>
 
 The `Comments` Action Set maps `Forbidden` to the app's error when it checks the policy. REST and RPC both use this check:
 
