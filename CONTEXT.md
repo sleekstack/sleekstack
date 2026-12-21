@@ -226,6 +226,10 @@ _Avoid_: Database constraint, read check
 Undoing the last applied Migration with its `down` export, which `make:migration` writes for each generated Migration (`sleekstack db:rollback`).
 _Avoid_: Revert, down migration (as a noun for the file)
 
+**Relation**:
+How a Model's rows relate to another table's rows, declared on its Repository (`one`, `many`, `through`) and loaded onto rows with `load` or `with`, one query per relation.
+_Avoid_: Association, join (a relation may load without one)
+
 **Index**:
 A named index of a Model's table, declared in the Model's `indexes` with its fields and directions, unique or not. `sleekstack make:migration` writes it, and adds one for each foreign key no other index or the primary key starts with.
 _Avoid_: Key (for a non-unique index)

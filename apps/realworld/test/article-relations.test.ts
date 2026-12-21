@@ -8,7 +8,7 @@ import { actingAs } from './support'
 
 for (const [name, url] of articleDatabases) {
   for (const distribution of ['shared', 'distinct'] as const) {
-    it.skipIf(!url)(`${name} ${distribution} authors: full relations in two reads`, async () => {
+    it.skipIf(!url)(`${name} ${distribution} authors: full relations in four reads`, async () => {
       await runArticles(url!)(
         Effect.gen(function* () {
           const db = yield* Db
@@ -54,7 +54,8 @@ for (const [name, url] of articleDatabases) {
             expect(
               page.articles.map(({ slug, author, tagList }) => ({ slug, username: author.username, tagList })),
             ).toEqual(expected.slice(offset, offset + limit))
-            expect(statements, `${name}/${distribution}/${limit}/${offset}`).toBe(2)
+            // The page and its count, then one query per relation: none for an empty page.
+            expect(statements, `${name}/${distribution}/${limit}/${offset}`).toBe(page.articles.length ? 4 : 2)
           }
         }),
       )

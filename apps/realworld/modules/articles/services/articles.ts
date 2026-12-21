@@ -30,7 +30,7 @@ import { ProfileSerializer, Viewer } from '../../identity'
 
 import { Db } from '../../shared/services/db'
 import { requireViewer } from '../../identity/services/identity'
-import { ArticleRepository, type ArticleRow as Row } from './article-repository'
+import { ArticleRepository, type ArticleRow as Row, type LoadedArticle as Loaded } from './article-repository'
 import { ArticleTagRepository } from './article-tag-repository'
 import { FavoriteRepository } from './favorite-repository'
 import { TagRepository } from './tag-repository'
@@ -43,12 +43,12 @@ import { PruneTags } from './prune-tags'
 /** The viewer's id for SQL, or null (which matches no favorite or follow) when anonymous. */
 export const viewerId = Effect.map(Viewer, (viewer) => Option.getOrNull(Option.map(viewer, (v) => v.id)))
 
-const serialize = (row: Row) =>
+const serialize = (row: Loaded) =>
   ArticleSerializer.serialize(row, {
-    tagList: (JSON.parse(row.tags) as string[]).sort(),
+    tagList: row.tags.map((tag) => tag.name).sort(),
     favorited: Boolean(row.favorited),
     favoritesCount: row.favoritesCount,
-    author: ProfileSerializer.serialize(row, { following: Boolean(row.following) }),
+    author: ProfileSerializer.serialize(row.author!, { following: Boolean(row.following) }),
   }) satisfies Article
 
 const toNumber = (value: string | number) =>
@@ -140,10 +140,16 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
   jobs: Jobs,
   storage: Storage,
 }) {
+  /** `rows` with each article's author and tags: two queries, whatever the number of rows. */
+  private loaded(rows: ReadonlyArray<Row>) {
+    return this.articles.load(rows, ['author', 'tags']).pipe(Effect.orDie)
+  }
+
   private *published(slug: string) {
-    const [row] = yield* this.articles
+    const rows = yield* this.articles
       .selectArticles(yield* viewerId, { slug, limit: 1, offset: 0 })
       .rows.pipe(Effect.orDie)
+    const [row] = yield* this.loaded(rows)
     return row ?? (yield* new NotFound({ resource: 'article' }))
   }
 
@@ -164,7 +170,7 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
   }
 
   /** The Model computes the cover fields from the size, so a cover stored without one is measured first. */
-  private toArticle(row: Row) {
+  private toArticle(row: Loaded) {
     return Effect.map(this.cover(this.covers.sized(row)), serialize)
   }
 
@@ -213,7 +219,7 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
     const rows = yield* selection.rows.pipe(Effect.orDie)
     const [total] = yield* selection.total.pipe(Effect.orDie)
     return {
-      articles: yield* Effect.forEach(rows, (row) => this.toArticle(row)),
+      articles: yield* Effect.forEach(yield* this.loaded(rows), (row) => this.toArticle(row)),
       articlesCount: total!.n,
     } satisfies ArticleList
   }

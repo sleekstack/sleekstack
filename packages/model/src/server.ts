@@ -31,7 +31,7 @@ import {
   sql,
 } from 'kysely'
 import { asEffects } from './effects.js'
-import type { Field, HasFieldCodec, Model, Row } from './index.js'
+import type { Field, HasFieldCodec, Model, ModelStatics, Row } from './index.js'
 import { type Models, queryCatalog, RepositoryQuery } from './repository-query.js'
 
 /** A Dialect `Db` connects to. */
@@ -120,6 +120,72 @@ export type OrderField<M extends Model> = {
   [K in FieldName<M>]: Kind<M, K> extends 'json' ? never : K
 }[FieldName<M>]
 
+/**
+ * How a Model's rows relate to another table's, declared on its Repository (`{ relations }`), which loads them. A
+ * Repository, not the Model class, holds them: two Model classes cannot name each other in their own declarations.
+ */
+
+/** A Model class as a relation names it: the Schema of the related rows, with their table. */
+type Target = Schema.Top & ModelStatics
+
+/** This row's `foreignKey` points at one row of `target` (or none, when it is null). */
+export interface One<T extends Target = Target> {
+  readonly kind: 'one'
+  readonly target: () => T
+  readonly foreignKey: string
+}
+/** Rows of `target` whose `foreignKey` points at this row. */
+export interface Many<T extends Target = Target> {
+  readonly kind: 'many'
+  readonly target: () => T
+  readonly foreignKey: string
+}
+/** Rows of `target` that rows of the join table `join` link to this row: `from` points here, `to` at the target. */
+export interface Through<T extends Target = Target> {
+  readonly kind: 'through'
+  readonly join: () => Target
+  readonly from: string
+  readonly to: string
+  readonly target: () => T
+}
+/** One of a Repository's relations. */
+export type Relation = One | Many | Through
+/** A Repository's relations, by name. */
+export type Relations = Readonly<Record<string, Relation>>
+
+/** A relation to the one row of `target` this row's `foreignKey` points at. `target` is a function, so two Models may point at each other. */
+export const one = <T extends Target>(target: () => T, foreignKey: string): One<T> => ({
+  kind: 'one',
+  target,
+  foreignKey,
+})
+/** A relation to the rows of `target` whose `foreignKey` points at this row. */
+export const many = <T extends Target>(target: () => T, foreignKey: string): Many<T> => ({
+  kind: 'many',
+  target,
+  foreignKey,
+})
+/** A relation to the rows of `target` linked through the join table `join`: `from` points here and `to` at the target. */
+export const through = <T extends Target>(
+  join: () => Target,
+  from: string,
+  to: string,
+  target: () => T,
+): Through<T> => ({ kind: 'through', join, from, to, target })
+
+/** What loading `relation` adds to a row: the related instance or null, or the related instances. */
+export type Related<R extends Relation> =
+  R extends One<infer T>
+    ? T['Type'] | null
+    : R extends Many<infer T> | Through<infer T>
+      ? ReadonlyArray<T['Type']>
+      : never
+
+/** A row with the relations `W` of `R` loaded onto it. */
+export type WithRelations<R extends Relations, W extends keyof R, Row> = [W] extends [never]
+  ? Row
+  : Row & { readonly [K in W]: Related<R[K]> }
+
 /** How a read orders and pages its rows. An ordered read ends with the primary key, so equal values keep one order. */
 export interface ReadOptions<M extends Model> {
   readonly orderBy?: ReadonlyArray<readonly [OrderField<M>, 'asc' | 'desc']>
@@ -160,7 +226,7 @@ type Term = readonly [field: string, operator: Operator, value: unknown]
  * own queries are built from (`query`, `run`, `dialect`), over the tables `DB` types. A value or a row the Model's
  * Schemas reject is a defect: the types already rule it out.
  */
-export interface Repository<M extends Model, DB = any> {
+export interface Repository<M extends Model, DB = any, R extends Relations = {}> {
   /** The Db the queries run through; its current transaction runs every query. */
   readonly db: Db
   readonly model: M
@@ -181,10 +247,28 @@ export interface Repository<M extends Model, DB = any> {
    * Result keys are camelCase, but declared JSON values keep their own keys. Writes without `returning` answer no rows.
    */
   run<O>(query: Compilable<O>): Effect.Effect<ReadonlyArray<O extends WriteResult ? never : O>, SqlError>
-  all(options?: ReadOptions<M>): Effect.Effect<ReadonlyArray<M['Type']>, SqlError>
-  filter(where: Where<M>, options?: ReadOptions<M>): Effect.Effect<ReadonlyArray<M['Type']>, SqlError>
+  /** Every row; `with` loads the named relations, one query each. */
+  all<const W extends keyof R & string = never>(
+    options?: ReadOptions<M> & { readonly with?: ReadonlyArray<W> },
+  ): Effect.Effect<ReadonlyArray<WithRelations<R, W, M['Type']>>, SqlError>
+  filter<const W extends keyof R & string = never>(
+    where: Where<M>,
+    options?: ReadOptions<M> & { readonly with?: ReadonlyArray<W> },
+  ): Effect.Effect<ReadonlyArray<WithRelations<R, W, M['Type']>>, SqlError>
   /** The first row matching `where`, or undefined. */
-  get(where: Where<M>): Effect.Effect<M['Type'] | undefined, SqlError>
+  get<const W extends keyof R & string = never>(
+    where: Where<M>,
+    options?: { readonly with?: ReadonlyArray<W> },
+  ): Effect.Effect<WithRelations<R, W, M['Type']> | undefined, SqlError>
+  /**
+   * `rows` (from a default read or an own query) with the relations `names` of `M` loaded onto them, in one query per
+   * relation whatever the number of rows: a `one` relation gives the related row or null, `many` and `through` the
+   * related rows by their primary key. Each row keeps its class.
+   */
+  load<Row extends object, const W extends keyof R & string>(
+    rows: ReadonlyArray<Row>,
+    names: ReadonlyArray<W>,
+  ): Effect.Effect<Array<WithRelations<R, W, Row>>, SqlError>
   /** The number of rows matching `where`, in one query. */
   count(where?: Where<M>): Effect.Effect<number, SqlError>
   /** Inserts the row, checked by `M.insert`, and returns it as stored, with the fields the database filled. */
@@ -229,10 +313,14 @@ type CodecColumns<T> = 0 extends 1 & T ? never : Extract<T[keyof T], HasFieldCod
 type ForeignCodecs<DB, M extends Model> = {
   [K in Exclude<keyof DB, M['table']>]: CodecColumns<DB[K]>
 }[Exclude<keyof DB, M['table']>]
-type RepositoryOptions = { readonly models: Models }
-type RepositoryOptionsArg<DB, M extends Model> = [ForeignCodecs<DB, M>] extends [never]
-  ? [options?: RepositoryOptions]
-  : [options: RepositoryOptions]
+type RepositoryOptions<R extends Relations> = {
+  readonly models?: Models
+  /** How the Model's rows relate to other tables' rows, by name: what `load` and `with` add to a row. */
+  readonly relations?: R
+}
+type RepositoryOptionsArg<DB, M extends Model, R extends Relations> = [ForeignCodecs<DB, M>] extends [never]
+  ? [options?: RepositoryOptions<R>]
+  : [options: RepositoryOptions<R> & { readonly models: Models }]
 
 /**
  * A Repository as `yield*` gives it: each generator method typed as the Effect it runs. In a Service's or a helper's
@@ -245,9 +333,9 @@ export type Effects<Self> = {
 }
 
 /** The base class `Repository<Self, DB>()(model, deps, options)` returns. */
-export type RepositoryClass<Self, M extends Model, DB, D extends Deps> = (new (
+export type RepositoryClass<Self, M extends Model, DB, D extends Deps, R extends Relations = {}> = (new (
   provided: Provided<D> & { readonly db: Db },
-) => Repository<M, DB> & Provided<D>) &
+) => Repository<M, DB, R> & Provided<D>) &
   Context.Service<Self, Effects<Self>> & {
     readonly Default: Layer.Layer<Self, never, Db | D[keyof D]['Identifier']>
   }
@@ -282,11 +370,12 @@ export type RepositoryClass<Self, M extends Model, DB, D extends Deps> = (new (
  */
 export const Repository =
   <Self, DB = any>() =>
-  <M extends Model, const D extends Deps | undefined = undefined>(
+  <M extends Model, const D extends Deps | undefined = undefined, const R extends Relations = {}>(
     model: M,
     deps?: D,
-    ...[options]: RepositoryOptionsArg<DB, M>
-  ): RepositoryClass<Self, M, DB, ResolvedDeps<D>> => {
+    ...[options]: RepositoryOptionsArg<DB, M, R>
+  ): RepositoryClass<Self, M, DB, ResolvedDeps<D>, R> => {
+    const relations: Relations = options?.relations ?? {}
     const catalogs = {
       pg: queryCatalog('pg', model, options?.models, names.identifier),
       sqlite: queryCatalog('sqlite', model, options?.models, names.identifier),
@@ -432,15 +521,93 @@ export const Repository =
         return rows
       }
 
-      *all(options?: ReadOptions<M>) {
-        return yield* decodeAll(yield* this.rows({}, options))
+      *all(options?: ReadOptions<M> & { readonly with?: ReadonlyArray<string> }) {
+        return yield* this.load(
+          (yield* decodeAll(yield* this.rows({}, options))) as ReadonlyArray<object>,
+          options?.with ?? [],
+        )
       }
-      *filter(where: object, options?: ReadOptions<M>) {
-        return yield* decodeAll(yield* this.rows(where, options))
+      *filter(where: object, options?: ReadOptions<M> & { readonly with?: ReadonlyArray<string> }) {
+        return yield* this.load(
+          (yield* decodeAll(yield* this.rows(where, options))) as ReadonlyArray<object>,
+          options?.with ?? [],
+        )
       }
-      *get(where: object) {
+      *get(where: object, options?: { readonly with?: ReadonlyArray<string> }) {
         const [row] = yield* this.rows(where, undefined, true)
-        return row === undefined ? undefined : yield* decode(row)
+        if (row === undefined) return undefined
+        const [loaded] = yield* this.load([(yield* decode(row)) as object], options?.with ?? [])
+        return loaded
+      }
+
+      // The rows of `table` whose `column` is one of `keys`, in slices under the parameter limit, ordered by `order`.
+      private *relatedRows(
+        table: string,
+        column: string,
+        keys: ReadonlyArray<unknown>,
+        order: ReadonlyArray<string>,
+        build?: (keys: ReadonlyArray<unknown>) => SelectQueryBuilder<any, any, any>,
+      ) {
+        const rows: Array<Record<string, unknown>> = []
+        const size = parameterLimit[this.dialect]
+        for (let i = 0; i < keys.length; i += size) {
+          const slice = keys.slice(i, i + size)
+          const query = build ? build(slice) : this.query.selectFrom(table).selectAll().where(column, 'in', slice)
+          rows.push(
+            ...((yield* this.run(order.reduce((q, name) => q.orderBy(name), query))) as Array<Record<string, unknown>>),
+          )
+        }
+        return rows
+      }
+
+      *load(rows: ReadonlyArray<object>, names: ReadonlyArray<string>) {
+        const added = rows.map((): Record<string, unknown> => ({}))
+        const keyOf = (m: ModelStatics, kind: string) => {
+          const [key, ...rest] = m.primaryKey
+          if (!key || rest.length) throw new Error(`${m.table}: a ${kind} relation needs one primary key field`)
+          return key
+        }
+        const field = (row: object, name: string) => (row as Record<string, unknown>)[name]
+        for (const name of rows.length ? names : []) {
+          const relation = relations[name]
+          if (!relation) throw new Error(`${model.table}: no relation "${name}"`)
+          const target = relation.target()
+          const decodeTarget = Schema.decodeUnknownEffect(target as unknown as Schema.Codec<object>)
+          const order = target.primaryKey.map((key) => `${target.table}.${key}`)
+          if (relation.kind === 'one') {
+            const key = keyOf(target, 'one')
+            const keys = [...new Set(rows.map((row) => field(row, relation.foreignKey)).filter((v) => v != null))]
+            const found = yield* this.relatedRows(target.table, key, keys, [])
+            const byKey = new Map<unknown, object>()
+            for (const row of found) byKey.set(row[key], yield* Effect.orDie(decodeTarget(row)))
+            rows.forEach((row, i) => (added[i]![name] = byKey.get(field(row, relation.foreignKey)) ?? null))
+            continue
+          }
+          const own = keyOf(model, relation.kind)
+          const keys = [...new Set(rows.map((row) => field(row, own)))]
+          const owner = relation.kind === 'many' ? relation.foreignKey : 'sleekRelationOwner'
+          const found =
+            relation.kind === 'many'
+              ? yield* this.relatedRows(target.table, relation.foreignKey, keys, order)
+              : yield* this.relatedRows(target.table, '', keys, order, (slice) => {
+                  const join = relation.join().table
+                  return this.query
+                    .selectFrom(join)
+                    .innerJoin(target.table, `${target.table}.${keyOf(target, 'through')}`, `${join}.${relation.to}`)
+                    .selectAll(target.table)
+                    .select(`${join}.${relation.from} as sleekRelationOwner`)
+                    .where(`${join}.${relation.from}`, 'in', slice)
+                })
+          const groups = new Map<unknown, Array<object>>()
+          for (const row of found) {
+            const list = groups.get(row[owner]) ?? []
+            list.push(yield* Effect.orDie(decodeTarget(row)))
+            groups.set(row[owner], list)
+          }
+          rows.forEach((row, i) => (added[i]![name] = groups.get(field(row, own)) ?? []))
+        }
+        // A row keeps its class, so a Model's computed getters still work.
+        return rows.map((row, i) => Object.assign(Object.create(Object.getPrototypeOf(row)), row, added[i]))
       }
       *count(where: object = {}) {
         const found = terms(where, false)

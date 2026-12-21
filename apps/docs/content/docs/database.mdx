@@ -137,6 +137,10 @@ Each write checks its values with the Model's insert Schema first, as `create` d
 
 Kysely opens no connection, so `Db` owns every statement and transaction. Kysely's `CamelCasePlugin` writes each field as its column: a query names `a.createdAt`, and the SQL reads `"a"."created_at"`. Tables keep their SQL names, as in `selectFrom('article_tags')`. Declared JSON fields keep their keys as stored, including nested keys.
 
+#### Relations
+
+A Repository declares how its Model's rows relate to other tables in its `relations` option: `one(target, foreignKey)` for the row this row's key points at, `many(target, foreignKey)` for the rows whose key points at this row, and `through(join, from, to, target)` for rows linked by a join table. Each target is a function, so a relation may name a Model declared later; the relations live on the Repository because two Model classes cannot name each other in their own declarations. `load(rows, names)` adds them to rows from a default read or an own query, and `all`, `filter` and `get` take `with: names`. Each relation is one query over an `in` list of the rows' keys, whatever the number of rows: `one` gives the related Model instance or `null`, and `many` and `through` give arrays by the related primary key. A row keeps its class, so computed fields still work. Pass `{ models }` with the related Models, as for an own query over their tables.
+
 #### Own Kysely queries
 
 Own queries run through `this.run` use field codecs but skip field rules. The codecs convert direct Model columns in selections, joins, aliases, `selectAll` and `returning`. They also follow direct projections through subqueries and common table expressions, and set operations whose branches agree on field types. A missing row on the outer side of a join still gives `null`. Codecs also encode bound writes, including upserts, and supported comparisons such as equality. A JSON array such as `[]` binds as one value in an equality comparison. Validate field rules before you run an own write query if that write must enforce them.
@@ -151,9 +155,9 @@ A query can fail with `SqlError`. Services usually treat unexpected SQL failures
 
 ### Article queries
 
-`Article.schema` includes the author's `Profile`. An article stores its author's `authorId`, so the query joins `users` to load the author. The [Article Record Adapter](/docs/records#record-adapter) sends `Article.where` through `ArticlesApi.list` to `Articles.list`. The service applies its paging rules, calls its `ArticleRepository` and returns the page with `articlesCount`. For an article column change, see [Change a Model](#change-a-model).
+`Article.schema` includes the author's `Profile`. An article stores its author's `authorId`, and `ArticleRepository` declares the `author` [relation](#relations) that loads it. The [Article Record Adapter](/docs/records#record-adapter) sends `Article.where` through `ArticlesApi.list` to `Articles.list`. The service applies its paging rules, calls its `ArticleRepository` and returns the page with `articlesCount`. For an article column change, see [Change a Model](#change-a-model).
 
-`Articles.list` filters before paging. It sorts by publication time and id in the same direction. The default is newest first. A service caller can pass `asc` as the second argument. The page query joins the author and collects tag names per article. A second query counts all matches, even past the last page. Neither shared authors nor extra tags add a query.
+`Articles.list` filters before paging. It sorts by publication time and id in the same direction. The default is newest first. A service caller can pass `asc` as the second argument. The page query reads the viewer's flags and favorite counts, and a second query counts all matches, even past the last page. `load(rows, ['author', 'tags'])` then adds one query per relation, so a page of 1, 10 or 50 articles takes four, and neither shared authors nor extra tags add one.
 
 Its default `create`, `update` and `delete` write one article, and `increment` counts a view. `TagRepository` and `ArticleTagRepository` save its tags, and `FavoriteRepository` its favorites. The weekly digest uses `FollowRepository` to find readers and `UserRepository` for their email addresses. Each reader's Job calls `ArticleRepository`'s `digest` for recent articles by the authors they follow.
 

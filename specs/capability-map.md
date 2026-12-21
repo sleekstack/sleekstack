@@ -1,7 +1,7 @@
 # Capability map: data, API and admin completeness
 
 **Created**: 2026-12-17
-**Status**: Approved 2026-12-17 with the decisions below. Module specs are written and reviewed one at a time: [038](038-model-fields/spec.md), [039](039-model-constraints/spec.md), [040](040-migration-changes/spec.md) and [041](041-query-operators/spec.md) are done.
+**Status**: Approved 2026-12-17 with the decisions below. Module specs are written and reviewed one at a time: [038](038-model-fields/spec.md), [039](039-model-constraints/spec.md), [040](040-migration-changes/spec.md), [041](041-query-operators/spec.md) and [042](042-model-relations/spec.md) are done.
 
 ## Objective
 

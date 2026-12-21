@@ -1,10 +1,11 @@
 import { database, Db } from '@sleekstack/db'
 import { randomUUID } from 'node:crypto'
 import { Effect, Exit, Layer, Schema } from 'effect'
+import { Statement } from 'effect/sql'
 import { describe, expect, it } from 'vitest'
 import { type Database, field, Model } from '../index'
 import { migrationOf, snapshotOf } from '../migrations'
-import { Repository } from '../server'
+import { many, one, Repository, through } from '../server'
 
 class OpsUser extends Model<OpsUser>()('ops_users', {
   id: field.id(),
@@ -29,11 +30,34 @@ class OpsLink extends Model<OpsLink>()(
     checks: { ops_links_rank_check: 'rank >= 0' },
   },
 ) {}
-const models = { OpsUser, OpsLink }
+class OpsTag extends Model<OpsTag>()('ops_tags', { id: field.id(), name: field.text() }) {}
+class OpsUserTag extends Model<OpsUserTag>()(
+  'ops_user_tags',
+  { userId: field.foreignKey(OpsUser, { onDelete: 'cascade' }), tagId: field.foreignKey(OpsTag) },
+  { primaryKey: ['userId', 'tagId'] },
+) {}
+const models = { OpsUser, OpsLink, OpsTag, OpsUserTag }
 type Tables = Database<typeof models>
 
-class Users extends Repository<Users, Tables>()(OpsUser) {}
-class Links extends Repository<Links, Tables>()(OpsLink, undefined, { models }) {}
+class Users extends Repository<Users, Tables>()(OpsUser, undefined, {
+  models,
+  // The targets are functions, so a relation may name a Model declared after this one.
+  relations: {
+    links: many(() => OpsLink, 'userId'),
+    tags: through(
+      () => OpsUserTag,
+      'userId',
+      'tagId',
+      () => OpsTag,
+    ),
+  },
+}) {}
+class Tags extends Repository<Tags, Tables>()(OpsTag, undefined, { models }) {}
+class UserTags extends Repository<UserTags, Tables>()(OpsUserTag, undefined, { models }) {}
+class Links extends Repository<Links, Tables>()(OpsLink, undefined, {
+  models,
+  relations: { user: one(() => OpsUser, 'userId') },
+}) {}
 
 const dies = (effect: Effect.Effect<unknown, unknown>) => Effect.map(Effect.exit(effect), Exit.hasDies)
 const ids = (rows: ReadonlyArray<{ readonly id: number }>) => rows.map((row) => row.id).sort((a, b) => a - b)
@@ -45,7 +69,7 @@ const databases = [
 
 // The tables are committed, so a write outside a transaction can be checked. On Postgres they live in a schema of
 // their own, dropped after each case, since other packages' tests share the database.
-const verify = async (url: string, scenario: Effect.Effect<void, unknown, Db | Users | Links>) => {
+const verify = async (url: string, scenario: Effect.Effect<void, unknown, Db | Users | Links | Tags | UserTags>) => {
   const schema = `ops_${randomUUID().replaceAll('-', '')}`
   const admin = (sql: string) =>
     Effect.runPromise(
@@ -70,7 +94,9 @@ const verify = async (url: string, scenario: Effect.Effect<void, unknown, Db | U
         yield* scenario
       }).pipe(
         Effect.provide(
-          Layer.mergeAll(Users.Default, Links.Default).pipe(Layer.provideMerge(database({ url: scoped }))),
+          Layer.mergeAll(Users.Default, Links.Default, Tags.Default, UserTags.Default).pipe(
+            Layer.provideMerge(database({ url: scoped })),
+          ),
         ),
       ),
     )
@@ -291,6 +317,63 @@ describe.each(databases)('%s', (_, url) => {
         users.increment({ id: ann }, { id: 1 })
         // @ts-expect-error a foreign key
         links.increment({ label: 'a' }, { userId: 1 })
+      }),
+    )
+  })
+
+  it.skipIf(!url)('loads relations in one query each, whatever the number of rows', async () => {
+    await verify(
+      url!,
+      Effect.gen(function* () {
+        const users = yield* Users
+        const links = yield* Links
+        const tags = yield* Tags
+        const { ann, bob, cy } = yield* seed
+        yield* links.createMany([
+          { userId: ann, label: 'b' },
+          { userId: ann, label: 'a' },
+          { userId: bob, label: 'c' },
+        ])
+        const [red, blue] = yield* tags.createMany([{ name: 'red' }, { name: 'blue' }])
+        yield* (yield* UserTags).createMany([
+          { userId: ann, tagId: blue!.id },
+          { userId: ann, tagId: red!.id },
+          { userId: bob, tagId: red!.id },
+        ])
+
+        let statements = 0
+        const counted = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          effect.pipe(
+            Effect.provideService(Statement.CurrentTransformer, (statement) => {
+              statements++
+              return Effect.succeed(statement)
+            }),
+          )
+        const all = yield* counted(users.all({ orderBy: [['id', 'asc']], with: ['links', 'tags'] }))
+        expect(statements).toBe(3)
+        expect(all.map((user) => [user.name, user.links.map((l) => l.label), user.tags.map((t) => t.name)])).toEqual([
+          ['ann', ['a', 'b'], ['red', 'blue']],
+          ['Bob', ['c'], ['red']],
+          ['cy', [], []],
+        ])
+        expect(all[0]).toBeInstanceOf(OpsUser)
+        expect(all[0]!.links[0]).toBeInstanceOf(OpsLink)
+
+        // An own query's rows load the same way, and keep what they had.
+        const own = yield* links.run(links.selectFrom().select(['userId', 'label']).orderBy('label'))
+        const withUser = yield* links.load(own, ['user'])
+        expect(withUser.map((row) => [row.label, row.user?.name])).toEqual([
+          ['a', 'ann'],
+          ['b', 'ann'],
+          ['c', 'Bob'],
+        ])
+        statements = 0
+        expect(yield* counted(users.load([], ['links', 'tags']))).toEqual([])
+        expect(statements).toBe(0)
+        expect((yield* users.get({ id: cy }, { with: ['links'] }))?.links).toEqual([])
+        expect(yield* dies(users.load(all, ['nope' as never]))).toBe(true)
+        // @ts-expect-error a relation the Repository does not declare
+        users.load(all, ['nope'])
       }),
     )
   })

@@ -1,9 +1,9 @@
 import type { SqlError } from '@sleekstack/db'
-import { Repository } from '@sleekstack/model/server'
+import { one, Repository, through } from '@sleekstack/model/server'
 import type { Effect } from 'effect'
 import { sql } from 'kysely'
 import type { Article, ArticleQuery } from '..'
-import { ArticleModel, models, type Tables } from '../../shared/models'
+import { ArticleModel, ArticleTagModel, models, TagModel, type Tables, UserModel } from '../../shared/models'
 
 type Selection = Pick<ArticleQuery, 'author' | 'tag' | 'favorited' | 'since'> & {
   before?: string
@@ -15,20 +15,28 @@ type Selection = Pick<ArticleQuery, 'author' | 'tag' | 'favorited' | 'since'> & 
 }
 type DigestRow = Pick<Article, 'slug' | 'title'> & { author: string }
 
-const one = sql<number>`1`.as('one')
+const found = sql<number>`1`.as('one')
 const count = sql<number>`cast(count(*) as integer)`
 
 /**
  * The articles' Repository: the default `create`, `update`, `delete` and `increment` write one article; its own queries
  * join authors, tags, favorites and follows.
  */
-export class ArticleRepository extends Repository<ArticleRepository, Tables>()(ArticleModel, undefined, { models }) {
+export class ArticleRepository extends Repository<ArticleRepository, Tables>()(ArticleModel, undefined, {
+  models,
+  relations: {
+    author: one(() => UserModel, 'authorId'),
+    tags: through(
+      () => ArticleTagModel,
+      'articleId',
+      'tagId',
+      () => TagModel,
+    ),
+  },
+}) {
+  /** A page of articles with the viewer's flags and favorite counts; `load` adds their `author` and `tags`. */
   selectArticles(viewer: number | null, s: Selection) {
     const query = this.query
-    const names =
-      this.dialect === 'pg'
-        ? sql<string>`coalesce(json_agg(t.name), '[]')::text`
-        : sql<string>`json_group_array(t.name)`
     // `= null` never holds, so an anonymous viewer has favorited and follows nothing.
     const viewerId = sql<number>`${viewer}`
     const filtered = query
@@ -45,7 +53,7 @@ export class ArticleRepository extends Repository<ArticleRepository, Tables>()(A
               .innerJoin('tags as t', 't.id', 'l.tagId')
               .whereRef('l.articleId', '=', 'a.id')
               .where('t.name', '=', s.tag!)
-              .select(one),
+              .select(found),
           ),
         ),
       )
@@ -59,7 +67,7 @@ export class ArticleRepository extends Repository<ArticleRepository, Tables>()(A
                 'in',
                 eb.selectFrom('users as fu').select('fu.id').where('fu.username', '=', s.favorited!),
               )
-              .select(one),
+              .select(found),
           ),
         ),
       )
@@ -75,15 +83,7 @@ export class ArticleRepository extends Repository<ArticleRepository, Tables>()(A
     const order = s.order === 'asc' ? 'asc' : 'desc'
     const rows = filtered
       .selectAll('a')
-      .select(['u.username', 'u.bio', 'u.image'])
       .select(({ exists, selectFrom }) => [
-        selectFrom('article_tags as l')
-          .innerJoin('tags as t', 't.id', 'l.tagId')
-          .whereRef('l.articleId', '=', 'a.id')
-          .select(names.as('tags'))
-          .$asScalar()
-          .$notNull()
-          .as('tags'),
         selectFrom('favorites as f')
           .whereRef('f.articleId', '=', 'a.id')
           .select(count.as('n'))
@@ -95,7 +95,7 @@ export class ArticleRepository extends Repository<ArticleRepository, Tables>()(A
           selectFrom('favorites as f')
             .whereRef('f.articleId', '=', 'a.id')
             .where('f.userId', '=', viewerId)
-            .select(one),
+            .select(found),
         )
           .$castTo<boolean | number>()
           .as('favorited'),
@@ -103,7 +103,7 @@ export class ArticleRepository extends Repository<ArticleRepository, Tables>()(A
           selectFrom('follows as w')
             .whereRef('w.followedId', '=', 'a.authorId')
             .where('w.followerId', '=', viewerId)
-            .select(one),
+            .select(found),
         )
           .$castTo<boolean | number>()
           .as('following'),
@@ -174,3 +174,6 @@ export class ArticleRepository extends Repository<ArticleRepository, Tables>()(A
 }
 
 export type ArticleRow = Effect.Success<ReturnType<ArticleRepository['selectArticles']>['rows']>[number]
+
+/** A selected article with its `author` and `tags` loaded. */
+export type LoadedArticle = ArticleRow & { readonly author: UserModel | null; readonly tags: ReadonlyArray<TagModel> }
