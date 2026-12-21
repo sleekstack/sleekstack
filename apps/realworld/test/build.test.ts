@@ -350,6 +350,26 @@ it('builds a standalone Node server that serves the app', { timeout: 180_000 }, 
   expect(await missing.text()).not.toContain('class="sidebar"')
   const card = await fetch(`${base}/article/shipped/opengraph-image.png`)
   expect([card.status, card.headers.get('content-type')]).toEqual([200, 'image/png'])
+
+  // An unchanged article list answers 304 to its ETag; a page is sent with gzip; a private page stays private.
+  const list = await fetch(`${base}/api/articles`)
+  const etag = list.headers.get('etag')!
+  expect(etag).toMatch(/^W\/"/)
+  const again = await fetch(`${base}/api/articles`, { headers: { 'if-none-match': etag } })
+  expect([again.status, await again.text()]).toEqual([304, ''])
+  await fetch(`${base}/api/articles`, json({ article: { title: 'Changed', description: 'd', body: 'b' } }, token))
+  expect((await fetch(`${base}/api/articles`, { headers: { 'if-none-match': etag } })).status).toBe(200)
+  const zipped = await fetch(`${base}/`, { headers: { 'accept-encoding': 'gzip' } })
+  expect([zipped.headers.get('content-encoding'), (await zipped.text()).startsWith('<!doctype html>')]).toEqual([
+    'gzip',
+    true,
+  ])
+  // Delivery adds validators and encodings, never caching: a signed-in answer keeps the Cache-Control it was given.
+  const signedIn = (encoding: string) =>
+    fetch(`${base}/api/user`, { headers: { authorization: `Token ${token}`, 'accept-encoding': encoding } })
+  const [plainUser, zippedUser] = await Promise.all([signedIn('identity'), signedIn('gzip')])
+  expect(zippedUser.headers.get('cache-control')).toBe(plainUser.headers.get('cache-control'))
+  expect(await zippedUser.json()).toEqual(await plainUser.json())
 })
 
 const welcomes = (log: string) => Array.from(log.matchAll(/mail to (\S+): Welcome to Conduit/g), (m) => m[1])

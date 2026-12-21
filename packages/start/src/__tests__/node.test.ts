@@ -131,6 +131,21 @@ it('serves the pages inside the built index.html, with their head tags and langu
   ])
 })
 
+it('sends a page with gzip when the client accepts it, and plain otherwise', async () => {
+  const raw = (encoding?: string) =>
+    new Promise<import('node:http').IncomingMessage>((resolve, reject) =>
+      request(`${base}/`, { headers: encoding ? { 'accept-encoding': encoding } : {} }, resolve)
+        .on('error', reject)
+        .end(),
+    )
+  const zipped = await raw('gzip')
+  expect([zipped.headers['content-encoding'], zipped.headers['vary']]).toEqual(['gzip', 'Accept-Encoding'])
+  zipped.resume()
+  const plain = await raw()
+  expect(plain.headers['content-encoding']).toBeUndefined()
+  plain.resume()
+})
+
 it('serves the client files, hashed assets cached for a year, never the template or a file outside', async () => {
   const asset = await fetch(`${base}/assets/a.js`)
   expect([asset.headers.get('cache-control'), asset.headers.get('content-type'), await asset.text()]).toEqual([

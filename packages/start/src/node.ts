@@ -1,3 +1,4 @@
+import { deliver, type DeliveryOptions } from './delivery.js'
 import { createReadStream, readFileSync, statSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { extname, join, resolve, sep } from 'node:path'
@@ -137,6 +138,8 @@ export interface ServeOptions {
   readonly host?: string
   /** The external HTTP(S) origin for a server behind a reverse proxy. Forwarded origin headers are not trusted. */
   readonly publicOrigin?: string
+  /** `ETag` and `304` for complete JSON and XML answers, and gzip for compressible ones: both on by default. */
+  readonly delivery?: DeliveryOptions
 }
 
 /**
@@ -201,7 +204,8 @@ export const serve = (app: Start, options: ServeOptions): Server => {
     }
     app
       .fetch(request)
-      .then((response) => send(inDocument(response, document, app.publicTransfer), res))
+      .then((response) => deliver(request, inDocument(response, document, app.publicTransfer), options.delivery))
+      .then((response) => send(response, res))
       .catch((error: unknown) => {
         console.error(error)
         if (!res.headersSent) res.statusCode = 500
