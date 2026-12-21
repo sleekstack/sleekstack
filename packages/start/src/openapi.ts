@@ -19,6 +19,15 @@ export interface OpenApiOptions {
         failure: NonNullable<ControllerMethodEntry['declaredErrors']>[number],
       ) => { readonly status: number; readonly description: string; readonly schema: AnySchema } | undefined)
     | undefined
+  /**
+   * How a client authenticates: an OpenAPI security scheme under `name`, required by each operation that documents
+   * `status` (default 401) among its error responses.
+   */
+  readonly security?: {
+    readonly name: string
+    readonly scheme: Readonly<Record<string, unknown>>
+    readonly status?: number
+  }
 }
 
 /** An OpenAPI 3.1 document, as JSON. */
@@ -26,7 +35,10 @@ export type OpenApiDocument = {
   readonly openapi: '3.1.0'
   readonly info: { readonly title: string; readonly version: string; readonly description?: string }
   readonly paths: Record<string, Record<string, unknown>>
-  readonly components: { readonly schemas: Record<string, unknown> }
+  readonly components: {
+    readonly schemas: Record<string, unknown>
+    readonly securitySchemes?: Record<string, unknown>
+  }
 }
 
 // Compare the referenced shapes, not just their local names. Number repeated references to terminate cycles.
@@ -163,6 +175,11 @@ export const openApiOf = (controllers: ReadonlyArray<ControllerEntry>, options: 
   }
   // Adding a public failure must not rename another operation’s input or success component.
   for (const addResponses of selected) addResponses()
+  const security = options.security
+  if (security)
+    for (const methods of Object.values(paths))
+      for (const op of Object.values(methods) as Array<{ responses: Record<string, unknown>; security?: unknown }>)
+        if (String(security.status ?? 401) in op.responses) op.security = [{ [security.name]: [] }]
   return {
     openapi: '3.1.0',
     info: {
@@ -171,7 +188,10 @@ export const openApiOf = (controllers: ReadonlyArray<ControllerEntry>, options: 
       ...(options.description && { description: options.description }),
     },
     paths,
-    components: { schemas },
+    components: {
+      schemas,
+      ...(options.security && { securitySchemes: { [options.security.name]: options.security.scheme } }),
+    },
   }
 }
 
@@ -203,6 +223,7 @@ export const openApiViewer = (options: OpenApiOptions): Effect.Effect<Response> 
           parameters: unknown[]
           requestBody?: { content: Record<string, { schema: unknown }> }
           responses: Record<string, ResponseInfo>
+          security?: ReadonlyArray<Record<string, unknown>>
         }
         const answer = o.responses['200']!.content?.['application/json'].schema
         const answers = o.responses.default
@@ -216,14 +237,17 @@ export const openApiViewer = (options: OpenApiOptions): Effect.Effect<Response> 
               )
               .join('')
         return `<section id="${escape(`${method}-${path}`)}"><h2><code>${method.toUpperCase()} ${escape(path)}</code></h2>
-${o.summary ? `<p>${escape(o.summary)}</p>` : ''}${o.parameters.length ? `<h3>Parameters</h3>${pre(o.parameters)}` : ''}${o.requestBody ? `<h3>Body</h3>${pre(o.requestBody.content['application/json']!.schema)}` : ''}${answers}</section>`
+${o.summary ? `<p>${escape(o.summary)}</p>` : ''}${o.security ? `<p><strong>Needs ${escape(Object.keys(o.security[0]!).join(', '))}.</strong></p>` : ''}${o.parameters.length ? `<h3>Parameters</h3>${pre(o.parameters)}` : ''}${o.requestBody ? `<h3>Body</h3>${pre(o.requestBody.content['application/json']!.schema)}` : ''}${answers}</section>`
       }),
     )
+    const schemes = doc.components.securitySchemes
+      ? `<section id="security"><h2>Authentication</h2>${pre(doc.components.securitySchemes)}</section>`
+      : ''
     const components = Object.keys(doc.components.schemas).length
       ? `<section id="schemas"><h2>Schemas</h2>${pre(doc.components.schemas)}</section>`
       : ''
     const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escape(doc.info.title)}</title></head>
 <body><main><h1>${escape(doc.info.title)} <small>${escape(doc.info.version)}</small></h1>${doc.info.description ? `<p>${escape(doc.info.description)}</p>` : ''}
-${operations.join('\n')}${components}</main></body></html>`
+${schemes}${operations.join('\n')}${components}</main></body></html>`
     return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } })
   })

@@ -111,6 +111,17 @@ it('orders the article list by a declared field only, and lists its filters in t
   expect(names.join()).not.toContain('orderBy')
 })
 
+it('marks the operations that need a token in the OpenAPI document and its reader', async () => {
+  const { body: doc } = await api('GET', 'openapi.json')
+  expect(doc.components.securitySchemes.Token).toMatchObject({ type: 'apiKey', in: 'header', name: 'Authorization' })
+  expect(doc.paths['/api/articles'].post.security).toEqual([{ Token: [] }])
+  expect(doc.paths['/api/user'].get.security).toEqual([{ Token: [] }])
+  expect(doc.paths['/api/articles'].get.security).toBeUndefined()
+  expect(doc.paths['/api/tags'].get.security).toBeUndefined()
+  const html = await (await app.fetch(new Request('http://conduit.test/api/docs'))).text()
+  expect(html.split('<code>POST /api/articles</code>')[1]!.split('</section>')[0]).toContain('Needs Token.')
+})
+
 it('resolves every local $ref in the Conduit OpenAPI document', async () => {
   const { status, body: doc } = await api('GET', 'openapi.json')
   expect(status).toBe(200)

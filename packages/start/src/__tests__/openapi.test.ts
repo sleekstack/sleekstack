@@ -44,6 +44,25 @@ const controllers: ReadonlyArray<ControllerEntry> = [
 let discovered = controllers
 
 describe('openApiOf', () => {
+  it('requires the security scheme of each operation that documents a 401, and shows it in the reader', async () => {
+    const secured = {
+      ...options,
+      errorResponse: () => (failure: { tag: string }) =>
+        failure.tag === 'Missing' ? { status: 401, description: 'Sign in', schema: Schema.String } : undefined,
+      security: { name: 'Token', scheme: { type: 'apiKey', in: 'header', name: 'Authorization' } },
+    } satisfies OpenApiOptions
+    const doc = openApiOf(controllers, secured)
+    expect(doc.components.securitySchemes).toEqual({ Token: { type: 'apiKey', in: 'header', name: 'Authorization' } })
+    const operations = doc.paths['/api/articles/{slug}'] as Record<string, { security?: unknown }>
+    expect(operations['get']!.security).toEqual([{ Token: [] }])
+    expect(operations['put']!.security).toBeUndefined()
+    discovered = controllers
+    const html = await viewer(secured)
+    expect(html).toContain('<h2>Authentication</h2>')
+    expect(html.split('<code>GET /api/articles/{slug}</code>')[1]!.split('</section>')[0]).toContain('Needs Token.')
+    expect(html.split('<code>PUT /api/articles/{slug}</code>')[1]!.split('</section>')[0]).not.toContain('Needs')
+  })
+
   it('reserves names for later success schemas before mapping earlier failures', () => {
     const earlier = {
       ...controllers[1]!,

@@ -120,6 +120,9 @@ For each `Schema.TaggedError` in the written `Effect` or `Gen` error type, the r
 
 For example, the article's GET lists 404 with the missing resource in `errors`. PUT also lists 422 with messages by field. Correct the named field before retrying.
 
+
+`security: { name, scheme, status }` names how a client authenticates: `scheme` is an OpenAPI security scheme, listed under `components.securitySchemes`, and each operation that documents a `status` (401 by default) among its error responses requires it. The reader shows the scheme, and marks each such operation. Conduit's scheme is its `Authorization: Token <jwt>` header, so publishing an article needs a token and reading the list does not. Sending a request from the reader is not built yet.
+
 ## Mounting
 
 `start` serves the Controllers with the pages and RPC calls; see [Getting started](/docs/getting-started#the-server-entry). In development, `virtual:sleek/server-app` tells the dev server which paths belong to a Controller; see [Vite](/docs/vite).
