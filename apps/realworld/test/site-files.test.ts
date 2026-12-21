@@ -48,6 +48,21 @@ describe('site files', () => {
       await vite.close()
     }
   })
+  it('a feed reader follows every article, or one author, as Atom', async () => {
+    await publish('feeder', 'Fed & Read')
+    await publish('other', 'Elsewhere')
+    const all = await get('/feed.xml')
+    expect(all.headers.get('content-type')).toBe('application/atom+xml; charset=utf-8')
+    const text = await all.text()
+    expect(text).toContain(`<id>${PUBLIC}/feed.xml</id><title>Conduit</title>`)
+    expect(text).toContain(`<entry><id>${PUBLIC}/article/fed-read</id><title>Fed &amp; Read</title>`)
+    expect(text).toContain('<author><name>feeder</name></author>')
+    const one = await (await get('/feed.xml?author=feeder')).text()
+    expect(one).toContain(`<link href="${PUBLIC}/profile/feeder"/>`)
+    expect(one).toContain('Fed &amp; Read')
+    expect(one).not.toContain('Elsewhere')
+  })
+
   it('the sitemap index names one file per 100 articles; the first lists the home page and the newest articles', async () => {
     await publish('mapper', 'Mapped & listed')
     const index = await get('/sitemap.xml')

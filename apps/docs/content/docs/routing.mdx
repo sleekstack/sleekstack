@@ -110,6 +110,10 @@ The files crawlers and browsers ask a site for are Controllers at their own name
 
 <include>../../../realworld/app/manifest.webmanifest/route.ts</include>
 
+A feed reader follows the site through an Atom feed: `atomFeed({ url, title, page, entries })` answers `application/atom+xml`, each entry with its URL as its id, its title, its dates, and optionally its author and summary, and the feed's `updated` from its newest entry. Conduit's `/feed.xml` lists the 20 newest articles, and `/feed.xml?author=<username>` one author's:
+
+<include>../../../realworld/app/feed.xml/route.ts</include>
+
 The manifest and favicon both use `/icon.svg`. The [Vite plugin](/docs/vite#touch-icons) makes 152 and 180 pixel PNGs from that file for home screen shortcuts. These files need no Controller.
 
 <include>../../../realworld/index.html</include>

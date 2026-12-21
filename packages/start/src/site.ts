@@ -92,3 +92,56 @@ export interface WebManifest {
 /** The web app manifest (`application/manifest+json`), for a Controller at `/manifest.webmanifest`. */
 export const manifest = (members: WebManifest): Response =>
   new Response(JSON.stringify(members), { headers: { 'content-type': 'application/manifest+json' } })
+
+/** One entry of an Atom feed: its absolute URL (also its id), title, when it last changed, and optionally more. */
+export interface FeedEntry {
+  readonly url: string
+  readonly title: string
+  readonly updated: string | Date
+  readonly published?: string | Date
+  readonly author?: string
+  readonly summary?: string
+}
+
+/** An Atom feed: its own absolute URL (also its id), its title, the page it is about, and its entries. */
+export interface Feed {
+  readonly url: string
+  readonly title: string
+  /** The page the feed follows, such as the home page or an author's profile. */
+  readonly page?: string
+  readonly entries: ReadonlyArray<FeedEntry>
+}
+
+/**
+ * An Atom feed (`application/atom+xml`) of `feed`, for a Controller at a path such as `/feed.xml`. Its `updated` is
+ * its newest entry's, or the epoch when it has none.
+ */
+export const atomFeed = (feed: Feed): Response => {
+  const date = (value: string | Date) => new Date(value).toISOString()
+  const updated = feed.entries.reduce(
+    (latest, e) => (date(e.updated) > latest ? date(e.updated) : latest),
+    date(new Date(0)),
+  )
+  const entry = (e: FeedEntry) =>
+    [
+      `<entry><id>${xml(e.url)}</id><title>${xml(e.title)}</title>`,
+      `<link href="${xml(e.url)}"/><updated>${date(e.updated)}</updated>`,
+      e.published === undefined ? '' : `<published>${date(e.published)}</published>`,
+      e.author === undefined ? '' : `<author><name>${xml(e.author)}</name></author>`,
+      e.summary === undefined ? '' : `<summary>${xml(e.summary)}</summary>`,
+      '</entry>',
+    ].join('')
+  return new Response(
+    [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<feed xmlns="http://www.w3.org/2005/Atom">',
+      `<id>${xml(feed.url)}</id><title>${xml(feed.title)}</title><updated>${updated}</updated>`,
+      `<link rel="self" href="${xml(feed.url)}"/>`,
+      ...(feed.page === undefined ? [] : [`<link href="${xml(feed.page)}"/>`]),
+      ...feed.entries.map(entry),
+      '</feed>',
+      '',
+    ].join('\n'),
+    { headers: { 'content-type': 'application/atom+xml; charset=utf-8' } },
+  )
+}

@@ -62,6 +62,7 @@ declare module 'virtual:sleek/server-app' {
     readonly "/avatars/[username]": "/avatars/:username"
     readonly "/covers/[id]": "/covers/:id"
     readonly "/draft-covers/[id]": "/draft-covers/:id"
+    readonly "/feed.xml": "/feed.xml"
     readonly "/healthz": "/healthz"
     readonly "/language": "/language"
     readonly "/live/notifications": "/live/notifications"
@@ -94,6 +95,7 @@ declare module 'virtual:sleek/server-app' {
     readonly "/avatars/[username]": import('@sleekstack/start').ControllerMethodsOf<typeof import("./app/avatars/[username]/route").default>
     readonly "/covers/[id]": import('@sleekstack/start').ControllerMethodsOf<typeof import("./app/covers/[id]/route").default>
     readonly "/draft-covers/[id]": import('@sleekstack/start').ControllerMethodsOf<typeof import("./app/draft-covers/[id]/route").default>
+    readonly "/feed.xml": import('@sleekstack/start').ControllerMethodsOf<typeof import("./app/feed.xml/route").default>
     readonly "/healthz": import('@sleekstack/start').ControllerMethodsOf<typeof import("./app/healthz/route").default>
     readonly "/language": import('@sleekstack/start').ControllerMethodsOf<typeof import("./app/language/route").default>
     readonly "/live/notifications": import('@sleekstack/start').ControllerMethodsOf<typeof import("./app/live/notifications/route").default>

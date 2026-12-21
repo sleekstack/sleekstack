@@ -212,7 +212,7 @@ The [capability map](specs/capability-map.md) holds each item's Conduit acceptan
 | 12.12 | `cli-tools` | An app's own commands, a shell, export and load of rows | 12.11 | planned |
 | 12.13 | `admin` | Generated lists, forms and bulk actions over chosen Models | 12.5, 12.7, 12.8, 12.11 | planned |
 | 12.14 | `http-delivery` | Compression and conditional requests | None | planned |
-| 12.15 | `site-feed` | An RSS or Atom Site file | None | planned |
+| 12.15 | `site-feed` | An RSS or Atom Site file | None | done: [052](specs/052-site-feed/quickstart.md#verification-record) |
 
 ## Decisions
 

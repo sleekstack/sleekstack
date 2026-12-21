@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { manifest, robots, sitemap, sitemapIndex } from '../index'
+import { atomFeed, manifest, robots, sitemap, sitemapIndex } from '../index'
 
 describe('site files', () => {
   it('sitemap writes each URL escaped, with the details given', async () => {
@@ -47,5 +47,26 @@ describe('site files', () => {
       'application/manifest+json',
       { name: 'Conduit', start_url: '/' },
     ])
+  })
+
+  it('atomFeed escapes text, dates each entry, and takes its updated from the newest entry', async () => {
+    const res = atomFeed({
+      url: 'https://x.test/feed.xml',
+      title: 'Tom & Jerry',
+      page: 'https://x.test/',
+      entries: [
+        { url: 'https://x.test/a?b=1&c=2', title: '<One>', updated: '2024-01-02T00:00:00Z', author: 'ann' },
+        { url: 'https://x.test/b', title: 'Two', updated: new Date('2024-01-01T00:00:00Z'), summary: 'S' },
+      ],
+    })
+    const text = await res.text()
+    expect(res.headers.get('content-type')).toBe('application/atom+xml; charset=utf-8')
+    expect(text).toContain('<title>Tom &amp; Jerry</title><updated>2024-01-02T00:00:00.000Z</updated>')
+    expect(text).toContain('<entry><id>https://x.test/a?b=1&amp;c=2</id><title>&lt;One&gt;</title>')
+    expect(text).toContain('<author><name>ann</name></author>')
+    expect(text).toContain('<summary>S</summary>')
+    expect(await atomFeed({ url: 'https://x.test/f', title: 'Empty', entries: [] }).text()).toContain(
+      '<updated>1970-01-01T00:00:00.000Z</updated>',
+    )
   })
 })
