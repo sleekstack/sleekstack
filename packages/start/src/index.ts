@@ -30,7 +30,14 @@ export type {
 export { type OpenApiDocument, type OpenApiOptions, openApi, openApiJson, openApiOf, openApiViewer } from './openapi'
 export { serviceLayer } from './rpc'
 export type { GeneratedMethods, GeneratedServiceShape } from './rpc'
-export { BodyTooLarge, InvalidPathEncoding, MethodNotAllowed, statusOf, UnsupportedMediaType } from './controller'
+export {
+  BodyTooLarge,
+  InvalidPathEncoding,
+  MethodNotAllowed,
+  NotFoundPage,
+  statusOf,
+  UnsupportedMediaType,
+} from './controller'
 export type { Method } from './controller'
 export type { MultipartMethod } from './serverFn'
 export {

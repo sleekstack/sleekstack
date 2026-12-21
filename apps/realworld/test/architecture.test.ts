@@ -51,6 +51,7 @@ const RPC = 'virtual:sleek/rpc'
 const LAYERS = ['domain', 'application', 'infrastructure', 'presentation', 'services'] as const
 const SERVER_PACKAGES = [
   'sharp',
+  '@sleekstack/admin',
   'effect',
   '@sleekstack/start',
   '@sleekstack/query',

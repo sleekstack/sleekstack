@@ -131,6 +131,10 @@ For example, the article's GET lists 404 with the missing resource in `errors`. 
 
 `security: { name, scheme, status }` names how a client authenticates: `scheme` is an OpenAPI security scheme, listed under `components.securitySchemes`, and each operation that documents a `status` (401 by default) among its error responses requires it. The reader shows the scheme, and marks each such operation. Conduit's scheme is its `Authorization: Token <jwt>` header, so publishing an article needs a token and reading the list does not. Sending a request from the reader is not built yet.
 
+## A route only some may see
+
+A Controller that fails with `NotFoundPage` from `@sleekstack/start` answers exactly as a path without a page does: the app's not-found page with 404. A route that only some accounts may use, such as the [admin](/docs/admin), fails with it for everyone else, so they cannot tell it exists.
+
 ## Mounting
 
 `start` serves the Controllers with the pages and RPC calls; see [Getting started](/docs/getting-started#the-server-entry). In development, `virtual:sleek/server-app` tells the dev server which paths belong to a Controller; see [Vite](/docs/vite).

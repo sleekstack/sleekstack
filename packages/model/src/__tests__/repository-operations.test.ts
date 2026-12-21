@@ -139,6 +139,11 @@ describe.each(databases)('%s', (_, url) => {
         expect(yield* match({ name: { in: ['ANN', 'bob'] } })).toEqual([ann, bob])
         expect(yield* match({ name: { gt: 'B' } })).toEqual([bob, cy])
         expect(yield* match({ active: { ne: true } })).toEqual([cy])
+        // Text anywhere in a text field, without case; a pattern character is the character itself.
+        expect(yield* match({ name: { contains: 'O' } })).toEqual([bob])
+        expect(yield* match({ name: { contains: 'n' } })).toEqual([ann])
+        expect(yield* match({ name: { contains: '%' } })).toEqual([])
+        expect(yield* match({ name: { contains: '_' } })).toEqual([])
         // A JSON field takes an equal value, even one shaped like a condition.
         expect(yield* match({ meta: { in: ['x'] } })).toEqual([ann])
         expect(yield* users.get({ score: { gt: 2 } })).toMatchObject({ id: cy })
@@ -156,6 +161,8 @@ describe.each(databases)('%s', (_, url) => {
 
         // @ts-expect-error a JSON field has no comparisons
         users.filter({ meta: { lt: { in: [] } } })
+        // @ts-expect-error contains is for text fields
+        users.filter({ score: { contains: '1' } })
         // @ts-expect-error a boolean field has no order
         users.filter({ active: { lt: true } })
         // @ts-expect-error null is only equal or not equal

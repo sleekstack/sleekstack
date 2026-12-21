@@ -29,6 +29,7 @@
     "storage",
     "i18n",
     "controllers",
+    "admin",
     "testing",
     "cli",
     "deploy",

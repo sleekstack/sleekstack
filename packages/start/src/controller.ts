@@ -224,3 +224,9 @@ export const serveController = (
   const answer = Effect.catch(wrapped, unhandled)
   return method === 'HEAD' ? Effect.map(answer, withoutBody) : answer
 }
+
+/**
+ * A Controller fails with it to answer exactly as a path without a page does: the app's not-found page, 404. A route
+ * that only some accounts may see uses it, so everyone else cannot tell it exists.
+ */
+export class NotFoundPage extends Data.TaggedError('NotFoundPage')<{}> {}

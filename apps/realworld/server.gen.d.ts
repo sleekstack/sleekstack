@@ -42,6 +42,8 @@ declare module 'virtual:sleek/server-app' {
 declare module 'virtual:sleek/server-app' {
   /** The URL pattern of each discovered Controller by its route name, in match order. */
   export interface Controllers {
+    readonly "/admin": "/admin"
+    readonly "/admin/[...path]": "/admin/*path"
     readonly "/api": "/api"
     readonly "/api/articles": "/api/articles"
     readonly "/api/articles/feed": "/api/articles/feed"
@@ -75,6 +77,8 @@ declare module 'virtual:sleek/server-app' {
   }
   /** The module of each discovered Controller by its route name. */
   export interface ControllerModules {
+    readonly "/admin": import('@sleekstack/start').ControllerMethodsOf<typeof import("./app/admin/route").default>
+    readonly "/admin/[...path]": import('@sleekstack/start').ControllerMethodsOf<typeof import("./app/admin/[...path]/route").default>
     readonly "/api": import('@sleekstack/start').ControllerMethodsOf<typeof import("./app/api/route").default>
     readonly "/api/articles": import('@sleekstack/start').ControllerMethodsOf<typeof import("./app/api/articles/route").default>
     readonly "/api/articles/feed": import('@sleekstack/start').ControllerMethodsOf<typeof import("./app/api/articles/feed/route").default>

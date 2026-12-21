@@ -14,6 +14,7 @@ import {
   InvalidCookie,
   InvalidStatus,
   middleware,
+  NotFoundPage,
   type PageStore,
   redirectResponse,
   Request as RequestTag,
@@ -147,6 +148,13 @@ const cookies: ControllerEntry = {
   },
 }
 
+const hidden: ControllerEntry = {
+  route: 'hidden',
+  pattern: '/hidden',
+  options: [],
+  methods: { GET: { run: () => Effect.fail(new NotFoundPage()) } },
+}
+
 const echo: ControllerEntry = {
   route: 'api/echo',
   pattern: '/api/echo',
@@ -163,7 +171,7 @@ const pageStore: PageStore = {
 
 const discovered: { app: DiscoveredApp } = {
   app: {
-    controllers: [cookies, echo],
+    controllers: [cookies, echo, hidden],
     router: pages,
     layer: Layer.merge(Layer.succeed(Greeting, 'hello'), Layer.succeed(Pages, pageStore)),
   },
@@ -358,6 +366,11 @@ describe('pages', () => {
   it("an unmatched path is the router's not-found page with 404", async () => {
     const res = await call('/nope')
     expect([res.status, await res.text()]).toEqual([404, expect.stringContaining('<p>missing</p>')])
+  })
+
+  it('a Controller that fails with NotFoundPage answers as a path without a page', async () => {
+    const [hiddenRes, missing] = [await call('/hidden'), await call('/nope')]
+    expect([hiddenRes.status, await hiddenRes.text()]).toEqual([missing.status, await missing.text()])
   })
 
   it('an explicit router wins over the discovered one', async () => {

@@ -32,6 +32,7 @@ export const PACKAGES = [
   'virtual',
   'table',
   'ranger',
+  'admin',
 ]
 
 /** @returns {{ pkg: string, name: string, entry: string, file: string, route: string }[]} */

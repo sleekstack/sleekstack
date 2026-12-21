@@ -20,7 +20,7 @@ import { Cause, Config, Context, Effect, Exit, Layer, LogLevel, Option, Referenc
 import { createHash, randomUUID } from 'node:crypto'
 import { type FormFeedback, PublicOrigin, PublicValues } from './client'
 import type { DiscoveredApp, FormFeedbackRule } from './app'
-import { matchController, serveController } from './controller'
+import { matchController, NotFoundPage, serveController } from './controller'
 import { type LocaleDomains, localeRedirect, resolveDomains } from './localeDomains'
 import { asEffect } from './gen'
 import { type Middleware, type MiddlewareResult, withHeaders } from './middleware'
@@ -754,10 +754,22 @@ export const start = <const T extends RouteTable, RP = never>(options: StartOpti
         if (response) return response
         const target = new URL(routed.url)
         const controller = matchController(app.controllers, target.pathname)
-        if (controller)
-          return yield* serveController(controller, routed, services.status, options.bodyLimit ?? BODY_LIMIT).pipe(
+        if (controller) {
+          const served = yield* serveController(
+            controller,
+            routed,
+            services.status,
+            options.bodyLimit ?? BODY_LIMIT,
+          ).pipe(
             Effect.provideService(SiteOrigin, pageOrigin ?? target.origin),
+            // A Controller that fails with NotFoundPage answers as a path with no page: the not-found page.
+            Effect.catchIf(
+              (e) => e instanceof NotFoundPage,
+              () => Effect.succeed(undefined),
+            ),
           )
+          if (served) return served
+        }
         privatePage ||=
           session ||
           target.searchParams.has('attempt') ||

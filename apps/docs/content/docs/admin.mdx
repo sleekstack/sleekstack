@@ -1,0 +1,27 @@
+---
+title: Admin
+description: Lists, search, forms and bulk deletes over chosen Models, for permitted accounts only.
+---
+
+`@sleekstack/admin` builds an admin from the app's Repositories: a list per Model with search and paging, a form per row, and deletion of one row or the selected ones. Its pages are rendered on the server with no script, under the app's Content Security Policy, and answer `Cache-Control: private, no-store`. Forms post back to the admin's own Controller, so the app's cross-site write check covers them.
+
+| Export                         | What it does                                                                                                   |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `admin({ path, title, allow, sections })` | The admin: `serve(path)` answers the request at `path` below `path`, for a Controller method to return |
+| `section(repository, options)` | One Model: the columns its `list` shows, the text field its `search` looks in, and the fields its form `edit`s |
+
+`allow` is an Effect that answers whether the request's account may use the admin. When it says no, every admin path fails with `NotFoundPage` from `@sleekstack/start`, which answers exactly as a path without a page does: the not-found page with 404. Nobody else can tell the admin is there.
+
+A list shows 20 rows a page, newest key first, with the count of every match; its search looks for the text anywhere in one text field with the Repository's `contains` condition. A form checks the edited fields with the Model's update Schema and its field rules, and shows each refusal beside its field with 422; a saved form or a deletion goes back to the list. Writes go through the Repository's default `update` and `delete`, so they skip the app's Services: edit only fields whose change needs no other step.
+
+Conduit's admin is at `/admin`, for an account whose [role](/docs/auth#policies) grants `admin.use`, which a moderator's does. `sleekstack run moderator <username>` [makes one](/docs/cli#the-app). It lists, finds, edits and removes articles and comments:
+
+<include>../../../realworld/modules/shared/services/admin.ts</include>
+
+Two Controllers serve it, the index and every path below:
+
+<include>../../../realworld/app/admin/route.ts</include>
+
+<include>../../../realworld/app/admin/[...path]/route.ts</include>
+
+<include>../../../realworld/test/admin.test.ts</include>

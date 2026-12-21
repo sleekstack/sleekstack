@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@resvg/resvg-js": "2.6.2",
+    "@sleekstack/admin": "workspace:*",
     "@sleekstack/auth": "workspace:*",
     "@sleekstack/cache": "workspace:*",
     "@sleekstack/core": "workspace:*",

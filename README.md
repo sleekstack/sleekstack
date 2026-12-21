@@ -40,6 +40,7 @@ pnpm --filter docs dev          # the docs site
 | [`@sleekstack/ui-vite`](packages/ui-vite/README.md)   | File routes, server modules, complete check reports in the Error overlay, supplied Font subsets and generated Touch icons                 |
 | [`@sleekstack/testing`](packages/testing/README.md)   | `flush` for page tests, and `browser` for a browser over the real app |
 | [`@sleekstack/analyze`](packages/analyze/README.md)   | The static analyzer behind `sleekstack check`                        |
+| [`@sleekstack/admin`](packages/admin/README.md) | Lists, search, forms and bulk deletes over chosen Models' Repositories, for permitted accounts only; anyone else gets the not-found page |
 | [`sleekstack`](packages/cli/README.md)                | The CLI: `sleekstack check`, `sleekstack explain <CODE>`, `make:*` generators, `db:migrate`, `db:status` and `db:rollback`, `sleekstack prerender [origin]`, `sleekstack build` and [`sleekstack export`](apps/docs/content/docs/export.mdx) for read-only Snapshots |
 
 ## Deployment

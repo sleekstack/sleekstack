@@ -99,6 +99,8 @@ export type Condition<V> = {
 }
 /** A Condition on a text, number or datetime field, which also compares by order. */
 export type OrderedCondition<V> = Condition<V> & {
+  /** For a text field: holds this text anywhere, compared without case (ASCII letters on SQLite). */
+  readonly contains?: NonNullable<V> extends string ? string : never
   readonly lt?: NonNullable<V>
   readonly lte?: NonNullable<V>
   readonly gt?: NonNullable<V>
@@ -217,6 +219,7 @@ const operators = {
   gte: '>=',
   in: 'in',
   notIn: 'not in',
+  contains: 'like',
 } as const
 type Operator = keyof typeof operators
 type Term = readonly [field: string, operator: Operator, value: unknown]
@@ -439,6 +442,10 @@ export const Repository =
     const matching = <Q extends { where: (...args: any) => Q }>(q: Q, terms: ReadonlyArray<Term>): Q =>
       terms.reduce((q, [name, operator, value]) => {
         if (value === null) return q.where(name, operator === 'eq' ? 'is' : 'is not', null)
+        if (operator === 'contains') {
+          const pattern = `%${String(value).replace(/[\\%_]/g, (c) => `\\${c}`)}%`
+          return q.where(sql<boolean>`lower(${sql.ref(name)}) like lower(${pattern}) escape '\\'`)
+        }
         return q.where(name, operators[operator], value)
       }, q)
     const parameters = (terms: ReadonlyArray<Term>) =>
