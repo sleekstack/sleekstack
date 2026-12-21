@@ -5,10 +5,10 @@ description: Long lists that render only the rows near the window, with TanStack
 
 `@sleekstack/virtual` binds [TanStack Virtual](https://tanstack.com/virtual) to `@sleekstack/ui` components, the way `@sleekstack/pacer` binds Pacer. `useWindowVirtualizer` keeps one `Virtualizer` per component instance over the window's scroll, and re-runs the component when a scroll or resize changes the rows it should render.
 
-| Export                                | What it does                                                                                                    |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Export                                | What it does                                                                                             |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `useWindowVirtualizer(options, list)` | `getVirtualItems()` are the rows to render; `list` is the list's element, whose `[data-index]` rows it measures |
-| `WindowVirtualizerOptions`            | TanStack's options, without the scroll element's                                                                |
+| `WindowVirtualizerOptions`            | TanStack's options, without the scroll element's                                                         |
 
 Until the component is mounted, the virtualizer lays out `options.initialRect`. The server renders that many rows and the first browser run renders the same ones, so hydration matches; the window's real size takes over once the list is in the page. After each commit the rows are measured, and the list's distance from the top of the page becomes the `scrollMargin`.
 

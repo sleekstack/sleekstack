@@ -11,14 +11,14 @@ Conduit defines `Article`, `CommentRecord`, `AccountRecord` and `ProfileRecord` 
 
 Use [`defineRecord`](/docs/api/record#definerecord) from `@sleekstack/record` to derive Effect Schemas. Set `id` to the field that keys the Records. Declare the read fields in `fields`; Conduit takes them from a [Serializer](#serializers). List the fields a caller may write in `writable`. Pass the same Serializer as `serializer` to inherit its Model write checks on matching writable fields. The Serializer does not replace `fields` or `writable`, or change whether a Record Type field can be omitted. `Article` is keyed by `slug` and allows writes to `title`, `description`, `body` and `tagList`. The server supplies the author and slug.
 
-| To do this            | Use            | Article example                                                                                             |
-| --------------------- | -------------- | ----------------------------------------------------------------------------------------------------------- |
-| Read one article      | `schema`       | `Article` includes the author's `Profile`.                                                                  |
-| Read a list           | `listSchema`   | `ArticleList` wraps the array and adds `articlesCount`.                                                     |
-| Save unfinished text  | `draftSchema`  | `ArticleDraft` accepts a blank title.                                                                       |
+| To do this            | Use            | Article example                                                                            |
+| --------------------- | -------------- | ------------------------------------------------------------------------------------------ |
+| Read one article      | `schema`       | `Article` includes the author's `Profile`.                                                 |
+| Read a list           | `listSchema`   | `ArticleList` wraps the array and adds `articlesCount`.                                    |
+| Save unfinished text  | `draftSchema`  | `ArticleDraft` accepts a blank title.                                                      |
 | Publish a new article | `createSchema` | Title, description and body must not be blank. The title limit is 200 UTF-16 code units. Tags are optional. |
-| Edit an article       | `updateSchema` | Omit the title to keep it, even if an old title fails today's rule. A supplied title must pass validation.  |
-| Filter a list         | `querySchema`  | `ArticleQuery` accepts tags, author, date range and paging inputs.                                          |
+| Edit an article       | `updateSchema` | Omit the title to keep it, even if an old title fails today's rule. A supplied title must pass validation. |
+| Filter a list         | `querySchema`  | `ArticleQuery` accepts tags, author, date range and paging inputs.                         |
 
 Use `Type` for the decoded value and `Encoded` for its wire representation. In app code, use `Article.schema` for the read Schema and `Article.draft` for the Draft spec. `ArticleSchema` is the read Schema alias for the RPC contract; the exported `Article` type is its decoded value.
 

@@ -5,9 +5,9 @@ description: A Cache in memory or the database, with TTL and tags, and rate limi
 
 `@sleekstack/cache` keeps values for a while and counts hits. One `Cache` service does both, over one of two stores:
 
-| Store           | Where it keeps entries                                                                                    |
-| --------------- | --------------------------------------------------------------------------------------------------------- |
-| `memoryCache`   | This process's memory: fast, lost on restart, not shared between processes                                |
+| Store           | Where it keeps entries                                                                       |
+| --------------- | -------------------------------------------------------------------------------------------- |
+| `memoryCache`   | This process's memory: fast, lost on restart, not shared between processes                   |
 | `databaseCache` | The app's database: entries, tags, generations and refresh ownership are shared by all processes using it |
 
 The app exports its store from a Layer File:

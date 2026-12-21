@@ -6,7 +6,7 @@
 **Input**: Roadmap 6.1 (extends 2.8). Show registration errors beside the affected inputs after a redirect. Convert non-text fields only by explicit rules.
 **Dependencies**: None.
 
-## User Scenarios & Testing _(mandatory)_
+## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Correct a rejected registration (Priority: P1)
 
@@ -56,7 +56,7 @@ As a form author, I want to declare which fields represent numbers or choices so
 - A forged error label cannot supply message text. An external return address cannot take a visitor off site.
 - Existing login, comment and follow forms still accept their named fields. With JavaScript active, registration submits once through its usual action.
 
-## Requirements _(mandatory)_
+## Requirements *(mandatory)*
 
 ### Functional Requirements
 
@@ -71,7 +71,7 @@ As a form author, I want to declare which fields represent numbers or choices so
 - **Form submission**: One attempt with named values and the declared rules for each field.
 - **Field error**: A reason associated with a field path for that attempt, separate from the rejected value.
 
-## Success Criteria _(mandatory)_
+## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 

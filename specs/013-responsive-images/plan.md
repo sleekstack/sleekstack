@@ -22,13 +22,13 @@ Give Conduit's published cover native width selection and AVIF with WebP fallbac
 
 ## Constitution Check
 
-| Principle           | Before Phase 0                                   | After Phase 1                                                                                                              |
-| ------------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| I. Realworld first  | Pass: article readers need smaller covers.       | Pass: article and responsive tests cover all four combinations and absence.                                                |
-| II. One way per job | Pass: UI owns markup, Storage owns Image sizes.  | Pass: extend `Image` and `serve`; native selection and sharp need no TanStack replacement.                                 |
-| III. Typed Effects  | Pass: existing Loader and Controller boundaries. | Pass: Schema dimensions and query validation, typed resize failures mapped to HTTP. No new RPC.                            |
-| IV. Local defaults  | Pass: existing Node/SQLite path.                 | Pass: memory and disk tests share the same resize rules.                                                                   |
-| V. Privacy          | Pass: 011 owns author checks.                    | Pass: authorize before reuse and recheck publication, deny internal paths, test A/B/visitor. No Shared page policy change. |
+| Principle | Before Phase 0 | After Phase 1 |
+| --- | --- | --- |
+| I. Realworld first | Pass: article readers need smaller covers. | Pass: article and responsive tests cover all four combinations and absence. |
+| II. One way per job | Pass: UI owns markup, Storage owns Image sizes. | Pass: extend `Image` and `serve`; native selection and sharp need no TanStack replacement. |
+| III. Typed Effects | Pass: existing Loader and Controller boundaries. | Pass: Schema dimensions and query validation, typed resize failures mapped to HTTP. No new RPC. |
+| IV. Local defaults | Pass: existing Node/SQLite path. | Pass: memory and disk tests share the same resize rules. |
+| V. Privacy | Pass: 011 owns author checks. | Pass: authorize before reuse and recheck publication, deny internal paths, test A/B/visitor. No Shared page policy change. |
 
 **Dependencies and gates:** Design passes. Implementation requires 011 (6.3) to publish optional `coverUrl`, distinguish pending from current keys and retire old access. Dimensions are a 013 addition, not assumed in 011. Check that publication invalidates affected article reads. No dependency on 014. No new file convention or Analyzer code. Architecture tests keep sharp and Storage out of browser imports.
 
@@ -40,13 +40,13 @@ Give Conduit's published cover native width selection and AVIF with WebP fallbac
 
 ### Source Code (repository root)
 
-| Area             | Source and tests for implementation                                                                                                                                                                                                        |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Image sizes      | `packages/storage/src/storage.ts`, `packages/storage/src/index.ts`, `packages/storage/src/__tests__/storage.test.ts`: format parsing, exact widths, signatures, eviction and paused writes.                                                |
-| Markup           | `packages/ui/src/image.ts`, `packages/ui/src/__tests__/image.test.ts`: width lists, deduplication, priority and density regression.                                                                                                        |
-| Publication      | `apps/realworld/modules/articles/services/articles.ts`, `apps/realworld/modules/articles/domain/model.ts`, `apps/realworld/modules/articles/domain/record.ts`: pair oriented measurements with the published URL through the Identity Map. |
-| Serving and Page | `apps/realworld/app/uploads/[...key]/route.ts` denies internal access; apply current-key checks at 011's cover serving boundary. `apps/realworld/app/article/[slug]/page.tsx` renders the optional cover.                                  |
-| Acceptance       | New `apps/realworld/test/responsive-images.test.ts`, existing `apps/realworld/test/article.test.ts`, `apps/realworld/test/architecture.test.ts`: publication, race, permissions, markup and import checks.                                 |
+| Area | Source and tests for implementation |
+| --- | --- |
+| Image sizes | `packages/storage/src/storage.ts`, `packages/storage/src/index.ts`, `packages/storage/src/__tests__/storage.test.ts`: format parsing, exact widths, signatures, eviction and paused writes. |
+| Markup | `packages/ui/src/image.ts`, `packages/ui/src/__tests__/image.test.ts`: width lists, deduplication, priority and density regression. |
+| Publication | `apps/realworld/modules/articles/services/articles.ts`, `apps/realworld/modules/articles/domain/model.ts`, `apps/realworld/modules/articles/domain/record.ts`: pair oriented measurements with the published URL through the Identity Map. |
+| Serving and Page | `apps/realworld/app/uploads/[...key]/route.ts` denies internal access; apply current-key checks at 011's cover serving boundary. `apps/realworld/app/article/[slug]/page.tsx` renders the optional cover. |
+| Acceptance | New `apps/realworld/test/responsive-images.test.ts`, existing `apps/realworld/test/article.test.ts`, `apps/realworld/test/architecture.test.ts`: publication, race, permissions, markup and import checks. |
 
 **Structure Decision**: Keep layout choices in the Page and key retirement in the existing publication flow. Only validated public data crosses the Loader.
 

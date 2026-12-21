@@ -6,7 +6,7 @@
 **Input**: Roadmap 8.7. Keep the Conduit bell accurate when the Worker and web server run separately.
 **Dependencies**: 8.6 (separate Worker). Select an opt-in shared broker during planning. Extends 1.15.
 
-## User Scenarios & Testing _(mandatory)_
+## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - See the current unread count (Priority: P1)
 
@@ -52,7 +52,7 @@ As a local operator, I want the bell to work without a separate broker.
 - If all items are read during a disconnect, recovery shows zero rather than the previous count.
 - A Session that expires before reconnect cannot reopen a private Channel. A shared delivery outage must not erase saved Notifications.
 
-## Requirements _(mandatory)_
+## Requirements *(mandatory)*
 
 ### Functional Requirements
 
@@ -66,7 +66,7 @@ As a local operator, I want the bell to work without a separate broker.
 - Notification: an inbox item for one account. The unread count is the number of unread items in that account’s inbox.
 - Channel: the recipient-specific stream of updates. A shared broker carries updates between processes when enabled.
 
-## Success Criteria _(mandatory)_
+## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 

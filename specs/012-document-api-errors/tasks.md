@@ -11,15 +11,13 @@
 ## Phase 1: Setup (Shared Infrastructure)
 
 Independent of 009–011. Read the current Article success Schema including optional coverUrl when present.
-
-- [x] T001 Capture existing JSON and no-script HTML responses for unselected methods, including generic defaults, run success and prefix tests, then locate the article declarations in `packages/start/src/__tests__/openapi.test.ts`, `apps/realworld/test/server.test.ts`, `apps/realworld/app/api/articles/[slug]/route.ts`.
+- [X] T001 Capture existing JSON and no-script HTML responses for unselected methods, including generic defaults, run success and prefix tests, then locate the article declarations in `packages/start/src/__tests__/openapi.test.ts`, `apps/realworld/test/server.test.ts`, `apps/realworld/app/api/articles/[slug]/route.ts`.
 
 ## Phase 2: Foundational (Blocking Prerequisites)
 
 Complete these shared changes before starting any story.
-
-- [x] T002 Add named and class fixture coverage for methods lacking optional metadata, preserving existing dispatch in `packages/analyze/src/__tests__/controllers.test.ts`, `packages/start/src/__tests__/controller-dispatch.test.ts`.
-- [x] T003 Define optional server method metadata and a route/method selector returning a public response resolver or undefined without changing dispatch or browser declarations in `packages/analyze/src/controllers.ts`, `packages/start/src/app.ts`, `packages/start/src/openapi.ts`, `packages/start/src/index.ts`. Apply `data-model.md` `Operation.summary`; `data-model.md` `Declared failure.identity`; `data-model.md` `Declared failure.tag`; `data-model.md` `Public response.status`; `data-model.md` `Public response.description`; `data-model.md` `Public response.body Schema`.
+- [X] T002 Add named and class fixture coverage for methods lacking optional metadata, preserving existing dispatch in `packages/analyze/src/__tests__/controllers.test.ts`, `packages/start/src/__tests__/controller-dispatch.test.ts`.
+- [X] T003 Define optional server method metadata and a route/method selector returning a public response resolver or undefined without changing dispatch or browser declarations in `packages/analyze/src/controllers.ts`, `packages/start/src/app.ts`, `packages/start/src/openapi.ts`, `packages/start/src/index.ts`. Apply `data-model.md` `Operation.summary`; `data-model.md` `Declared failure.identity`; `data-model.md` `Declared failure.tag`; `data-model.md` `Public response.status`; `data-model.md` `Public response.description`; `data-model.md` `Public response.body Schema`.
 
 **Checkpoint**: Build the changed packages and rerun baseline tests. Resolve regressions before Phase 3.
 
@@ -31,14 +29,14 @@ Complete these shared changes before starting any story.
 
 ### Tests for User Story 1
 
-- [x] T004 [P] [US1] Test named and class descriptions, multiline inline text, ignored remarks and escaped markup through Analyzer and Vite in `packages/analyze/src/__tests__/controllers.test.ts`, `packages/ui-vite/src/__tests__/server-services.test.ts`.
-- [x] T005 [P] [US1] Compare all article summaries and actual GET success with JSON and script-free HTML including resolved Article fields in `apps/realworld/test/server.test.ts`, `apps/realworld/test/rest.test.ts`.
+- [X] T004 [P] [US1] Test named and class descriptions, multiline inline text, ignored remarks and escaped markup through Analyzer and Vite in `packages/analyze/src/__tests__/controllers.test.ts`, `packages/ui-vite/src/__tests__/server-services.test.ts`.
+- [X] T005 [P] [US1] Compare all article summaries and actual GET success with JSON and script-free HTML including resolved Article fields in `apps/realworld/test/server.test.ts`, `apps/realworld/test/rest.test.ts`.
 
 ### Implementation for User Story 1
 
-- [x] T006 [US1] Extract only attached method descriptions and emit safe server literals for both Controller forms in `packages/analyze/src/controllers.ts`, `packages/ui-vite/src/server-services.ts`. Apply `data-model.md` `Operation.summary`.
-- [x] T007 [US1] Carry summaries into normalized operations while preserving inputs, prefix, ids and success generation; render escaped text from the same document in `packages/start/src/openapi.ts`. Apply `data-model.md` `Operation.normalized path`; `data-model.md` `Operation.lowercase HTTP method`; `data-model.md` `Operation.operationId`; `data-model.md` `Operation.params`; `data-model.md` `Operation.query`; `data-model.md` `Operation.body`; `data-model.md` `Operation.success`; `data-model.md` `Operation.summary`; `data-model.md` `Document.paths`.
-- [x] T008 [US1] Verify existing article JSDoc is the sole summary source and connect both reference Controllers to shared options without changing request behavior in `apps/realworld/app/api/articles/[slug]/route.ts`, `apps/realworld/app/api/_openapi.ts`, `apps/realworld/app/api/openapi.json/route.ts`, `apps/realworld/app/api/docs/route.ts`. Apply `data-model.md` `Operation.summary`.
+- [X] T006 [US1] Extract only attached method descriptions and emit safe server literals for both Controller forms in `packages/analyze/src/controllers.ts`, `packages/ui-vite/src/server-services.ts`. Apply `data-model.md` `Operation.summary`.
+- [X] T007 [US1] Carry summaries into normalized operations while preserving inputs, prefix, ids and success generation; render escaped text from the same document in `packages/start/src/openapi.ts`. Apply `data-model.md` `Operation.normalized path`; `data-model.md` `Operation.lowercase HTTP method`; `data-model.md` `Operation.operationId`; `data-model.md` `Operation.params`; `data-model.md` `Operation.query`; `data-model.md` `Operation.body`; `data-model.md` `Operation.success`; `data-model.md` `Operation.summary`; `data-model.md` `Document.paths`.
+- [X] T008 [US1] Verify existing article JSDoc is the sole summary source and connect both reference Controllers to shared options without changing request behavior in `apps/realworld/app/api/articles/[slug]/route.ts`, `apps/realworld/app/api/_openapi.ts`, `apps/realworld/app/api/openapi.json/route.ts`, `apps/realworld/app/api/docs/route.ts`. Apply `data-model.md` `Operation.summary`.
 
 **Checkpoint**: Run US1 independently with fresh data. Both references distinguish read, slug-changing update and deletion. The live GET returns 200 with the requested slug.
 
@@ -50,14 +48,14 @@ Complete these shared changes before starting any story.
 
 ### Tests for User Story 2
 
-- [x] T009 [P] [US2] Test readable aliases, mixed unions, unsupported failures, missing mappings, status grouping and no internal payloads. Compare JSON and HTML against T001 with no selector and with an unselected neighbor. Require success only for a selected method with no mapped failures in `packages/analyze/src/__tests__/typeSchema.test.ts`, `packages/start/src/__tests__/openapi.test.ts`.
-- [x] T010 [P] [US2] Compare live GET 404 and PUT 422, 401 and 403 with JSON and HTML. Also send an authenticated valid PUT to an absent slug and match PUT 404 errors.article with both references, with no write (FR-003). Using only script-free HTML, assert 404 directs readers to stop the lookup and 422 to correct the named field (SC-003). Exclude write-only statuses on GET and validation on DELETE in `apps/realworld/test/rest.test.ts`, `apps/realworld/test/server.test.ts`.
+- [X] T009 [P] [US2] Test readable aliases, mixed unions, unsupported failures, missing mappings, status grouping and no internal payloads. Compare JSON and HTML against T001 with no selector and with an unselected neighbor. Require success only for a selected method with no mapped failures in `packages/analyze/src/__tests__/typeSchema.test.ts`, `packages/start/src/__tests__/openapi.test.ts`.
+- [X] T010 [P] [US2] Compare live GET 404 and PUT 422, 401 and 403 with JSON and HTML. Also send an authenticated valid PUT to an absent slug and match PUT 404 errors.article with both references, with no write (FR-003). Using only script-free HTML, assert 404 directs readers to stop the lookup and 422 to correct the named field (SC-003). Exclude write-only statuses on GET and validation on DELETE in `apps/realworld/test/rest.test.ts`, `apps/realworld/test/server.test.ts`.
 
 ### Implementation for User Story 2
 
-- [x] T011 [US2] Extract supported declared Schema members independently from Effect and Gen and emit identities only on the server without tightening validation in `packages/analyze/src/typeSchema.ts`, `packages/analyze/src/controllers.ts`, `packages/ui-vite/src/server-services.ts`. Apply `data-model.md` `Declared failure.identity`; `data-model.md` `Declared failure.tag`.
-- [x] T012 [US2] Select article slug GET, PUT and DELETE independently of failure count. Share public descriptors with Defaults, include 404 stop-lookup and 422 field-correction guidance and map article-specific message lists, token failures and validation fields by operation without exposing tagged errors in `apps/realworld/errors.ts`, `apps/realworld/app/api/_defaults.ts`, `apps/realworld/app/api/_openapi.ts`. Apply `data-model.md` `Public response.status`; `data-model.md` `Public response.description`; `data-model.md` `Public response.body Schema`.
-- [x] T013 [US2] Keep legacy JSON and HTML responses for unselected operations. For selected methods only, omit the generic default, group mapped alternatives by status and render every status and escaped schema from JSON in `packages/start/src/openapi.ts`. Apply `data-model.md` `Public response.status`; `data-model.md` `Public response.description`; `data-model.md` `Public response.body Schema`; `data-model.md` `Document.paths`.
+- [X] T011 [US2] Extract supported declared Schema members independently from Effect and Gen and emit identities only on the server without tightening validation in `packages/analyze/src/typeSchema.ts`, `packages/analyze/src/controllers.ts`, `packages/ui-vite/src/server-services.ts`. Apply `data-model.md` `Declared failure.identity`; `data-model.md` `Declared failure.tag`.
+- [X] T012 [US2] Select article slug GET, PUT and DELETE independently of failure count. Share public descriptors with Defaults, include 404 stop-lookup and 422 field-correction guidance and map article-specific message lists, token failures and validation fields by operation without exposing tagged errors in `apps/realworld/errors.ts`, `apps/realworld/app/api/_defaults.ts`, `apps/realworld/app/api/_openapi.ts`. Apply `data-model.md` `Public response.status`; `data-model.md` `Public response.description`; `data-model.md` `Public response.body Schema`.
+- [X] T013 [US2] Keep legacy JSON and HTML responses for unselected operations. For selected methods only, omit the generic default, group mapped alternatives by status and render every status and escaped schema from JSON in `packages/start/src/openapi.ts`. Apply `data-model.md` `Public response.status`; `data-model.md` `Public response.description`; `data-model.md` `Public response.body Schema`; `data-model.md` `Document.paths`.
 
 **Checkpoint**: Run US2 independently with fresh data. Compare missing GET and authenticated missing PUT, blank-title owner PUT, anonymous PUT and other-member PUT with both references. Verify no mutation and both recovery actions from HTML alone.
 
@@ -69,24 +67,23 @@ Complete these shared changes before starting any story.
 
 ### Tests for User Story 3
 
-- [x] T014 [P] [US3] Test summary-only invalidation, absent summaries, duplicate and overlapping alternatives, removal through the last declaration without default restoration, unchanged unselected neighbors and conflicting component names in `packages/ui-vite/src/__tests__/server-services.test.ts`, `packages/start/src/__tests__/openapi.test.ts`.
-- [x] T015 [P] [US3] Regenerate isolated Conduit sources after changing and removing GET prose; compare both references in development and Standalone server with script disabled in `apps/realworld/test/build.test.ts`, `apps/realworld/test/server.test.ts`.
+- [X] T014 [P] [US3] Test summary-only invalidation, absent summaries, duplicate and overlapping alternatives, removal through the last declaration without default restoration, unchanged unselected neighbors and conflicting component names in `packages/ui-vite/src/__tests__/server-services.test.ts`, `packages/start/src/__tests__/openapi.test.ts`.
+- [X] T015 [P] [US3] Regenerate isolated Conduit sources after changing and removing GET prose; compare both references in development and Standalone server with script disabled in `apps/realworld/test/build.test.ts`, `apps/realworld/test/server.test.ts`.
 
 ### Implementation for User Story 3
 
-- [x] T016 [US3] Invalidate discovered server metadata on Controller source edits, including comment-only and removed declarations in `packages/ui-vite/src/server-services.ts`. Apply `data-model.md` `Operation.summary`; `data-model.md` `Declared failure.identity`.
-- [x] T017 [US3] Rebuild alternatives and component definitions from current methods, deduplicate equivalent bodies, disambiguate names, rewrite references and expose the same components in HTML in `packages/start/src/openapi.ts`. Apply `data-model.md` `Public response.body Schema`; `data-model.md` `Document.paths`; `data-model.md` `Document.shared components`.
+- [X] T016 [US3] Invalidate discovered server metadata on Controller source edits, including comment-only and removed declarations in `packages/ui-vite/src/server-services.ts`. Apply `data-model.md` `Operation.summary`; `data-model.md` `Declared failure.identity`.
+- [X] T017 [US3] Rebuild alternatives and component definitions from current methods, deduplicate equivalent bodies, disambiguate names, rewrite references and expose the same components in HTML in `packages/start/src/openapi.ts`. Apply `data-model.md` `Public response.body Schema`; `data-model.md` `Document.paths`; `data-model.md` `Document.shared components`.
 
 **Checkpoint**: Run US3 independently with fresh data. Changing or deleting GET documentation affects only GET. Removing one of two same-status shapes preserves the other and every reference resolves.
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
 Complete after all three story checkpoints.
-
-- [x] T018 Explain method summaries, per-operation opt-in, legacy defaults and public mappings with Controller and options <include> samples only in `apps/docs/content/docs/controllers.mdx`.
-- [x] T019 Update terminology, README tables and any required app migration notes; regenerate API pages with `pnpm --filter docs generate:api` using the script and guidance in `CONTEXT.md`, `README.md`, `apps/docs/package.json`, `apps/docs/content/docs/upgrading.mdx`, `packages/analyze/README.md`, `packages/ui-vite/README.md`, `packages/start/README.md`.
-- [x] T020 Run all scoped package, realworld, Analyzer check and docs commands plus every acceptance case; record failures and skips separately as specified in `AGENTS.md`, `specs/012-document-api-errors/quickstart.md`.
-- [x] T021 Only after all checks pass, close 6.4 (1.19) and correct the original limitations in `ROADMAP.md`.
+- [X] T018 Explain method summaries, per-operation opt-in, legacy defaults and public mappings with Controller and options <include> samples only in `apps/docs/content/docs/controllers.mdx`.
+- [X] T019 Update terminology, README tables and any required app migration notes; regenerate API pages with `pnpm --filter docs generate:api` using the script and guidance in `CONTEXT.md`, `README.md`, `apps/docs/package.json`, `apps/docs/content/docs/upgrading.mdx`, `packages/analyze/README.md`, `packages/ui-vite/README.md`, `packages/start/README.md`.
+- [X] T020 Run all scoped package, realworld, Analyzer check and docs commands plus every acceptance case; record failures and skips separately as specified in `AGENTS.md`, `specs/012-document-api-errors/quickstart.md`.
+- [X] T021 Only after all checks pass, close 6.4 (1.19) and correct the original limitations in `ROADMAP.md`.
 
 ## Dependencies & Execution Order
 

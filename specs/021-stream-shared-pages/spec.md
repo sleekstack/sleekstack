@@ -6,7 +6,7 @@
 **Input**: Roadmap 8.4. Show the Conduit feed shell while the first article list loads.
 **Dependencies**: 5.2 (streamed Metadata and missing pages), 8.3 (bounded stale reuse). Extends 2.7.
 
-## User Scenarios & Testing _(mandatory)_
+## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - See Home before articles arrive (Priority: P1)
 
@@ -53,7 +53,7 @@ As a Conduit reader, I want my account and favorites to stay private when other 
 - A second visitor during delivery must never receive a stored shell as a finished page.
 - A redirect or a response that sets a cookie cannot become a public copy even if delivery completes.
 
-## Requirements _(mandatory)_
+## Requirements *(mandatory)*
 
 ### Functional Requirements
 
@@ -68,7 +68,7 @@ As a Conduit reader, I want my account and favorites to stay private when other 
 
 - Shell: the header and waiting content received before the list. A complete copy includes the finished page and the data for that same visit.
 
-## Success Criteria _(mandatory)_
+## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 

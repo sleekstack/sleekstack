@@ -22,13 +22,13 @@ Keep server fetching off by default. When enabled, Conduit resolves a username t
 
 ## Constitution Check
 
-| Principle           | Before Phase 0                                            | After Phase 1                                                                                                                                        |
-| ------------------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| I. Realworld first  | Pass: feed and profile pictures.                          | Pass: Test app compares default, enabled, rejected and failed pictures with usable author links.                                                     |
-| II. One way per job | Pass: Storage owns Image sizes, identity owns the source. | Pass: share width rules and sharp behavior. No TanStack counterpart for network policy or decoding.                                                  |
-| III. Typed Effects  | Pass: use a Controller and Config module.                 | Pass: Schema-decode params, settings and Loader result. Map tagged failures to empty responses.                                                      |
-| IV. Local defaults  | Pass: no provider required.                               | Pass: empty origins disable fetching. SQLite and uploaded avatars unchanged.                                                                         |
-| V. Privacy          | Pass: server must enforce approval.                       | Pass: fresh credential-free requests, direct-request checks and two Session captures. No Shared page changes, so no revalidation comparison applies. |
+| Principle | Before Phase 0 | After Phase 1 |
+| --- | --- | --- |
+| I. Realworld first | Pass: feed and profile pictures. | Pass: Test app compares default, enabled, rejected and failed pictures with usable author links. |
+| II. One way per job | Pass: Storage owns Image sizes, identity owns the source. | Pass: share width rules and sharp behavior. No TanStack counterpart for network policy or decoding. |
+| III. Typed Effects | Pass: use a Controller and Config module. | Pass: Schema-decode params, settings and Loader result. Map tagged failures to empty responses. |
+| IV. Local defaults | Pass: no provider required. | Pass: empty origins disable fetching. SQLite and uploaded avatars unchanged. |
+| V. Privacy | Pass: server must enforce approval. | Pass: fresh credential-free requests, direct-request checks and two Session captures. No Shared page changes, so no revalidation comparison applies. |
 
 **Dependencies and gates:** No numbered prerequisite. Reuse 2.9 independently of 013 and 018. Add server/browser boundary tests. Use existing Controller, Layer File and RPC File conventions, Vite generation and Analyzer checks. No new discovery or diagnostic codes. Do not enable until policy, cancellation and packaged decoder tests pass.
 
@@ -40,14 +40,14 @@ Keep server fetching off by default. When enabled, Conduit resolves a username t
 
 ### Source Code (repository root)
 
-| Area             | Source and tests for implementation                                                                                                                                                                                                                                                                                                                                            |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Server transport | `packages/storage/package.json`, `packages/storage/src/index.ts`, `packages/storage/src/storage.ts`, new `packages/storage/src/remote-image.ts` and `packages/storage/src/remote-decode.ts`. Share width normalization. Ship decoder as an explicit compiled package entry, resolve from installed package, not the working directory.                                         |
-| Package tests    | New `packages/storage/src/__tests__/remote-image.test.ts` checks every connection, limits and cleanup. `packages/storage/src/__tests__/storage.test.ts` protects local behavior.                                                                                                                                                                                               |
-| Policy           | `apps/realworld/modules/shared/services/config.ts`, `apps/realworld/.env.example`, new `apps/realworld/modules/identity/services/avatars.layer.ts` and `apps/realworld/app/avatars/[username]/route.ts`. Reuse `apps/realworld/modules/identity/services/identity.ts` for profile lookup.                                                                                      |
+| Area | Source and tests for implementation |
+| --- | --- |
+| Server transport | `packages/storage/package.json`, `packages/storage/src/index.ts`, `packages/storage/src/storage.ts`, new `packages/storage/src/remote-image.ts` and `packages/storage/src/remote-decode.ts`. Share width normalization. Ship decoder as an explicit compiled package entry, resolve from installed package, not the working directory. |
+| Package tests | New `packages/storage/src/__tests__/remote-image.test.ts` checks every connection, limits and cleanup. `packages/storage/src/__tests__/storage.test.ts` protects local behavior. |
+| Policy | `apps/realworld/modules/shared/services/config.ts`, `apps/realworld/.env.example`, new `apps/realworld/modules/identity/services/avatars.layer.ts` and `apps/realworld/app/avatars/[username]/route.ts`. Reuse `apps/realworld/modules/identity/services/identity.ts` for profile lookup. |
 | Browser boundary | `apps/realworld/server/identity-api.rpc.ts`, new `apps/realworld/modules/identity/application/avatar-mode.ts` exported by `apps/realworld/modules/identity/index.ts`. Declare Loader in `apps/realworld/app/layout.tsx` and update prefetch lists in `apps/realworld/modules/shared/loaders.ts`. Read the Loader in `apps/realworld/modules/identity/presentation/avatar.tsx`. |
-| Callers          | Pass username in `apps/realworld/app/layout.tsx`, `apps/realworld/app/profile/_profile.tsx`, `apps/realworld/app/article/[slug]/page.tsx` and `apps/realworld/modules/articles/presentation/preview.tsx`.                                                                                                                                                                      |
-| App tests        | New `apps/realworld/test/remote-avatars.test.ts`, `apps/realworld/test/architecture.test.ts` and `apps/realworld/test/build.test.ts` cover browser isolation, direct calls, hydration and deployment.                                                                                                                                                                          |
+| Callers | Pass username in `apps/realworld/app/layout.tsx`, `apps/realworld/app/profile/_profile.tsx`, `apps/realworld/app/article/[slug]/page.tsx` and `apps/realworld/modules/articles/presentation/preview.tsx`. |
+| App tests | New `apps/realworld/test/remote-avatars.test.ts`, `apps/realworld/test/architecture.test.ts` and `apps/realworld/test/build.test.ts` cover browser isolation, direct calls, hydration and deployment. |
 
 **Structure Decision**: Keep transport and cancellation server-only. Separate native decode so a deadline can stop work. Keep policy and user lookup in Conduit. Never import shared Loader collections back into identity.
 

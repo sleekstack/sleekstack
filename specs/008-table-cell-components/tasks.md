@@ -14,12 +14,12 @@ All new Settings and authorization cases for T003, T005, T006, T010 and T014 liv
 
 ## Phase 1: Setup (Shared Infrastructure)
 
-- [x] T001 Run the frozen install in `specs/008-table-cell-components/quickstart.md` on Node 22 with pnpm 11.1.3. Run the current Settings cases in `apps/realworld/test/article.test.ts` and verify TanStack v9 ownership in `packages/table/src/table.ts`.
+- [X] T001 Run the frozen install in `specs/008-table-cell-components/quickstart.md` on Node 22 with pnpm 11.1.3. Run the current Settings cases in `apps/realworld/test/article.test.ts` and verify TanStack v9 ownership in `packages/table/src/table.ts`.
 
 ## Phase 2: Foundational (Blocking Prerequisites)
 
-- [x] T002 Prepare reusable function-only rows, a raw HTML row assertion before parsing, and a hydration identity probe in `packages/table/src/__tests__/table.test.tsx`.
-- [x] T003 Capture the pre-change function-only sort, filter and selection trace before T007. Prepare two articles for SC-001 and Alpha, Alpine and Beta with distinct dates, favorites and slugs and a reusable Settings response and hydration comparison in `apps/realworld/test/article.test.ts`. Keep `apps/realworld/app/(guarded)/settings/page.tsx` as the Loader entry.
+- [X] T002 Prepare reusable function-only rows, a raw HTML row assertion before parsing, and a hydration identity probe in `packages/table/src/__tests__/table.test.tsx`.
+- [X] T003 Capture the pre-change function-only sort, filter and selection trace before T007. Prepare two articles for SC-001 and Alpha, Alpine and Beta with distinct dates, favorites and slugs and a reusable Settings response and hydration comparison in `apps/realworld/test/article.test.ts`. Keep `apps/realworld/app/(guarded)/settings/page.tsx` as the Loader entry.
 
 **Checkpoint**: Complete the foundation before starting any story. Run the affected baseline tests and distinguish existing failures from new failures.
 
@@ -31,14 +31,14 @@ All new Settings and authorization cases for T003, T005, T006, T010 and T014 liv
 
 ### Tests for User Story 1
 
-- [x] T004 [P] [US1] Render a mixed table and test direct cell counts, no extra hosts, stable controls and hydration without repair in `packages/table/src/__tests__/table.test.tsx`.
-- [x] T005 [P] [US1] Compare raw HTML, parsed and hydrated headings, four cells per row, links, dates, counts and control identity. Follow both links independently before and after hydration in `apps/realworld/test/article.test.ts`.
-- [x] T006 [P] [US1] Check signed-out Settings denial, authenticated ownership and refusal of a second account’s delete in `apps/realworld/test/auth.test.ts`.
+- [X] T004 [P] [US1] Render a mixed table and test direct cell counts, no extra hosts, stable controls and hydration without repair in `packages/table/src/__tests__/table.test.tsx`.
+- [X] T005 [P] [US1] Compare raw HTML, parsed and hydrated headings, four cells per row, links, dates, counts and control identity. Follow both links independently before and after hydration in `apps/realworld/test/article.test.ts`.
+- [X] T006 [P] [US1] Check signed-out Settings denial, authenticated ownership and refusal of a second account’s delete in `apps/realworld/test/auth.test.ts`.
 
 ### Implementation for User Story 1
 
-- [x] T007 [US1] Keep the native keyed th in the called header helper and mount local TitleHeader inside it in `apps/realworld/app/(guarded)/settings/_my-articles.tsx`. Pass current label, direction and onSort; set aria-sort on the cell. See `data-model.md` `Column.id`, `data-model.md` `Column.label`, `data-model.md` `Header content.label`, `data-model.md` `Header content.direction`, `data-model.md` `Header content.onSort`.
-- [x] T008 [US1] Add local TitleLink inside the native td in `apps/realworld/app/(guarded)/settings/_my-articles.tsx`. Use the existing router Link, route table and article Loaders. Bind all cells to the same row and keep the checkbox in the leading cell. See `data-model.md` `Article row.slug`, `data-model.md` `Article row.title`, `data-model.md` `Article row.createdAt`, `data-model.md` `Article row.favoritesCount`, `data-model.md` `Title content.slug`, `data-model.md` `Title content.title`.
+- [X] T007 [US1] Keep the native keyed th in the called header helper and mount local TitleHeader inside it in `apps/realworld/app/(guarded)/settings/_my-articles.tsx`. Pass current label, direction and onSort; set aria-sort on the cell. See `data-model.md` `Column.id`, `data-model.md` `Column.label`, `data-model.md` `Header content.label`, `data-model.md` `Header content.direction`, `data-model.md` `Header content.onSort`.
+- [X] T008 [US1] Add local TitleLink inside the native td in `apps/realworld/app/(guarded)/settings/_my-articles.tsx`. Use the existing router Link, route table and article Loaders. Bind all cells to the same row and keep the checkbox in the leading cell. See `data-model.md` `Article row.slug`, `data-model.md` `Article row.title`, `data-model.md` `Article row.createdAt`, `data-model.md` `Article row.favoritesCount`, `data-model.md` `Title content.slug`, `data-model.md` `Title content.title`.
 
 **Checkpoint**: Verify SC-001 in package and Settings tests, including no duplicate link or misplaced control.
 
@@ -50,13 +50,13 @@ All new Settings and authorization cases for T003, T005, T006, T010 and T014 liv
 
 ### Tests for User Story 2
 
-- [x] T009 [P] [US2] Test all direction changes, current props, equal titles with distinct ids and filtered select-all in `packages/table/src/__tests__/table.test.tsx`.
-- [x] T010 [P] [US2] Check tuples, aria-sort and selected slugs after all six sorts, including equal titles. Filter Al, select all, clear and assert only Alpha and Alpine selected. Check zero matches preserve hidden selection, then clear, delete both and retain only the refused row’s selection and typed error in `apps/realworld/test/article.test.ts`.
+- [X] T009 [P] [US2] Test all direction changes, current props, equal titles with distinct ids and filtered select-all in `packages/table/src/__tests__/table.test.tsx`.
+- [X] T010 [P] [US2] Check tuples, aria-sort and selected slugs after all six sorts, including equal titles. Filter Al, select all, clear and assert only Alpha and Alpine selected. Check zero matches preserve hidden selection, then clear, delete both and retain only the refused row’s selection and typed error in `apps/realworld/test/article.test.ts`.
 
 ### Implementation for User Story 2
 
-- [x] T011 [US2] Wire current TanStack accessors, sort handlers and filter state to the mixed table in `apps/realworld/app/(guarded)/settings/_my-articles.tsx`. Derive direction each render and retain slug-based getRowId and row keys. See `data-model.md` `Column.id`, `data-model.md` `Column.accessor`, `data-model.md` `Column.sort function`, `data-model.md` `Header content.direction`, `data-model.md` `Article row.slug`, `data-model.md` `Article row.createdAt`, `data-model.md` `Article row.favoritesCount`.
-- [x] T012 [US2] Bind select-all to visible rows and prevent empty selection changes in `apps/realworld/app/(guarded)/settings/_my-articles.tsx`. Preserve Effect.partition, server authorization, removal of successful slugs and typed errors for refused rows. See `data-model.md` `Article row.slug`, `data-model.md` `Article row.title`.
+- [X] T011 [US2] Wire current TanStack accessors, sort handlers and filter state to the mixed table in `apps/realworld/app/(guarded)/settings/_my-articles.tsx`. Derive direction each render and retain slug-based getRowId and row keys. See `data-model.md` `Column.id`, `data-model.md` `Column.accessor`, `data-model.md` `Column.sort function`, `data-model.md` `Header content.direction`, `data-model.md` `Article row.slug`, `data-model.md` `Article row.createdAt`, `data-model.md` `Article row.favoritesCount`.
+- [X] T012 [US2] Bind select-all to visible rows and prevent empty selection changes in `apps/realworld/app/(guarded)/settings/_my-articles.tsx`. Preserve Effect.partition, server authorization, removal of successful slugs and typed errors for refused rows. See `data-model.md` `Article row.slug`, `data-model.md` `Article row.title`.
 
 **Checkpoint**: Verify SC-002 and SC-003 including equal titles and zero matches.
 
@@ -68,13 +68,13 @@ All new Settings and authorization cases for T003, T005, T006, T010 and T014 liv
 
 ### Tests for User Story 3
 
-- [x] T013 [P] [US3] Compare values, order, directions and selected slugs after each of six sorts, filtering, visible select-all and clearing for the two renderer modes in `packages/table/src/__tests__/table.test.tsx`, including function-only headers and cells.
-- [x] T014 [P] [US3] Assert the same trace against My articles in `apps/realworld/test/article.test.ts` using the T003 function-only trace as the expected result.
+- [X] T013 [P] [US3] Compare values, order, directions and selected slugs after each of six sorts, filtering, visible select-all and clearing for the two renderer modes in `packages/table/src/__tests__/table.test.tsx`, including function-only headers and cells.
+- [X] T014 [P] [US3] Assert the same trace against My articles in `apps/realworld/test/article.test.ts` using the T003 function-only trace as the expected result.
 
 ### Implementation for User Story 3
 
-- [x] T015 [US3] Keep Published and Favorites in called native-cell helpers in `apps/realworld/app/(guarded)/settings/_my-articles.tsx` with existing date formatting and count conversion. Preserve original column definitions and explicit JSX for Title without function detection. See `data-model.md` `Column.id`, `data-model.md` `Column.label`, `data-model.md` `Column.accessor`, `data-model.md` `Article row.createdAt`, `data-model.md` `Article row.favoritesCount`.
-- [x] T016 [US3] Run compatibility tests against the unchanged useTable binding in `packages/table/src/table.ts` and exports in `packages/table/src/index.ts`. Check subscription cleanup and stable table identity.
+- [X] T015 [US3] Keep Published and Favorites in called native-cell helpers in `apps/realworld/app/(guarded)/settings/_my-articles.tsx` with existing date formatting and count conversion. Preserve original column definitions and explicit JSX for Title without function detection. See `data-model.md` `Column.id`, `data-model.md` `Column.label`, `data-model.md` `Column.accessor`, `data-model.md` `Article row.createdAt`, `data-model.md` `Article row.favoritesCount`.
+- [X] T016 [US3] Run compatibility tests against the unchanged useTable binding in `packages/table/src/table.ts` and exports in `packages/table/src/index.ts`. Check subscription cleanup and stable table identity.
 
 **Checkpoint**: Verify SC-004 with equal outcomes and no production mode switch.
 
@@ -82,10 +82,10 @@ All new Settings and authorization cases for T003, T005, T006, T010 and T014 liv
 
 T001: The frozen install passed centrally. All three existing My articles cases passed on Node 22.20.0 with pnpm 11.1.3. Both the app and package use `@tanstack/table-core` 9.3.1. TanStack owns the row models and state; `useTable` retains one instance and manages its subscription.
 
-- [x] T017 Update `apps/docs/content/docs/table.mdx` using only realworld `<include>` samples, starting with `apps/realworld/app/(guarded)/settings/_my-articles.tsx`. Clarify the restriction on direct row children and confirm the existing API comments in `packages/table/src/table.ts` remain accurate.
-- [x] T018 Update the relevant tables in `README.md`, `apps/realworld/README.md` and `packages/table/README.md`. Review API comments against the contract. Run `pnpm --filter docs generate:api`. Never edit generated output by hand.
-- [x] T019 Run every command and acceptance case in `specs/008-table-cell-components/quickstart.md`, including the affected `AGENTS.md` checks. Run `apps/realworld/test/architecture.test.ts` with the app suite; add boundary coverage if imports cross a new boundary. Report failures and skips separately.
-- [x] T020 Only after all checks and SC-001 through SC-004 pass, mark 5.8 complete in `ROADMAP.md` and correct its original 3.3 limitation without removing unrelated limitations.
+- [X] T017 Update `apps/docs/content/docs/table.mdx` using only realworld `<include>` samples, starting with `apps/realworld/app/(guarded)/settings/_my-articles.tsx`. Clarify the restriction on direct row children and confirm the existing API comments in `packages/table/src/table.ts` remain accurate.
+- [X] T018 Update the relevant tables in `README.md`, `apps/realworld/README.md` and `packages/table/README.md`. Review API comments against the contract. Run `pnpm --filter docs generate:api`. Never edit generated output by hand.
+- [X] T019 Run every command and acceptance case in `specs/008-table-cell-components/quickstart.md`, including the affected `AGENTS.md` checks. Run `apps/realworld/test/architecture.test.ts` with the app suite; add boundary coverage if imports cross a new boundary. Report failures and skips separately.
+- [X] T020 Only after all checks and SC-001 through SC-004 pass, mark 5.8 complete in `ROADMAP.md` and correct its original 3.3 limitation without removing unrelated limitations.
 
 Focused verification: 3 Settings article cases, 6 Settings auth cases, 5 dedicated My articles cases and 5 table tests passed. Headless Chrome on the existing build passed direct links, hydration identity, keyboard links, all six sorts with distinct and duplicate titles, filtered selection, zero matches, partial deletion and authorization. No console errors or horizontal overflow at 320, 390 or 1280 px. The package tests compare both renderer modes (SC-004).
 

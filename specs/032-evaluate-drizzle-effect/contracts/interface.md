@@ -9,10 +9,10 @@ No exported API, RPC, driver or Migration. The trial requires the current `Db` s
 
 Produce one future `specs/032-evaluate-drizzle-effect/decision.md` using the [case fields](../data-model.md). Require both SQLite and Postgres for every row:
 
-| Case per database                        | Expected result                                         |
-| ---------------------------------------- | ------------------------------------------------------- |
-| A, C                                     | Exact populated parity, exact empty parity respectively |
-| Drizzle first, SQL first: commit         | Both changes persist for each order                     |
-| Drizzle first, SQL first: forced failure | Neither persists and typed failure for each order       |
+| Case per database | Expected result |
+| --- | --- |
+| A, C | Exact populated parity, exact empty parity respectively |
+| Drizzle first, SQL first: commit | Both changes persist for each order |
+| Drizzle first, SQL first: forced failure | Neither persists and typed failure for each order |
 
 Reject on any mismatch. Otherwise mark incomplete if any evidence is missing, skipped or blocked. Both outcomes retain SQL and close 10.2, 10.3 and 10.4. Only four passing reads, eight passing writes and four confirmed typed failures permit a positive recommendation for the tested path. Name blockers and next gate explicitly. A documented rejection can finish the evaluation. No verdict rolls out Drizzle.

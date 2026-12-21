@@ -26,13 +26,13 @@ Run the same Conduit scenarios against the existing Table and a temporary live c
 
 `.specify/memory/constitution.md` v1.0.0. These are design checks. The trial still needs evidence.
 
-| Principle           | Pre-research                                          | Post-design                                                                                                     |
-| ------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| I. Realworld first  | Pass: settings edits and refused deletes              | Pass: paired Conduit tests with real feed and detail observations                                               |
-| II. One way per job | Pass: apply Wrap TanStack and `TANSTACK.md`           | Pass: Query owns client lifecycle, model owns identity, Table owns interactions. Reject a second authority.     |
-| III. Typed Effects  | Pass: retain RPC Schemas                              | Pass: Record Adapter reads and typed service writes, per-row failures, no new endpoint                          |
-| IV. Local defaults  | Pass: no external service                             | Pass: local SQLite and current Migrations unchanged                                                             |
-| V. Privacy          | Pass: preserve server authorization and Session rules | Pass: viewer keys, delayed completion and account-switch tests. No change to Shared page cache or revalidation. |
+| Principle | Pre-research | Post-design |
+| --- | --- | --- |
+| I. Realworld first | Pass: settings edits and refused deletes | Pass: paired Conduit tests with real feed and detail observations |
+| II. One way per job | Pass: apply Wrap TanStack and `TANSTACK.md` | Pass: Query owns client lifecycle, model owns identity, Table owns interactions. Reject a second authority. |
+| III. Typed Effects | Pass: retain RPC Schemas | Pass: Record Adapter reads and typed service writes, per-row failures, no new endpoint |
+| IV. Local defaults | Pass: no external service | Pass: local SQLite and current Migrations unchanged |
+| V. Privacy | Pass: preserve server authorization and Session rules | Pass: viewer keys, delayed completion and account-switch tests. No change to Shared page cache or revalidation. |
 
 Architecture and release: pass for planning. Test the trial-only import boundary. Keep SleekStack responsible for Effect integration, public API and lifecycle. No new file convention, Analyzer code or generated edits. No product documentation change for a discarded trial. Any adoption requires separate review, guide with realworld includes, README, generated API and upgrade notes if breaking. Do not close 10.5 without evidence.
 

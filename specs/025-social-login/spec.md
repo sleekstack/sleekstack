@@ -6,7 +6,7 @@
 **Input**: Roadmap 9.1. Let a reader sign in without losing access to an existing account.
 **Start condition**: Choose an OAuth or OpenID Connect provider and an account-linking policy. Neither decision is made here.
 
-## User Scenarios & Testing _(mandatory)_
+## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Return to the right account (Priority: P1)
 
@@ -39,7 +39,7 @@ As a password user, I want to cancel or recover without changing my account.
 - Reject an expired return or one from a different browser. Leave any current Session unchanged.
 - If two returns arrive together for one attempt, accept at most one. A cancelled attempt cannot be resumed.
 
-## Requirements _(mandatory)_
+## Requirements *(mandatory)*
 
 ### Functional Requirements
 
@@ -54,7 +54,7 @@ As a password user, I want to cancel or recover without changing my account.
 - Identity link: the association between an external identity and one Conduit account.
 - Sign-in attempt: one browser’s pending choice to sign in, which ends on completion, cancellation or expiry.
 
-## Success Criteria _(mandatory)_
+## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 

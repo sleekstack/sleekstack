@@ -1,12 +1,12 @@
 # 036 trial data
 
-| State          | Owner and invariant                                                                                                                                                                                                                                                                             |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Article        | `ArticleRecord` in the viewer's AtomStore. One slot per `article` and slug. The Record Adapter reads by id. Services return accepted changes. `Article.title`, `createdAt` and `favoritesCount` come from the record, never an editable collection copy.                                        |
-| Membership     | Settings Loader supplies all pages. `Membership.query key` identifies all pages under `articles`. Include list scope and viewer. Never reuse a feed page key. The collection projects unique slugs and source order only. A missing record needs a guarded read, not a second source of fields. |
-| Table          | Component owns current title filter, column and direction, selected slug set and pending actions. Select all affects visible rows only. A hidden selection does not add a visible row.                                                                                                          |
-| Delete attempt | Identify by viewer generation, slug and attempt. Track pending, accepted or refused with typed cause. A pending removal changes visibility, not the canonical record. Only the matching attempt can settle.                                                                                     |
-| Comparison     | Key by revision, variant, scenario and viewer alias. Capture before, pending and settled rows, URLs, selection, errors, service calls, subscriptions and authoritative reads. Link each removed, retained or added responsibility to code and a test.                                           |
+| State | Owner and invariant |
+| --- | --- |
+| Article | `ArticleRecord` in the viewer's AtomStore. One slot per `article` and slug. The Record Adapter reads by id. Services return accepted changes. `Article.title`, `createdAt` and `favoritesCount` come from the record, never an editable collection copy. |
+| Membership | Settings Loader supplies all pages. `Membership.query key` identifies all pages under `articles`. Include list scope and viewer. Never reuse a feed page key. The collection projects unique slugs and source order only. A missing record needs a guarded read, not a second source of fields. |
+| Table | Component owns current title filter, column and direction, selected slug set and pending actions. Select all affects visible rows only. A hidden selection does not add a visible row. |
+| Delete attempt | Identify by viewer generation, slug and attempt. Track pending, accepted or refused with typed cause. A pending removal changes visibility, not the canonical record. Only the matching attempt can settle. |
+| Comparison | Key by revision, variant, scenario and viewer alias. Capture before, pending and settled rows, URLs, selection, errors, service calls, subscriptions and authoritative reads. Link each removed, retained or added responsibility to code and a test. |
 
 ## Transitions
 

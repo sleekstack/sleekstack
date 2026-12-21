@@ -1,5 +1,5 @@
 ---
-description: 'Completed production record consistency work'
+description: "Completed production record consistency work"
 ---
 
 # Tasks: Record consistency after a write

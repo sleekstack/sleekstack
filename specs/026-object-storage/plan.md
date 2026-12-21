@@ -17,14 +17,14 @@ Keep disk as the default. Select a server-only S3 driver at Layer construction. 
 
 ## Constitution Check
 
-| Gate                   | Before research                       | After design                                                                                                                                                                      |
-| ---------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| I. Realworld first     | Settings and editor exist             | Two-account Controller and service tests plus reloads on both drivers                                                                                                             |
-| II. One way per job    | Storage owns bytes                    | Extend `makeStorage`; app owns authorization and references. No TanStack object driver to wrap                                                                                    |
-| III. Typed Effects     | Driver rejections need handling       | Tagged I/O failures, existing multipart and RPC Schemas, explicit response mapping                                                                                                |
-| IV. Local defaults     | Node/SQLite/disk                      | No provider config or process required; local fixture starts and stops inside tests                                                                                               |
-| V. Private data        | Session alone is insufficient for 026 | Session plus exact signature and live reference; test A, B and visitor before/after revalidation and export                                                                       |
-| Boundaries and release | Conditional start not established     | Design satisfies principles; **implementation gate remains closed**. Test server-only subpath, generated docs and typed caller upgrade. No new discovery convention or diagnostic |
+| Gate | Before research | After design |
+| --- | --- | --- |
+| I. Realworld first | Settings and editor exist | Two-account Controller and service tests plus reloads on both drivers |
+| II. One way per job | Storage owns bytes | Extend `makeStorage`; app owns authorization and references. No TanStack object driver to wrap |
+| III. Typed Effects | Driver rejections need handling | Tagged I/O failures, existing multipart and RPC Schemas, explicit response mapping |
+| IV. Local defaults | Node/SQLite/disk | No provider config or process required; local fixture starts and stops inside tests |
+| V. Private data | Session alone is insufficient for 026 | Session plus exact signature and live reference; test A, B and visitor before/after revalidation and export |
+| Boundaries and release | Conditional start not established | Design satisfies principles; **implementation gate remains closed**. Test server-only subpath, generated docs and typed caller upgrade. No new discovery convention or diagnostic |
 
 ## Project Structure
 

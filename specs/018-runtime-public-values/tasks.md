@@ -8,15 +8,15 @@ Repository-relative paths. Write the package and realworld tests first. Confirm 
 
 **Dependencies**: 8.1 extends 2.13. No feature prerequisite. Expose the declaration and transfer mechanism to 017. Do not implement domain routing here.
 
-- [x] T001 Prepare one build with isolated process, database and Mail directories and asset hash checks in `apps/realworld/test/build.test.ts`
+- [X] T001 Prepare one build with isolated process, database and Mail directories and asset hash checks in `apps/realworld/test/build.test.ts`
 
 ## Phase 2: Foundational (Blocking Prerequisites)
 
 Complete these tasks before starting any story.
 
-- [x] T002 Test declaration decoding, invalid selection and key-only failures in `packages/start/src/__tests__/start.test.ts` and guard server-only imports in `apps/realworld/test/architecture.test.ts`
-- [x] T003 Implement explicit declarations and server-only SLEEK_RUNTIME_PUBLIC selection using Effect Config in `packages/start/src/publicValues.ts` and export via `packages/start/src/index.ts` (`data-model.md` `Declaration.exact public name`) (`data-model.md` `Declaration.explicit Vite build literal`) (`data-model.md` `Declaration.default`) (`data-model.md` `Declaration.decoder`) (`data-model.md` `Selection.server-only comma-separated list`) (`data-model.md` `Selection.declared PUBLIC_ names`)
-- [x] T004 Validate the selected origin and resolve an immutable snapshot or a typed sanitized error before service startup in `packages/start/src/publicValues.ts` (`data-model.md` `Public origin.normalized absolute HTTP(S) origin`) (`data-model.md` `Public origin.optional port`) (`data-model.md` `Configuration failure.key`) (`data-model.md` `Configuration failure.reason`) (`data-model.md` `Deployment snapshot.immutable effective values`) (`data-model.md` `Deployment snapshot.selected-only transfer record`)
+- [X] T002 Test declaration decoding, invalid selection and key-only failures in `packages/start/src/__tests__/start.test.ts` and guard server-only imports in `apps/realworld/test/architecture.test.ts`
+- [X] T003 Implement explicit declarations and server-only SLEEK_RUNTIME_PUBLIC selection using Effect Config in `packages/start/src/publicValues.ts` and export via `packages/start/src/index.ts` (`data-model.md` `Declaration.exact public name`) (`data-model.md` `Declaration.explicit Vite build literal`) (`data-model.md` `Declaration.default`) (`data-model.md` `Declaration.decoder`) (`data-model.md` `Selection.server-only comma-separated list`) (`data-model.md` `Selection.declared PUBLIC_ names`)
+- [X] T004 Validate the selected origin and resolve an immutable snapshot or a typed sanitized error before service startup in `packages/start/src/publicValues.ts` (`data-model.md` `Public origin.normalized absolute HTTP(S) origin`) (`data-model.md` `Public origin.optional port`) (`data-model.md` `Configuration failure.key`) (`data-model.md` `Configuration failure.reason`) (`data-model.md` `Deployment snapshot.immutable effective values`) (`data-model.md` `Deployment snapshot.selected-only transfer record`)
 
 ## Phase 3: User Story 1 - Follow links to the right site (Priority: P1) MVP
 
@@ -26,17 +26,17 @@ Complete these tasks before starting any story.
 
 ### Tests for User Story 1
 
-- [x] T005 [P] [US1] Test startup ordering for the web server and CLI Mail work in `packages/cli/src/__tests__/commands.test.ts`
-- [x] T006 [P] [US1] Test both launches and compare asset hashes in `apps/realworld/test/build.test.ts` plus captured recovery links in `apps/realworld/test/mail.test.ts`
-- [x] T007 [P] [US1] Test direct head links and browser navigation from the transferred document in `apps/realworld/test/site-files.test.ts` and `apps/realworld/test/article.test.ts`
-- [x] T008 [P] [US1] Test inert document transfer and client decoding in `packages/start/src/__tests__/node.test.ts` and `packages/start/src/__tests__/client.test.ts`
+- [X] T005 [P] [US1] Test startup ordering for the web server and CLI Mail work in `packages/cli/src/__tests__/commands.test.ts`
+- [X] T006 [P] [US1] Test both launches and compare asset hashes in `apps/realworld/test/build.test.ts` plus captured recovery links in `apps/realworld/test/mail.test.ts`
+- [X] T007 [P] [US1] Test direct head links and browser navigation from the transferred document in `apps/realworld/test/site-files.test.ts` and `apps/realworld/test/article.test.ts`
+- [X] T008 [P] [US1] Test inert document transfer and client decoding in `packages/start/src/__tests__/node.test.ts` and `packages/start/src/__tests__/client.test.ts`
 
 ### Implementation for User Story 1
 
-- [x] T009 [US1] Declare PUBLIC_CONDUIT_URL and its build fallback in `apps/realworld/modules/shared/site.ts` and bind conduitConfig.url in `apps/realworld/modules/shared/services/config.ts` for `apps/realworld/modules/identity/services/recovery.tsx` (`data-model.md` `Declaration.explicit Vite build literal`) (`data-model.md` `Declaration.default`) (`data-model.md` `Public origin.normalized absolute HTTP(S) origin`)
-- [x] T010 [US1] Resolve once before web, Worker and CLI startup in `packages/cli/src/commands.ts` and `apps/realworld/server.ts` and check transport pin agreement. (`data-model.md` `Deployment snapshot.immutable effective values`) (`data-model.md` `Configuration failure.reason`)
-- [x] T011 [US1] Expose optional selected data through `packages/start/src/start.ts` and insert escaped inert JSON outside the mount in `packages/start/src/node.ts` and `apps/realworld/dev.ts` after cache lookup. (`data-model.md` `Deployment snapshot.selected-only transfer record`)
-- [x] T012 [US1] Decode declared keys before startRouter in `packages/start/src/client.ts` and `apps/realworld/main.tsx` and supply the effective site Layer to `apps/realworld/app/article/[slug]/_metadata.ts` (`data-model.md` `Deployment snapshot.immutable effective values`) (`data-model.md` `Deployment snapshot.selected-only transfer record`)
+- [X] T009 [US1] Declare PUBLIC_CONDUIT_URL and its build fallback in `apps/realworld/modules/shared/site.ts` and bind conduitConfig.url in `apps/realworld/modules/shared/services/config.ts` for `apps/realworld/modules/identity/services/recovery.tsx` (`data-model.md` `Declaration.explicit Vite build literal`) (`data-model.md` `Declaration.default`) (`data-model.md` `Public origin.normalized absolute HTTP(S) origin`)
+- [X] T010 [US1] Resolve once before web, Worker and CLI startup in `packages/cli/src/commands.ts` and `apps/realworld/server.ts` and check transport pin agreement. (`data-model.md` `Deployment snapshot.immutable effective values`) (`data-model.md` `Configuration failure.reason`)
+- [X] T011 [US1] Expose optional selected data through `packages/start/src/start.ts` and insert escaped inert JSON outside the mount in `packages/start/src/node.ts` and `apps/realworld/dev.ts` after cache lookup. (`data-model.md` `Deployment snapshot.selected-only transfer record`)
+- [X] T012 [US1] Decode declared keys before startRouter in `packages/start/src/client.ts` and `apps/realworld/main.tsx` and supply the effective site Layer to `apps/realworld/app/article/[slug]/_metadata.ts` (`data-model.md` `Deployment snapshot.immutable effective values`) (`data-model.md` `Deployment snapshot.selected-only transfer record`)
 
 **Checkpoint**: Run the US1 tests and repeat the independent test without relying on data from another story.
 
@@ -48,25 +48,25 @@ Complete these tasks before starting any story.
 
 ### Tests for User Story 2
 
-- [x] T013 [P] [US2] Test empty transfer omission, script delimiters and invalid payloads in `packages/start/src/__tests__/node.test.ts` and `packages/start/src/__tests__/client.test.ts`
-- [x] T014 [P] [US2] Test default Mail and links, runtime sentinels, nonzero invalid boots and both output streams in `apps/realworld/test/build.test.ts`
-- [x] T015 [P] [US2] Compare Ada, Ben and anonymous HTML and Loader data before and after revalidation in `apps/realworld/test/page-cache.test.ts` including private, no-store and zero Session cache operations
-- [x] T016 [P] [US2] Verify browser environment restrictions remain active in `packages/ui-vite/src/__tests__/server-services.test.ts`
+- [X] T013 [P] [US2] Test empty transfer omission, script delimiters and invalid payloads in `packages/start/src/__tests__/node.test.ts` and `packages/start/src/__tests__/client.test.ts`
+- [X] T014 [P] [US2] Test default Mail and links, runtime sentinels, nonzero invalid boots and both output streams in `apps/realworld/test/build.test.ts`
+- [X] T015 [P] [US2] Compare Ada, Ben and anonymous HTML and Loader data before and after revalidation in `apps/realworld/test/page-cache.test.ts` including private, no-store and zero Session cache operations
+- [X] T016 [P] [US2] Verify browser environment restrictions remain active in `packages/ui-vite/src/__tests__/server-services.test.ts`
 
 ### Implementation for User Story 2
 
-- [x] T017 [US2] Reject undeclared or malformed transfer data before hydration in `packages/start/src/client.ts` and omit empty transfers in `packages/start/src/node.ts` (`data-model.md` `Deployment snapshot.selected-only transfer record`)
-- [x] T018 [US2] Keep deployment origins separate in `packages/start/src/pageCache.ts` without caching the transfer record. Retain anonymous revalidation and neutral invalidation. (`data-model.md` `Public origin.normalized absolute HTTP(S) origin`)
-- [x] T019 [US2] Handle startup failures with sanitized diagnostics and nonzero exit in `packages/cli/src/commands.ts` and document opt-in and transport pin handling in `apps/realworld/Dockerfile` (`data-model.md` `Configuration failure.key`) (`data-model.md` `Configuration failure.reason`) (`data-model.md` `Selection.declared PUBLIC_ names`)
+- [X] T017 [US2] Reject undeclared or malformed transfer data before hydration in `packages/start/src/client.ts` and omit empty transfers in `packages/start/src/node.ts` (`data-model.md` `Deployment snapshot.selected-only transfer record`)
+- [X] T018 [US2] Keep deployment origins separate in `packages/start/src/pageCache.ts` without caching the transfer record. Retain anonymous revalidation and neutral invalidation. (`data-model.md` `Public origin.normalized absolute HTTP(S) origin`)
+- [X] T019 [US2] Handle startup failures with sanitized diagnostics and nonzero exit in `packages/cli/src/commands.ts` and document opt-in and transport pin handling in `apps/realworld/Dockerfile` (`data-model.md` `Configuration failure.key`) (`data-model.md` `Configuration failure.reason`) (`data-model.md` `Selection.declared PUBLIC_ names`)
 
 **Checkpoint**: Run the US2 tests and repeat the independent test without relying on data from another story.
 
 ## Phase 5: Polish & Cross-Cutting Concerns
 
-- [x] T020 Update `apps/docs/content/docs/config.mdx` and `apps/docs/content/docs/deploy.mdx` with realworld <include> samples only. Document required migrations in `apps/docs/content/docs/upgrading.mdx`
-- [x] T021 Update the Public variable definition in `CONTEXT.md` and the tables in `README.md` `apps/realworld/README.md` `packages/start/README.md` `packages/cli/README.md`
-- [x] T022 Regenerate API pages with pnpm --filter docs generate:api from `apps/docs/package.json` and let Vite generate declarations. Verify guide includes in `apps/docs/test/guides.test.ts`
-- [x] T023 Run all focused, package, realworld, Analyzer and docs checks in `specs/018-runtime-public-values/quickstart.md` and record any failures or skips. Only after all checks pass, update the item and original limitation in `ROADMAP.md`
+- [X] T020 Update `apps/docs/content/docs/config.mdx` and `apps/docs/content/docs/deploy.mdx` with realworld <include> samples only. Document required migrations in `apps/docs/content/docs/upgrading.mdx`
+- [X] T021 Update the Public variable definition in `CONTEXT.md` and the tables in `README.md` `apps/realworld/README.md` `packages/start/README.md` `packages/cli/README.md`
+- [X] T022 Regenerate API pages with pnpm --filter docs generate:api from `apps/docs/package.json` and let Vite generate declarations. Verify guide includes in `apps/docs/test/guides.test.ts`
+- [X] T023 Run all focused, package, realworld, Analyzer and docs checks in `specs/018-runtime-public-values/quickstart.md` and record any failures or skips. Only after all checks pass, update the item and original limitation in `ROADMAP.md`
 
 ## Dependencies & Execution Order
 

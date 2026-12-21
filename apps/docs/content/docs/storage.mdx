@@ -75,11 +75,11 @@ The `Covers` service holds this whole life: it stages an Upload, measures a publ
 
 Leave `CONDUIT_AVATAR_ORIGINS` empty to keep the server from fetching linked avatars. To enable resizing, set it to a comma-separated list of exact HTTPS origins and restart Conduit. List each subdomain and nondefault port separately. Invalid settings prevent startup.
 
-| Setting                     | Default | What it limits                                                       |
-| --------------------------- | ------: | -------------------------------------------------------------------- |
-| `CONDUIT_AVATAR_MAX_BYTES`  | 2097152 | Total response body bytes, including bytes received during redirects |
-| `CONDUIT_AVATAR_MAX_PIXELS` | 4000000 | Width times height of the source image                               |
-| `CONDUIT_AVATAR_TIMEOUT_MS` |    3000 | Time from the first DNS lookup through decoding, in milliseconds     |
+| Setting | Default | What it limits |
+| --- | ---: | --- |
+| `CONDUIT_AVATAR_MAX_BYTES` | 2097152 | Total response body bytes, including bytes received during redirects |
+| `CONDUIT_AVATAR_MAX_PIXELS` | 4000000 | Width times height of the source image |
+| `CONDUIT_AVATAR_TIMEOUT_MS` | 3000 | Time from the first DNS lookup through decoding, in milliseconds |
 
 Use positive safe integers. An image at either size limit is eligible if decoding finishes before the deadline. The server accepts single-frame PNG, JPEG, GIF and WebP files. Each process runs at most two decoders and rejects excess work instead of queuing it.
 

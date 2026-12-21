@@ -6,7 +6,7 @@
 **Input**: Roadmap 9.3. Let authorized participants send and receive live updates across processes without changing the bell.
 **Start condition**: A realworld feature needs two-way communication rather than server-sent events (SSE). The bell alone does not qualify.
 
-## User Scenarios & Testing _(mandatory)_
+## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Exchange updates within one Channel (Priority: P1)
 
@@ -39,7 +39,7 @@ As a reader, I want a lost connection to recover only while I still have access.
 - If permission ends while connected, reject the next send and withhold further messages. Reject malformed messages without delivery.
 - After switching articles, updates for the abandoned Channel must not appear in the new one. Repeated reconnects must not multiply deliveries.
 
-## Requirements _(mandatory)_
+## Requirements *(mandatory)*
 
 ### Functional Requirements
 
@@ -54,7 +54,7 @@ As a reader, I want a lost connection to recover only while I still have access.
 - Channel: a named topic with a defined audience.
 - Participation: a reader’s current permission to send or receive on that topic.
 
-## Success Criteria _(mandatory)_
+## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 

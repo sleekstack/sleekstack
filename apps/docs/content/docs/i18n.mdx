@@ -5,14 +5,14 @@ description: Serve Conduit in English and German with Locale segments or separat
 
 `@sleekstack/i18n` holds an app's words in one catalog per locale. The source catalog (English here) is plain data; every translation is decoded against a `Schema` made from it when the module loads, so a missing key, an unknown key, a plural where text belongs or a changed `{name}` variable stops the app before it serves a page.
 
-| Export                                         | What it does                                                                                |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `messages(locale, source, translations)`       | The source catalog and its checked translations: `use` is the render's `Translator`         |
-| `translator(locale, catalog)`                  | `t(key, vars)`, `date(value, options)` and `number(n, options)` for one locale, over `Intl` |
-| `catalog(entries)`                             | Builds a Catalog from key and message pairs. A duplicate key throws.                        |
-| `supportedChoice(locales)`                     | A Schema for an exact locale, for example `en` or `de`                                      |
-| `catalogSchema(source)`                        | The `Schema` a translation of `source` decodes with                                         |
-| `negotiate(acceptLanguage, locales, fallback)` | The offered locale an `Accept-Language` header prefers                                      |
+| Export                                     | What it does                                                                                       |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `messages(locale, source, translations)`   | The source catalog and its checked translations: `use` is the render's `Translator`                |
+| `translator(locale, catalog)`              | `t(key, vars)`, `date(value, options)` and `number(n, options)` for one locale, over `Intl`        |
+| `catalog(entries)` | Builds a Catalog from key and message pairs. A duplicate key throws. |
+| `supportedChoice(locales)` | A Schema for an exact locale, for example `en` or `de` |
+| `catalogSchema(source)`                    | The `Schema` a translation of `source` decodes with                                                |
+| `negotiate(acceptLanguage, locales, fallback)` | The offered locale an `Accept-Language` header prefers                                         |
 
 ## Locale segments
 

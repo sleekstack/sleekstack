@@ -154,3 +154,4 @@ These add to the [shared boundaries](../capability-map.md#shared-by-every-module
 - 200 characters is long enough for a Conduit title. Length is counted as a browser's `maxlength` counts it.
 - Postgres uses its own datetime, boolean and JSON column types. SQLite stores text and 0 or 1.
 - Conduit's database can be migrated in one step, with no older server running beside it.
+

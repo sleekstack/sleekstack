@@ -6,7 +6,7 @@
 **Input**: Roadmap 5.3 (2.16). Help Conduit maintainers locate browser errors, review all current check failures and see late feed failures.
 **Dependencies**: Roadmap 5.2 for streamed failures only. Browser locations and check reports are independent.
 
-## User Scenarios & Testing _(mandatory)_
+## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Find the original error (Priority: P1)
 
@@ -53,7 +53,7 @@ As a maintainer, I want to know why a feed failed even after its layout appeared
 - A missing article and a signed-out Settings redirect are expected results, not unexpected stream failures.
 - Production must not send hidden diagnostic messages, source locations, stack traces or the development reporting controls, even on an initial failure.
 
-## Requirements _(mandatory)_
+## Requirements *(mandatory)*
 
 ### Functional Requirements
 
@@ -68,7 +68,7 @@ As a maintainer, I want to know why a feed failed even after its layout appeared
 - **Check finding**: One issue with its message and source location in a particular check result.
 - **Failure report**: A browser or page failure independent of the current list of check findings.
 
-## Success Criteria _(mandatory)_
+## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 

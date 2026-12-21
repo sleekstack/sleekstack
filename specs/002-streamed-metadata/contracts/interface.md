@@ -2,13 +2,13 @@
 
 ## HTTP and document behavior
 
-| At shell decision               | Response                                  | Final document before hydration                                      |
-| ------------------------------- | ----------------------------------------- | -------------------------------------------------------------------- |
-| Article ready, blocking control | 200, normal `HEAD_HEADER`                 | Article and effective Metadata                                       |
-| Article waiting                 | 200, layout Head and Loading page         | Same article and Head winners as the blocking control                |
-| Known NotFound                  | 404, no article shell committed           | One missing Page                                                     |
-| NotFound after commit           | Original 200, same response and URL       | One missing Page with navigation, no article details or Loading page |
-| Other lookup failure            | Existing pre- or post-commit status rules | Applicable Error page, never inferred missing                        |
+| At shell decision | Response | Final document before hydration |
+| --- | --- | --- |
+| Article ready, blocking control | 200, normal `HEAD_HEADER` | Article and effective Metadata |
+| Article waiting | 200, layout Head and Loading page | Same article and Head winners as the blocking control |
+| Known NotFound | 404, no article shell committed | One missing Page |
+| NotFound after commit | Original 200, same response and URL | One missing Page with navigation, no article details or Loading page |
+| Other lookup failure | Existing pre- or post-commit status rules | Applicable Error page, never inferred missing |
 
 Keep `metadata`, `Head`, `handle` and `renderToStream` callers compatible. `HEAD_HEADER` remains shell-only and is consumed by `inDocument`. No client fetch or hydration is required for a swap; the CSP-authorized script must be allowed to execute.
 

@@ -20,10 +20,10 @@ For manual checks in a running Conduit instance:
 
 Built a temporary copy of Conduit with `sleekstack build` and served it with in-memory SQLite. Chromium 160 loaded the RealWorld theme and `conduit.css`. After hydration, the computed colors matched on `/editor` at 1200 px and `/de/editor` at 390 px. No browser errors occurred.
 
-| State                                   | Text      | Background | Contrast |
-| --------------------------------------- | --------- | ---------- | -------- |
-| Idle                                    | `#55595c` | `#ffffff`  | 7.07:1   |
-| Keyboard focus (Tab from the tag field) | `#ffffff` | `#55595c`  | 7.07:1   |
-| Pointer hover without focus             | `#ffffff` | `#55595c`  | 7.07:1   |
+| State | Text | Background | Contrast |
+| --- | --- | --- | --- |
+| Idle | `#55595c` | `#ffffff` | 7.07:1 |
+| Keyboard focus (Tab from the tag field) | `#ffffff` | `#55595c` | 7.07:1 |
+| Pointer hover without focus | `#ffffff` | `#55595c` | 7.07:1 |
 
 All three states exceed the WCAG AA text minimum of 4.5:1. The 2 px solid `#164c1f` focus outline measured 10.06:1 against white. Removing the inline color override resolved the previous 1.79:1 hover contrast. No further link change was needed.

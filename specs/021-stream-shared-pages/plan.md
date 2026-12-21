@@ -32,13 +32,13 @@ Send the existing Conduit Loading page immediately on a cold signed-out GET. Cap
 
 ## Constitution Check
 
-| Principle | Pre-research                                           | Post-design                                                                                            |
-| --------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
-| I         | Pass: Home and travel already have a Loading page.     | Pass: direct visits and warm replay tested in Conduit, not just UI.                                    |
-| II        | Pass: start owns sharing, router and UI own rendering. | Pass: reuse 002 swaps and 020 commit; TanStack Query does not own HTML streams.                        |
-| III       | Pass: retain typed Loader and missing outcomes.        | Pass: typed server observer distinguishes navigation, failure and cancellation. No new wire input.     |
-| IV        | Pass: no service needed.                               | Pass: Node cancellation chain, same local Cache and SQLite.                                            |
-| V         | Pass: private renders must never be captured.          | Pass: require clean completion, anonymous revalidation and two-account comparisons around publication. |
+| Principle | Pre-research | Post-design |
+| --- | --- | --- |
+| I | Pass: Home and travel already have a Loading page. | Pass: direct visits and warm replay tested in Conduit, not just UI. |
+| II | Pass: start owns sharing, router and UI own rendering. | Pass: reuse 002 swaps and 020 commit; TanStack Query does not own HTML streams. |
+| III | Pass: retain typed Loader and missing outcomes. | Pass: typed server observer distinguishes navigation, failure and cancellation. No new wire input. |
+| IV | Pass: no service needed. | Pass: Node cancellation chain, same local Cache and SQLite. |
+| V | Pass: private renders must never be captured. | Pass: require clean completion, anonymous revalidation and two-account comparisons around publication. |
 
 ## Project Structure
 

@@ -6,7 +6,7 @@
 **Input**: Roadmap 9.5. Let authors read unpublished text as an article without changing what readers see.
 **Start condition**: Authors need a preview of unpublished content. The existence of autosave does not establish that need.
 
-## User Scenarios & Testing _(mandatory)_
+## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Preview the last save (Priority: P1)
 
@@ -39,7 +39,7 @@ As an author, I want only my account to see my Saved draft even if someone copie
 - If a save is pending, show only the last successful save. If none exists, report that there is no saved version to preview.
 - After publication drops the Saved draft, reopening its preview must not return old text. A signed-out author loses access on the next request.
 
-## Requirements _(mandatory)_
+## Requirements *(mandatory)*
 
 ### Functional Requirements
 
@@ -54,7 +54,7 @@ As an author, I want only my account to see my Saved draft even if someone copie
 - Saved draft: the last successful save for one author and one target, either a new article or an existing article slug.
 - Preview: a private reading view of that save, separate from the published article.
 
-## Success Criteria _(mandatory)_
+## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 

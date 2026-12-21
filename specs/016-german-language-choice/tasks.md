@@ -8,16 +8,16 @@ Repository-relative paths. Write the package and realworld tests first. Confirm 
 
 **Dependencies**: 7.4 extends 2.12. No prerequisite feature. Supply segment mode to 017 and 019 without depending on either.
 
-- [x] T001 Prepare distinct authors and exact expected names, titles, article bodies, tags, comments and editable values, including text identical to site labels. Inventory every site message by task, state and control, including accessible names, independently of the rendered output in `apps/realworld/test/i18n.test.ts`
+- [X] T001 Prepare distinct authors and exact expected names, titles, article bodies, tags, comments and editable values, including text identical to site labels. Inventory every site message by task, state and control, including accessible names, independently of the rendered output in `apps/realworld/test/i18n.test.ts`
 
 ## Phase 2: Foundational (Blocking Prerequisites)
 
 Complete these tasks before starting any story.
 
-- [x] T002 Test duplicate task/message pairs, missing and extra keys, variable and plural mismatches, regional negotiation and zero weights in `packages/i18n/src/__tests__/i18n.test.ts`
-- [x] T003 Add typed supported-choice decoding beside negotiate in `packages/i18n/src/i18n.ts` and export it from `packages/i18n/src/index.ts` (`data-model.md` `Language choice.value`)
-- [x] T004 Resolve language separately from the guard decision and set Content-Language on both language paths in `apps/realworld/middleware.ts` (`data-model.md` `Resolved Page.locale`) (`data-model.md` `Resolved Page.Base`)
-- [x] T005 Enforce Page-to-Module boundaries and server-only Controller imports in `apps/realworld/test/architecture.test.ts`
+- [X] T002 Test duplicate task/message pairs, missing and extra keys, variable and plural mismatches, regional negotiation and zero weights in `packages/i18n/src/__tests__/i18n.test.ts`
+- [X] T003 Add typed supported-choice decoding beside negotiate in `packages/i18n/src/i18n.ts` and export it from `packages/i18n/src/index.ts` (`data-model.md` `Language choice.value`)
+- [X] T004 Resolve language separately from the guard decision and set Content-Language on both language paths in `apps/realworld/middleware.ts` (`data-model.md` `Resolved Page.locale`) (`data-model.md` `Resolved Page.Base`)
+- [X] T005 Enforce Page-to-Module boundaries and server-only Controller imports in `apps/realworld/test/architecture.test.ts`
 
 ## Phase 3: User Story 1 - Read and edit in German (Priority: P1) MVP
 
@@ -27,18 +27,18 @@ Complete these tasks before starting any story.
 
 ### Tests for User Story 1
 
-- [x] T006 [P] [US1] Check every article, comment, follow and favorite message against T001 and the selected Catalog in both languages on direct and intercepted navigation. Include accessible labels, UTC dates, numbers, plural branches, empty, retry and error states. Compare every authored value exactly with its fixture in `apps/realworld/test/article.test.ts`
-- [x] T007 [P] [US1] Check every editor and Settings message against T001 and the selected Catalog on direct and browser entry in both languages. Include draft, validation, publication, profile rejection, upload, My articles and success states. Compare all editable and persisted values before and after submission, allowing only deliberate edits in `apps/realworld/test/auth.test.ts`
-- [x] T008 [P] [US1] Check every no-script Form error and fallback against T001 in both languages, including unknown validation details, unchanged posted values and localized login guards in `apps/realworld/test/no-script.test.ts`
+- [X] T006 [P] [US1] Check every article, comment, follow and favorite message against T001 and the selected Catalog in both languages on direct and intercepted navigation. Include accessible labels, UTC dates, numbers, plural branches, empty, retry and error states. Compare every authored value exactly with its fixture in `apps/realworld/test/article.test.ts`
+- [X] T007 [P] [US1] Check every editor and Settings message against T001 and the selected Catalog on direct and browser entry in both languages. Include draft, validation, publication, profile rejection, upload, My articles and success states. Compare all editable and persisted values before and after submission, allowing only deliberate edits in `apps/realworld/test/auth.test.ts`
+- [X] T008 [P] [US1] Check every no-script Form error and fallback against T001 in both languages, including unknown validation details, unchanged posted values and localized login guards in `apps/realworld/test/no-script.test.ts`
 
 ### Implementation for User Story 1
 
-- [x] T009 [US1] Define checked task messages and use Translator formatting in `apps/realworld/app/_messages.ts` (`data-model.md` `Catalog.task`) (`data-model.md` `Catalog.English source`) (`data-model.md` `Catalog.German translation`) (`data-model.md` `Catalog.variables`) (`data-model.md` `Catalog.plural shapes`) (`data-model.md` `Catalog.counts`) (`data-model.md` `Catalog.UTC dates`)
-- [x] T010 [US1] Map typed failures and posted errors to localized messages while retaining English details in `apps/realworld/modules/shared/form.tsx` and `apps/realworld/modules/shared/field.tsx` (`data-model.md` `Display failure.typed failure tag`) (`data-model.md` `Display failure.known field`) (`data-model.md` `Display failure.validation code`)
-- [x] T011 [US1] Translate article and comment controls, accessible labels and retry states in `apps/realworld/app/article/[slug]/page.tsx` and `apps/realworld/app/article/[slug]/error.tsx` without translating user values. (`data-model.md` `Catalog.opaque text`)
-- [x] T012 [US1] Pass translated follow and favorite labels through `apps/realworld/app/profile/_profile.tsx` and `apps/realworld/modules/articles/presentation/preview.tsx` for direct and intercepted articles. (`data-model.md` `Catalog.message`)
-- [x] T013 [US1] Localize Saved draft, validation and publishing controls in `apps/realworld/app/(guarded)/editor/_editor.tsx` and keep task redirects under the selected language. (`data-model.md` `Resolved Page.Base`)
-- [x] T014 [US1] Localize profile fields, upload feedback and My articles actions in `apps/realworld/app/(guarded)/settings/page.tsx` and `apps/realworld/app/(guarded)/settings/_my-articles.tsx` (`data-model.md` `Catalog.message`)
+- [X] T009 [US1] Define checked task messages and use Translator formatting in `apps/realworld/app/_messages.ts` (`data-model.md` `Catalog.task`) (`data-model.md` `Catalog.English source`) (`data-model.md` `Catalog.German translation`) (`data-model.md` `Catalog.variables`) (`data-model.md` `Catalog.plural shapes`) (`data-model.md` `Catalog.counts`) (`data-model.md` `Catalog.UTC dates`)
+- [X] T010 [US1] Map typed failures and posted errors to localized messages while retaining English details in `apps/realworld/modules/shared/form.tsx` and `apps/realworld/modules/shared/field.tsx` (`data-model.md` `Display failure.typed failure tag`) (`data-model.md` `Display failure.known field`) (`data-model.md` `Display failure.validation code`)
+- [X] T011 [US1] Translate article and comment controls, accessible labels and retry states in `apps/realworld/app/article/[slug]/page.tsx` and `apps/realworld/app/article/[slug]/error.tsx` without translating user values. (`data-model.md` `Catalog.opaque text`)
+- [X] T012 [US1] Pass translated follow and favorite labels through `apps/realworld/app/profile/_profile.tsx` and `apps/realworld/modules/articles/presentation/preview.tsx` for direct and intercepted articles. (`data-model.md` `Catalog.message`)
+- [X] T013 [US1] Localize Saved draft, validation and publishing controls in `apps/realworld/app/(guarded)/editor/_editor.tsx` and keep task redirects under the selected language. (`data-model.md` `Resolved Page.Base`)
+- [X] T014 [US1] Localize profile fields, upload feedback and My articles actions in `apps/realworld/app/(guarded)/settings/page.tsx` and `apps/realworld/app/(guarded)/settings/_my-articles.tsx` (`data-model.md` `Catalog.message`)
 
 **Checkpoint**: Run the US1 tests and repeat the independent test without relying on data from another story.
 
@@ -50,14 +50,14 @@ Complete these tasks before starting any story.
 
 ### Tests for User Story 2
 
-- [x] T015 [P] [US2] Test preference order, persistence, explicit deep links and blocked storage in `apps/realworld/test/i18n.test.ts`
-- [x] T016 [P] [US2] Test POST validation, cross-site refusal, cookie attributes and fallback redirect termination in `apps/realworld/test/no-script.test.ts`
+- [X] T015 [P] [US2] Test preference order, persistence, explicit deep links and blocked storage in `apps/realworld/test/i18n.test.ts`
+- [X] T016 [P] [US2] Test POST validation, cross-site refusal, cookie attributes and fallback redirect termination in `apps/realworld/test/no-script.test.ts`
 
 ### Implementation for User Story 2
 
-- [x] T017 [US2] Add a Schema-decoded POST /language Controller in `apps/realworld/app/language/route.ts` validating the return Page, refusing unsafe targets and returning a private 303 with the contracted cookie and English root marker when needed. (`data-model.md` `Language choice.conduit_lang`) (`data-model.md` `Language choice.value`) (`data-model.md` `Language choice.Max-Age`) (`data-model.md` `Resolved Page.route pathname without Base`) (`data-model.md` `Resolved Page.original search`)
-- [x] T018 [US2] Implement neutral entry selection, private redirect and marker removal before lookup in `apps/realworld/middleware.ts` without changing preferences on ordinary links. (`data-model.md` `Language choice.value`) (`data-model.md` `Resolved Page.locale`) (`data-model.md` `Resolved Page.original search`)
-- [x] T019 [US2] Replace Home-only links with same-origin switch forms using the current neutral route and query in `apps/realworld/app/_footer.tsx` and `apps/realworld/app/_messages.ts` (`data-model.md` `Resolved Page.route pathname without Base`) (`data-model.md` `Resolved Page.original search`)
+- [X] T017 [US2] Add a Schema-decoded POST /language Controller in `apps/realworld/app/language/route.ts` validating the return Page, refusing unsafe targets and returning a private 303 with the contracted cookie and English root marker when needed. (`data-model.md` `Language choice.conduit_lang`) (`data-model.md` `Language choice.value`) (`data-model.md` `Language choice.Max-Age`) (`data-model.md` `Resolved Page.route pathname without Base`) (`data-model.md` `Resolved Page.original search`)
+- [X] T018 [US2] Implement neutral entry selection, private redirect and marker removal before lookup in `apps/realworld/middleware.ts` without changing preferences on ordinary links. (`data-model.md` `Language choice.value`) (`data-model.md` `Resolved Page.locale`) (`data-model.md` `Resolved Page.original search`)
+- [X] T019 [US2] Replace Home-only links with same-origin switch forms using the current neutral route and query in `apps/realworld/app/_footer.tsx` and `apps/realworld/app/_messages.ts` (`data-model.md` `Resolved Page.route pathname without Base`) (`data-model.md` `Resolved Page.original search`)
 
 **Checkpoint**: Run the US2 tests and repeat the independent test without relying on data from another story.
 
@@ -69,22 +69,22 @@ Complete these tasks before starting any story.
 
 ### Tests for User Story 3
 
-- [x] T020 [P] [US3] Instrument store reads, writes and anonymous credentials in `packages/start/src/__tests__/start.test.ts` and assert private, no-store for Sessions
-- [x] T021 [P] [US3] Compare public bytes, viewer, header and favorite flags in both visitor orders and inspect root Vary headers in `apps/realworld/test/page-cache.test.ts`
+- [X] T020 [P] [US3] Instrument store reads, writes and anonymous credentials in `packages/start/src/__tests__/start.test.ts` and assert private, no-store for Sessions
+- [X] T021 [P] [US3] Compare public bytes, viewer, header and favorite flags in both visitor orders and inspect root Vary headers in `apps/realworld/test/page-cache.test.ts`
 
 ### Implementation for User Story 3
 
-- [x] T022 [US3] Apply root Vary and private negotiation controls outside shared rendering in `apps/realworld/middleware.ts` without partitioning public copies by preference. (`data-model.md` `Language choice.conduit_lang`)
-- [x] T023 [US3] Isolate public request services, strip cookies and authorization and bypass reads and writes for Sessions in `packages/start/src/start.ts` and `packages/start/src/pageCache.ts` while retaining complete cookie-free successes only. (`data-model.md` `Resolved Page.locale`) (`data-model.md` `Resolved Page.route pathname without Base`) (`data-model.md` `Resolved Page.original search`)
+- [X] T022 [US3] Apply root Vary and private negotiation controls outside shared rendering in `apps/realworld/middleware.ts` without partitioning public copies by preference. (`data-model.md` `Language choice.conduit_lang`)
+- [X] T023 [US3] Isolate public request services, strip cookies and authorization and bypass reads and writes for Sessions in `packages/start/src/start.ts` and `packages/start/src/pageCache.ts` while retaining complete cookie-free successes only. (`data-model.md` `Resolved Page.locale`) (`data-model.md` `Resolved Page.route pathname without Base`) (`data-model.md` `Resolved Page.original search`)
 
 **Checkpoint**: Run the US3 tests and repeat the independent test without relying on data from another story.
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [x] T024 Update `apps/docs/content/docs/i18n.mdx` with realworld <include> samples only. Document required migrations in `apps/docs/content/docs/upgrading.mdx`
-- [x] T025 Update the Language choice definition in `CONTEXT.md` and the tables in `README.md` `apps/realworld/README.md` `packages/i18n/README.md` `packages/start/README.md`
-- [x] T026 Regenerate API pages with pnpm --filter docs generate:api from `apps/docs/package.json` and let Vite generate declarations. Verify guide includes in `apps/docs/test/guides.test.ts`
-- [x] T027 Run all focused, package, realworld, Analyzer and docs checks in `specs/016-german-language-choice/quickstart.md` and record any failures or skips. Only after all checks pass, update the item and original limitation in `ROADMAP.md`
+- [X] T024 Update `apps/docs/content/docs/i18n.mdx` with realworld <include> samples only. Document required migrations in `apps/docs/content/docs/upgrading.mdx`
+- [X] T025 Update the Language choice definition in `CONTEXT.md` and the tables in `README.md` `apps/realworld/README.md` `packages/i18n/README.md` `packages/start/README.md`
+- [X] T026 Regenerate API pages with pnpm --filter docs generate:api from `apps/docs/package.json` and let Vite generate declarations. Verify guide includes in `apps/docs/test/guides.test.ts`
+- [X] T027 Run all focused, package, realworld, Analyzer and docs checks in `specs/016-german-language-choice/quickstart.md` and record any failures or skips. Only after all checks pass, update the item and original limitation in `ROADMAP.md`
 
 ## Focused verification (2026-12-14)
 

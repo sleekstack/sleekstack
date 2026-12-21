@@ -6,7 +6,7 @@
 **Input**: Roadmap 7.4. Extend German to Conduit's article, editor and settings pages. Remember a visitor's language without personalizing Shared pages.
 **Dependencies**: None. Conduit already has English and German Catalogs, the `/de` Locale segment and a language switcher (2.12).
 
-## User Scenarios & Testing _(mandatory)_
+## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Read and edit in German (Priority: P1)
 
@@ -56,7 +56,7 @@ As a reader, I want a public feed link to show the same language to everyone wit
 - A German regional preference such as `de-AT` matches German. A language with zero preference weight is not a browser choice.
 - A signed-out request for German Settings still goes to German login. A language change cannot grant access or translate user content.
 
-## Requirements _(mandatory)_
+## Requirements *(mandatory)*
 
 ### Functional Requirements
 
@@ -73,7 +73,7 @@ As a reader, I want a public feed link to show the same language to everyone wit
 - **Locale segment**: `/de` identifies German pages. English pages have no segment.
 - **Shared page**: A public page reusable across signed-out visits to the same language address.
 
-## Success Criteria _(mandatory)_
+## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 

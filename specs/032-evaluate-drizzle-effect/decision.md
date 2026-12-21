@@ -44,20 +44,20 @@ Key = dialect / read author or dialect / first writer / outcome. **Blockers: non
 - Reads: authorized B follows A and favorites article 42. A's 42 and 41 tie at `t`; 42 has tags z and a, 41 has none. Exclude B's 43. C exists without articles. Same author, viewer, limit 2 and offset 0 per pair. Compared every decoded field in database order, including nulls, viewer flags and total. No first difference. Package page 1/1 (limit/offset) independently returned `one` with total 2. Rejected missing fields, null body, invalid flag, non-string tag and string count.
 - Writes: fresh article 42, existing unlinked tag 20 (T). Trace = initial → after first → after both inside → fresh outside. Each pair is description/link count. Control article 43 stayed `control` with tag 21. One fixture runner after any Postgres reset. Each commit returned its ID. Each rollback required the exact typed failure outside `withTransaction`; a duplicate-link SQL failure did not qualify. Defects, interruption and timeout cannot satisfy the result assertion.
 
-| Case key                  | Expected                  | Observed                  | Failure tag and ID                      | Status | Evidence              |
-| ------------------------- | ------------------------- | ------------------------- | --------------------------------------- | ------ | --------------------- |
-| SQLite/A                  | two, one / 2              | exact two, one / 2        | none                                    | pass   | [SQLite](#sqlite)     |
-| SQLite/C                  | [] / 0                    | exact [] / 0              | none                                    | pass   | [SQLite](#sqlite)     |
-| SQLite/Drizzle/commit     | D0/0 → D1/0 → D1/1 → D1/1 | D0/0 → D1/0 → D1/1 → D1/1 | none                                    | pass   | [SQLite](#sqlite)     |
-| SQLite/Drizzle/rollback   | D0/0 → D1/0 → D1/1 → D0/0 | D0/0 → D1/0 → D1/1 → D0/0 | TrialRollback SQLite/Drizzle/rollback   | pass   | [SQLite](#sqlite)     |
-| SQLite/SQL/commit         | D0/0 → D0/1 → D1/1 → D1/1 | D0/0 → D0/1 → D1/1 → D1/1 | none                                    | pass   | [SQLite](#sqlite)     |
-| SQLite/SQL/rollback       | D0/0 → D0/1 → D1/1 → D0/0 | D0/0 → D0/1 → D1/1 → D0/0 | TrialRollback SQLite/SQL/rollback       | pass   | [SQLite](#sqlite)     |
-| Postgres/A                | two, one / 2              | exact two, one / 2        | none                                    | pass   | [Postgres](#postgres) |
-| Postgres/C                | [] / 0                    | exact [] / 0              | none                                    | pass   | [Postgres](#postgres) |
-| Postgres/Drizzle/commit   | D0/0 → D1/0 → D1/1 → D1/1 | D0/0 → D1/0 → D1/1 → D1/1 | none                                    | pass   | [Postgres](#postgres) |
-| Postgres/Drizzle/rollback | D0/0 → D1/0 → D1/1 → D0/0 | D0/0 → D1/0 → D1/1 → D0/0 | TrialRollback Postgres/Drizzle/rollback | pass   | [Postgres](#postgres) |
-| Postgres/SQL/commit       | D0/0 → D0/1 → D1/1 → D1/1 | D0/0 → D0/1 → D1/1 → D1/1 | none                                    | pass   | [Postgres](#postgres) |
-| Postgres/SQL/rollback     | D0/0 → D0/1 → D1/1 → D0/0 | D0/0 → D0/1 → D1/1 → D0/0 | TrialRollback Postgres/SQL/rollback     | pass   | [Postgres](#postgres) |
+| Case key | Expected | Observed | Failure tag and ID | Status | Evidence |
+|---|---|---|---|---|---|
+| SQLite/A | two, one / 2 | exact two, one / 2 | none | pass | [SQLite](#sqlite) |
+| SQLite/C | [] / 0 | exact [] / 0 | none | pass | [SQLite](#sqlite) |
+| SQLite/Drizzle/commit | D0/0 → D1/0 → D1/1 → D1/1 | D0/0 → D1/0 → D1/1 → D1/1 | none | pass | [SQLite](#sqlite) |
+| SQLite/Drizzle/rollback | D0/0 → D1/0 → D1/1 → D0/0 | D0/0 → D1/0 → D1/1 → D0/0 | TrialRollback SQLite/Drizzle/rollback | pass | [SQLite](#sqlite) |
+| SQLite/SQL/commit | D0/0 → D0/1 → D1/1 → D1/1 | D0/0 → D0/1 → D1/1 → D1/1 | none | pass | [SQLite](#sqlite) |
+| SQLite/SQL/rollback | D0/0 → D0/1 → D1/1 → D0/0 | D0/0 → D0/1 → D1/1 → D0/0 | TrialRollback SQLite/SQL/rollback | pass | [SQLite](#sqlite) |
+| Postgres/A | two, one / 2 | exact two, one / 2 | none | pass | [Postgres](#postgres) |
+| Postgres/C | [] / 0 | exact [] / 0 | none | pass | [Postgres](#postgres) |
+| Postgres/Drizzle/commit | D0/0 → D1/0 → D1/1 → D1/1 | D0/0 → D1/0 → D1/1 → D1/1 | none | pass | [Postgres](#postgres) |
+| Postgres/Drizzle/rollback | D0/0 → D1/0 → D1/1 → D0/0 | D0/0 → D1/0 → D1/1 → D0/0 | TrialRollback Postgres/Drizzle/rollback | pass | [Postgres](#postgres) |
+| Postgres/SQL/commit | D0/0 → D0/1 → D1/1 → D1/1 | D0/0 → D0/1 → D1/1 → D1/1 | none | pass | [Postgres](#postgres) |
+| Postgres/SQL/rollback | D0/0 → D0/1 → D1/1 → D0/0 | D0/0 → D0/1 → D1/1 → D0/0 | TrialRollback Postgres/SQL/rollback | pass | [Postgres](#postgres) |
 
 T019: audited the 12 unique keys against the contract. In-memory negative checks: missing case → incomplete, duplicate → invalid, wrong state, tag or ID → reject even with a missing case. Only the complete original qualified for consideration. Incomplete or rejected evidence keeps 10.2 to 10.4 closed.
 
@@ -134,7 +134,7 @@ Cleared both gates, removed trial files and pins, restored the CLI shim, test co
 
 Evidence only. Relative to the provisioned archive, excluding generated outputs, the local CLI link and the external preflight runner. The allowlists below capture the two T007 passes for this run only. Do not reuse them without fresh probes and service checks.
 
-```diff
+~~~diff
 --- a/packages/db/package.json
 +++ b/packages/db/package.json
 @@ -29,4 +29,5 @@
@@ -795,4 +795,4 @@ Evidence only. Relative to the provisioned archive, excluding generated outputs,
 +    }),
 +  )
 +}
-```
+~~~

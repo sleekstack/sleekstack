@@ -6,7 +6,7 @@
 **Input**: Roadmap 5.2 (2.2). Finish a streamed Conduit article with the correct Metadata or missing page.
 **Dependencies**: None.
 
-## User Scenarios & Testing _(mandatory)_
+## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Identify a delayed article (Priority: P1)
 
@@ -41,7 +41,7 @@ As a reader following an old link, I want a definite answer instead of a permane
 - A missing result supplies no article sharing details. A failed lookup that does not establish absence follows the Error page behavior instead.
 - A late result for an abandoned document cannot change the active document's title.
 
-## Requirements _(mandatory)_
+## Requirements *(mandatory)*
 
 ### Functional Requirements
 
@@ -57,7 +57,7 @@ As a reader following an old link, I want a definite answer instead of a permane
 - **Metadata**: The title, description, canonical address and sharing details for one Page, including inherited values.
 - **Streamed page**: A document whose initial layout (shell) may arrive before the article outcome.
 
-## Success Criteria _(mandatory)_
+## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 

@@ -84,11 +84,11 @@ The Model is the row's `Schema.Class`. Its `fields` give the read Schemas to [Se
 
 ### Field values
 
-| Builder             | Value in the app                      | SQLite                | Postgres         |
-| ------------------- | ------------------------------------- | --------------------- | ---------------- |
-| `field.datetime()`  | UTC ISO 8601 string with milliseconds | `TEXT`                | `TIMESTAMPTZ(3)` |
-| `field.boolean()`   | `true` or `false`                     | `INTEGER`, `1` or `0` | `BOOLEAN`        |
-| `field.json(shape)` | JSON value that matches `shape`       | Canonical JSON `TEXT` | `JSONB`          |
+| Builder | Value in the app | SQLite | Postgres |
+| --- | --- | --- | --- |
+| `field.datetime()` | UTC ISO 8601 string with milliseconds | `TEXT` | `TIMESTAMPTZ(3)` |
+| `field.boolean()` | `true` or `false` | `INTEGER`, `1` or `0` | `BOOLEAN` |
+| `field.json(shape)` | JSON value that matches `shape` | Canonical JSON `TEXT` | `JSONB` |
 
 Datetime fields accept valid zoned timestamps with up to three fractional digits and normalize them to UTC. Boolean fields do not coerce other types. JSON fields take an Effect Schema for data that both Dialects can store. Reads still check the JSON shape. Array order and object keys stay intact. SQLite stores object keys in a stable order so equality does not depend on key order.
 

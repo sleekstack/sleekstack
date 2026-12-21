@@ -4,13 +4,13 @@
 
 `find(id)` keeps its existing signature. Within a live Store, concurrent readers of the same Record Type, id and unchanged slot share one Record Adapter call. A failed call is not cached.
 
-| Event                                                                         | Observable result                                                                                                        |
-| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Matching decoded id and unchanged state                                       | Ingest under the requested id and return the decoded record.                                                             |
+| Event | Observable result |
+| --- | --- |
+| Matching decoded id and unchanged state | Ingest under the requested id and return the decoded record. |
 | Successful reply after `push` or `evict`, including eviction of an empty slot | Interrupt its waiters without publishing the reply. A new find need not wait. Old cleanup cannot remove its replacement. |
-| Different decoded id                                                          | Interrupt without writing either slot.                                                                                   |
-| Adapter or Schema failure after eviction                                      | Preserve the typed failure, not an interruption.                                                                         |
-| Store disposal                                                                | Interrupt pending work without writing. Other Stores are independent.                                                    |
+| Different decoded id | Interrupt without writing either slot. |
+| Adapter or Schema failure after eviction | Preserve the typed failure, not an interruption. |
+| Store disposal | Interrupt pending work without writing. Other Stores are independent. |
 
 A successful service call alone does not update the Identity Map. Apply `push` to the accepted record and `evict` to a retired id. Model does not infer list timing.
 

@@ -6,7 +6,7 @@
 **Input**: Roadmap 7.1. Give Conduit readers a cover that fits the page and their browser without changing how avatars load.
 **Dependencies**: Roadmap 6.3, Article cover images (spec 011).
 
-## User Scenarios & Testing _(mandatory)_
+## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Read an article on different screens (Priority: P1)
 
@@ -42,7 +42,7 @@ As an author, I want readers to see my published replacement in every size and f
 - If the original is narrower than a requested width, do not enlarge it or advertise a width greater than the actual image.
 - A request for the previous cover that finishes after replacement cannot restore the old copy. Deleting the article retires all its cover sizes.
 
-## Requirements _(mandatory)_
+## Requirements *(mandatory)*
 
 ### Functional Requirements
 
@@ -57,7 +57,7 @@ As an author, I want readers to see my published replacement in every size and f
 - **Cover**: The article image, with a published version distinct from any pending edit.
 - **Image size**: A copy of one source version at a specific width and format.
 
-## Success Criteria _(mandatory)_
+## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 

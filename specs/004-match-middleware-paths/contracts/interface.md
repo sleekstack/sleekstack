@@ -9,13 +9,13 @@
 
 ## Conduit observations
 
-| Request                                                                       |      Guard calls | Signed-out result                                           |
-| ----------------------------------------------------------------------------- | ---------------: | ----------------------------------------------------------- |
-| `/settings`, `/feed`, `/notifications`, `/editor`, `/editor/sample`           |           1 each | 302 to `/login`                                             |
-| Same paths under `/de`                                                        |           1 each | 302 to `/de/login`                                          |
-| `/settings?from=feed` or a configured rewrite to `/settings`                  |           1 each | 302 to `/login`, including overlaps                         |
-| `/settings-old`, `/article/settings`, `/article/sample`, `/de/article/sample` |                0 | Normal routing, German article keeps `Content-Language: de` |
-| Direct GET `/` with `Sec-Fetch-Site: none` and German preference              |                0 | 302 to `/de`                                                |
-| Configured redirect to Settings                                               | 0 until followed | Existing 307 or 308, then one check on the new request      |
+| Request | Guard calls | Signed-out result |
+| --- | ---: | --- |
+| `/settings`, `/feed`, `/notifications`, `/editor`, `/editor/sample` | 1 each | 302 to `/login` |
+| Same paths under `/de` | 1 each | 302 to `/de/login` |
+| `/settings?from=feed` or a configured rewrite to `/settings` | 1 each | 302 to `/login`, including overlaps |
+| `/settings-old`, `/article/settings`, `/article/sample`, `/de/article/sample` | 0 | Normal routing, German article keeps `Content-Language: de` |
+| Direct GET `/` with `Sec-Fetch-Site: none` and German preference | 0 | 302 to `/de` |
+| Configured redirect to Settings | 0 until followed | Existing 307 or 308, then one check on the new request |
 
 Count the guarded decision, not viewer reads for personalization. The restricted function never replaces the guarded layout's Loader or private server method checks.

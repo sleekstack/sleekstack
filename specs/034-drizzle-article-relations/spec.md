@@ -5,7 +5,7 @@
 **Status**: Approved 2026-12-15 after the positive 032 trial and explicit adoption approval
 **Input**: [Roadmap 10.3](../../ROADMAP.md#phase-10-server-orm-and-client-collections). Read a Conduit article page with its authors and tags without adding work for each article.
 
-## User Scenarios & Testing _(mandatory)_
+## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - See the right author and tags (Priority: P1)
 
@@ -38,7 +38,7 @@ As a Conduit operator, I want larger pages to avoid an extra lookup for each aut
 - An empty selection returns an empty page without unrelated authors or tags.
 - A page of entirely untagged articles retains all entries and their order.
 
-## Requirements _(mandatory)_
+## Requirements *(mandatory)*
 
 ### Functional Requirements
 
@@ -52,7 +52,7 @@ As a Conduit operator, I want larger pages to avoid an extra lookup for each aut
 - **Article**: One entry in the ordered result, with one author and zero or more tags.
 - **Author and tag**: Related records that can appear on multiple articles without combining their contents.
 
-## Success Criteria _(mandatory)_
+## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 

@@ -6,7 +6,7 @@
 **Input**: Roadmap 7.5. Let Conduit serve English and German on separate configured domains without mixing links, redirects or Shared pages.
 **Dependencies**: Roadmap 5.5, Host and header conditions (spec 005); 7.4, German pages and language choice (spec 016); 8.1, Runtime Public variables (spec 018) for the public origins.
 
-## User Scenarios & Testing _(mandatory)_
+## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Follow a link in the intended language (Priority: P1)
 
@@ -55,7 +55,7 @@ As a Conduit reader, I want the feed in my site's language even when the other s
 - Reject conflicting assignments for the same host rather than selecting a language by configuration order.
 - In domain mode, a German `/de/article/test` link on either configured host resolves to the German host's `/article/test` without repeating the segment or losing the query. A redirect must not loop.
 
-## Requirements _(mandatory)_
+## Requirements *(mandatory)*
 
 ### Functional Requirements
 
@@ -72,7 +72,7 @@ As a Conduit reader, I want the feed in my site's language even when the other s
 - **Canonical URL**: The preferred public address for a page in the selected language, independent of referral parameters.
 - **Shared page**: The signed-out view of a public path for one host and language.
 
-## Success Criteria _(mandatory)_
+## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 

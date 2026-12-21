@@ -6,7 +6,7 @@
 **Input**: Roadmap 6.4 (extends 1.19). Show Controller summaries and declared error responses in Conduit's OpenAPI document and readable reference.
 **Dependencies**: None.
 
-## User Scenarios & Testing _(mandatory)_
+## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Find the right article operation (Priority: P1)
 
@@ -55,7 +55,7 @@ As a Conduit maintainer, I want one change to an operation's description or decl
 - An operation without declared errors retains its success description. Do not copy errors from other operations or invent an unexpected failure.
 - Shared descriptions must remain resolvable. A reader must not need scripts or access to private server details to understand a response.
 
-## Requirements _(mandatory)_
+## Requirements *(mandatory)*
 
 ### Functional Requirements
 
@@ -71,7 +71,7 @@ As a Conduit maintainer, I want one change to an operation's description or decl
 - **Response description**: A public status and the possible contents of the answer for that operation.
 - **OpenAPI document**: The published description of the operations also presented in Conduit's readable reference.
 
-## Success Criteria _(mandatory)_
+## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 

@@ -5,11 +5,11 @@ description: Mail with JSX bodies rendered on the server, sent over SMTP, logged
 
 `@sleekstack/mail` sends mail whose body is JSX, rendered on the server by `@sleekstack/ui`, with a plain-text copy made from it. One `Mailer` service sends it, over one of three transports:
 
-| Mailer                          | What it does with a message                                                                |
-| ------------------------------- | ------------------------------------------------------------------------------------------ |
-| `smtpMailer({ url, from })`     | Sends it over SMTP; `url` is a `Redacted` `smtp://user:password@host:587`                  |
-| `logMailer({ from, previews })` | Logs it, and with `previews` writes it to that folder as an HTML file to open in a browser |
-| `memoryMailer({ from })`        | Keeps it, read back from `SentMail`: for tests                                             |
+| Mailer                         | What it does with a message                                                                     |
+| ------------------------------ | ----------------------------------------------------------------------------------------------- |
+| `smtpMailer({ url, from })`    | Sends it over SMTP; `url` is a `Redacted` `smtp://user:password@host:587`                       |
+| `logMailer({ from, previews })` | Logs it, and with `previews` writes it to that folder as an HTML file to open in a browser      |
+| `memoryMailer({ from })`       | Keeps it, read back from `SentMail`: for tests                                                  |
 
 ## The mailer
 

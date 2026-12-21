@@ -6,7 +6,7 @@
 **Input**: Roadmap 5.5 (2.5). Limit Conduit redirects, rewrites and response headers to intended requests.
 **Dependencies**: None.
 
-## User Scenarios & Testing _(mandatory)_
+## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Follow old article links on the intended host (Priority: P1)
 
@@ -54,7 +54,7 @@ As a partner reader, I want my Conduit reading link to keep its address while sh
 - A matching header cannot compensate for a different path. A skipped rule cannot remove headers from an earlier match.
 - A rewrite to Settings still requires sign-in. A partner label is not proof of identity.
 
-## Requirements _(mandatory)_
+## Requirements *(mandatory)*
 
 ### Functional Requirements
 
@@ -69,7 +69,7 @@ As a partner reader, I want my Conduit reading link to keep its address while sh
 - **Request rule**: A path, optional conditions and an outcome: redirect, rewrite or response headers.
 - **Requested and routed addresses**: The reader's original address and the destination used to serve a rewrite.
 
-## Success Criteria _(mandatory)_
+## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 

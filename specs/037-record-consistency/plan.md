@@ -24,13 +24,13 @@ Model uses the current slot state as a request version. Share work only while th
 
 Design review before and after mapping the implementation:
 
-| Principle                     | Result and evidence                                                                                                                                 |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| I. Realworld first            | Conduit editor, article page and Settings use the fix. Delayed reads and mixed deletions have [app tests](acceptance.md).                           |
-| II. One way per job           | `@sleekstack/model` owns adapter ingestion. Conduit owns service acknowledgements and list order. No collection replacement or new import boundary. |
-| III. Typed Effects            | Adapter and Schema failures propagate. Only obsolete or misdirected successes interrupt. No RPC input changes.                                      |
-| IV. Local defaults            | No new service, driver or persistence requirement. Node and SQLite stay available.                                                                  |
-| V. Private data stays private | No change to authorization, page sharing or exports. Separate Stores remain isolated. A refused deletion does not evict the record.                 |
+| Principle | Result and evidence |
+| --- | --- |
+| I. Realworld first | Conduit editor, article page and Settings use the fix. Delayed reads and mixed deletions have [app tests](acceptance.md). |
+| II. One way per job | `@sleekstack/model` owns adapter ingestion. Conduit owns service acknowledgements and list order. No collection replacement or new import boundary. |
+| III. Typed Effects | Adapter and Schema failures propagate. Only obsolete or misdirected successes interrupt. No RPC input changes. |
+| IV. Local defaults | No new service, driver or persistence requirement. Node and SQLite stay available. |
+| V. Private data stays private | No change to authorization, page sharing or exports. Separate Stores remain isolated. A refused deletion does not evict the record. |
 
 No file convention, analyzer diagnostic, generated API change or app migration. The Model README and `find` documentation describe the corrected behavior. Focused evidence is not a release check. See [verification limits](acceptance.md#limits).
 

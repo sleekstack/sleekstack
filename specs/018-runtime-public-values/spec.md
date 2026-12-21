@@ -6,7 +6,7 @@
 **Input**: Roadmap 8.1. Use one Conduit build at different public origins without exposing server settings.
 **Dependencies**: None. Extends 2.13.
 
-## User Scenarios & Testing _(mandatory)_
+## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Follow links to the right site (Priority: P1)
 
@@ -39,7 +39,7 @@ As an operator, I want to publish only the values I select and keep existing dep
 - Reject a server-only key selected for publication without printing its value.
 - Reject a missing or invalid selected origin before sending Mail or serving inconsistent links. An incoming host name cannot override the selection.
 
-## Requirements _(mandatory)_
+## Requirements *(mandatory)*
 
 ### Functional Requirements
 
@@ -53,7 +53,7 @@ As an operator, I want to publish only the values I select and keep existing dep
 - Public variable: a setting suitable for readers. Runtime selection replaces its build value for one deployment only.
 - Public origin: the site address including scheme, host and any explicit port.
 
-## Success Criteria _(mandatory)_
+## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 

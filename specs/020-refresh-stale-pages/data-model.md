@@ -43,12 +43,12 @@ The optional `claim`/`renew`/`release` extension elects one owner by conditional
 
 ## State transitions
 
-| At lookup                           | Return                  | Work                                                                                          |
-| ----------------------------------- | ----------------------- | --------------------------------------------------------------------------------------------- |
-| Session                             | Private live render     | No store access                                                                               |
-| now < freshUntil                    | Copy                    | None                                                                                          |
-| freshUntil ≤ now < hardUntil        | Same copy immediately   | Elect one refresh; other readers never await its result                                       |
+| At lookup | Return | Work |
+| --- | --- | --- |
+| Session | Private live render | No store access |
+| now < freshUntil | Copy | None |
+| freshUntil ≤ now < hardUntil | Same copy immediately | Elect one refresh; other readers never await its result |
 | Absent, invalid, or now ≥ hardUntil | Current render or error | Join an active current refresh then reread, otherwise render; never fall back to expired data |
-| Forced preparation                  | Current result          | Ignore hits, capture revision before render                                                   |
+| Forced preparation | Current result | Ignore hits, capture revision before render |
 
 On eligible completion atomically compare revision, write body and tags and set remaining TTL. Failure leaves deadlines untouched. On invalidation increment revision and drop tagged copies in one operation. Discard old ownership for lookup. A late completion cannot release a newer owner. Keep generation records independent of expiring copies.

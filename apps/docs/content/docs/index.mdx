@@ -9,35 +9,35 @@ These docs follow one app: `apps/realworld`, an implementation of the [RealWorld
 
 ## Packages
 
-| Package                     | What it does                                                                                                                                                            |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@sleekstack/core`          | Atoms, `Result` and the `AtomStore` that holds atom state                                                                                                               |
-| `@sleekstack/ui`            | Components as Effects, JSX, hooks, server rendering and hydration                                                                                                       |
-| `@sleekstack/router`        | File routes, loaders, `Link`, redirects and the server page handler                                                                                                     |
-| `@sleekstack/record`        | [Record Types](/docs/records#record-type-schemas) with shared Effect Schemas, [Serializers](/docs/records#serializers), Drafts for forms and Records in an Identity Map |
-| `@sleekstack/query`         | TanStack Query with Effect query functions                                                                                                                              |
-| `@sleekstack/pacer`         | [Debounced and throttled calls](/docs/pacer) in components, with TanStack Pacer                                                                                         |
-| `@sleekstack/virtual`       | [Long lists](/docs/virtual) that render only the rows near the window, with TanStack Virtual                                                                            |
-| `@sleekstack/table`         | [Sortable, filterable tables](/docs/table), with TanStack Table                                                                                                         |
-| `@sleekstack/ranger`        | [Range sliders](/docs/ranger), with TanStack Ranger                                                                                                                     |
-| `@sleekstack/start`         | The server entry: RPC Files, Layer Files, Controllers and [Action Sets](/docs/controllers#action-sets-and-controllers)                                                  |
-| `@sleekstack/auth`          | Password hashes, signed tokens, the session cookie, policies, one-time links                                                                                            |
-| `@sleekstack/db`            | SQLite and Postgres on `effect/sql`, transactions, Migrations, factories and seeders                                                                                    |
-| `@sleekstack/model`         | Declarative [Models](/docs/database#models-and-repositories), their Repositories over Kysely queries, and Migrations written from Model changes                         |
-| `@sleekstack/observability` | Health checks and OpenTelemetry tracing; request logs are in `start`                                                                                                    |
-| `@sleekstack/cache`         | `Cache` in memory or the database, TTL and tags; rate limits                                                                                                            |
-| `@sleekstack/events`        | Events as Schema classes, an in-process bus, listeners as Layer Files                                                                                                   |
-| `@sleekstack/jobs`          | A durable job queue in the database, a worker, retries, delays, unique jobs                                                                                             |
-| `@sleekstack/mail`          | `Mailer` with JSX bodies; SMTP, log (with previews) and memory transports                                                                                               |
-| `@sleekstack/notifications` | Notifications to an inbox in the database and by mail, read and unread                                                                                                  |
-| `@sleekstack/storage`       | Files on disk, multipart uploads with size and type checks, signed URLs and served files                                                                                |
-| `@sleekstack/realtime`      | [Server-Sent Events](/docs/realtime) with in-memory or Postgres Channels                                                                                                |
-| `@sleekstack/i18n`          | [Checked message catalogs](/docs/i18n), plurals, dates, numbers and language choice                                                                                     |
-| `@sleekstack/runtime`       | The Effect runtime `start` runs every request on                                                                                                                        |
-| `@sleekstack/ui-vite`       | The Vite plugin: file routes and the server modules                                                                                                                     |
-| `@sleekstack/testing`       | `flush`, to wait for rendering to settle in tests                                                                                                                       |
-| `@sleekstack/analyze`       | The static analyzer behind `sleekstack check`                                                                                                                           |
-| `sleekstack`                | The CLI: `sleekstack check` reads the app statically and reports what would fail at runtime                                                                             |
+| Package                | What it does                                                                                       |
+| ---------------------- | -------------------------------------------------------------------------------------------------- |
+| `@sleekstack/core`     | Atoms, `Result` and the `AtomStore` that holds atom state                                           |
+| `@sleekstack/ui`       | Components as Effects, JSX, hooks, server rendering and hydration                                  |
+| `@sleekstack/router`   | File routes, loaders, `Link`, redirects and the server page handler                                |
+| `@sleekstack/record`   | [Record Types](/docs/records#record-type-schemas) with shared Effect Schemas, [Serializers](/docs/records#serializers), Drafts for forms and Records in an Identity Map |
+| `@sleekstack/query`    | TanStack Query with Effect query functions                                                         |
+| `@sleekstack/pacer` | [Debounced and throttled calls](/docs/pacer) in components, with TanStack Pacer |
+| `@sleekstack/virtual` | [Long lists](/docs/virtual) that render only the rows near the window, with TanStack Virtual |
+| `@sleekstack/table` | [Sortable, filterable tables](/docs/table), with TanStack Table |
+| `@sleekstack/ranger` | [Range sliders](/docs/ranger), with TanStack Ranger |
+| `@sleekstack/start`    | The server entry: RPC Files, Layer Files, Controllers and [Action Sets](/docs/controllers#action-sets-and-controllers)                                          |
+| `@sleekstack/auth`     | Password hashes, signed tokens, the session cookie, policies, one-time links                                           |
+| `@sleekstack/db`       | SQLite and Postgres on `effect/sql`, transactions, Migrations, factories and seeders |
+| `@sleekstack/model`    | Declarative [Models](/docs/database#models-and-repositories), their Repositories over Kysely queries, and Migrations written from Model changes |
+| `@sleekstack/observability` | Health checks and OpenTelemetry tracing; request logs are in `start` |
+| `@sleekstack/cache` | `Cache` in memory or the database, TTL and tags; rate limits |
+| `@sleekstack/events` | Events as Schema classes, an in-process bus, listeners as Layer Files |
+| `@sleekstack/jobs` | A durable job queue in the database, a worker, retries, delays, unique jobs |
+| `@sleekstack/mail` | `Mailer` with JSX bodies; SMTP, log (with previews) and memory transports |
+| `@sleekstack/notifications` | Notifications to an inbox in the database and by mail, read and unread |
+| `@sleekstack/storage` | Files on disk, multipart uploads with size and type checks, signed URLs and served files |
+| `@sleekstack/realtime` | [Server-Sent Events](/docs/realtime) with in-memory or Postgres Channels |
+| `@sleekstack/i18n` | [Checked message catalogs](/docs/i18n), plurals, dates, numbers and language choice |
+| `@sleekstack/runtime`  | The Effect runtime `start` runs every request on                                                   |
+| `@sleekstack/ui-vite`  | The Vite plugin: file routes and the server modules                                                |
+| `@sleekstack/testing`  | `flush`, to wait for rendering to settle in tests                                                  |
+| `@sleekstack/analyze` | The static analyzer behind `sleekstack check` |
+| `sleekstack`           | The CLI: `sleekstack check` reads the app statically and reports what would fail at runtime        |
 
 ## How the app is laid out
 

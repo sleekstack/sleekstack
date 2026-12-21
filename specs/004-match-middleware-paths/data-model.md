@@ -1,12 +1,12 @@
 # Request and match data
 
-| Value             | Invariant                                                                                                                                                                                  |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Requested URL     | Original pathname and query for static rule and response header selection. Never mutate the caller's Request.                                                                              |
+| Value | Invariant |
+| --- | --- |
+| Requested URL | Original pathname and query for static rule and response header selection. Never mutate the caller's Request. |
 | Effective Request | Same-origin request after the first configured rewrite. Keep method, headers, body and query per existing rule behavior. A terminal redirect has no effective destination in this request. |
-| Locale segment    | First configured base accepted by `stripBase`, else empty. Keep the segment in the Request and strip it once for matching. `/de` maps to `/`, `/debug` is not German.                      |
-| Paths             | Optional immutable list of router patterns, derived in Conduit from generated guarded table values. Omitted means unrestricted. Empty means no match. No query predicates.                 |
-| Decision          | `MiddlewareResult`: Response, rewrite and/or headers, or void. A miss returns void without evaluating the restricted Effect.                                                               |
+| Locale segment | First configured base accepted by `stripBase`, else empty. Keep the segment in the Request and strip it once for matching. `/de` maps to `/`, `/debug` is not German. |
+| Paths | Optional immutable list of router patterns, derived in Conduit from generated guarded table values. Omitted means unrestricted. Empty means no match. No query predicates. |
+| Decision | `MiddlewareResult`: Response, rewrite and/or headers, or void. A miss returns void without evaluating the restricted Effect. |
 
 ## Order
 

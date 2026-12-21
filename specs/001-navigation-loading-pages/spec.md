@@ -5,7 +5,7 @@
 **Status**: Draft
 **Input**: Roadmap 5.1. Show the nearest Loading page during browser navigation without losing the shared layout or letting an earlier visit replace a later one.
 
-## User Scenarios & Testing _(mandatory)_
+## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Know that the feed is loading (Priority: P1)
 
@@ -55,7 +55,7 @@ As a reader, I want a failed visit to end with an explanation and a way to conti
 - Redirects and missing pages retain their normal outcomes. A signed-out visit to Settings still goes to login without displaying private content.
 - When the reader visits A, then B, then A again, the first visit to A cannot complete the second one.
 
-## Requirements _(mandatory)_
+## Requirements *(mandatory)*
 
 ### Functional Requirements
 
@@ -65,7 +65,7 @@ As a reader, I want a failed visit to end with an explanation and a way to conti
 - **FR-004**: A newer visit MUST take priority immediately. A superseded visit MUST NOT change the visible content, loading state, error, address or history, even if the reader revisits the same address.
 - **FR-005**: The app MUST preserve existing behavior for immediately available pages, destinations without a Loading page, link previews, redirects, access checks and missing pages.
 
-## Success Criteria _(mandatory)_
+## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 

@@ -6,7 +6,7 @@
 **Input**: Roadmap 5.4 (2.4). Restrict the Conduit login check to guarded paths without weakening access control.
 **Dependencies**: None.
 
-## User Scenarios & Testing _(mandatory)_
+## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Protect Settings on every visit (Priority: P1)
 
@@ -41,7 +41,7 @@ As a reader, I want public articles to open without a guarded-page check, includ
 - A rewrite to Settings must not bypass protection. A rule that ends a request with a redirect does not run the destination's check until that destination is requested.
 - The German preference redirect on a direct Home visit and German language information on public responses still apply.
 
-## Requirements _(mandatory)_
+## Requirements *(mandatory)*
 
 ### Functional Requirements
 
@@ -51,7 +51,7 @@ As a reader, I want public articles to open without a guarded-page check, includ
 - **FR-004**: Browser navigation MUST retain its independent access check. The server MUST deny unauthorized private data requests regardless of navigation mode and keep Session pages private and unshared.
 - **FR-005**: Public requests MUST skip the guarded-page check without disabling language selection or language information.
 
-## Success Criteria _(mandatory)_
+## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
