@@ -10,27 +10,20 @@ const one = sql<number>`1`.as('found')
  */
 export class CoverRepository extends Repository<CoverRepository, Tables>()(RetiredCoverModel, undefined, { models }) {
   *retire(key: string) {
-    yield* this.run(
-      this.insertInto()
-        .values({ coverKey: key })
-        .onConflict((conflict) => conflict.doNothing()),
-    )
+    yield* this.create({ coverKey: key }, { onConflict: 'ignore' })
   }
 
-  *retireDrafts(articleId: number) {
-    yield* this.run(
-      this.insertInto()
-        .columns(['coverKey'])
-        .expression(
-          this.query
-            .selectFrom('drafts')
-            .select('coverKey')
-            .where('articleId', '=', articleId)
-            .where('coverKey', 'is not', null)
-            .$narrowType<{ coverKey: string }>(),
-        )
-        .onConflict((conflict) => conflict.doNothing()),
+  /** The covers the drafts of article `articleId` name. */
+  *draftCovers(articleId: number) {
+    const rows = yield* this.run(
+      this.query
+        .selectFrom('drafts')
+        .select('coverKey')
+        .where('articleId', '=', articleId)
+        .where('coverKey', 'is not', null)
+        .$narrowType<{ coverKey: string }>(),
     )
+    return rows.map(({ coverKey }) => coverKey)
   }
 
   /** The retired keys no article and no draft names any more. */

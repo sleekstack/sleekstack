@@ -49,11 +49,7 @@ export class UserRepository extends Repository<UserRepository, Tables>()(UserMod
     return { row: (yield* this.byId(id))!, previousImage: previous.image }
   }
   *revokeSessions(id: number) {
-    yield* this.run(
-      this.updateTable()
-        .set((eb) => ({ sessionEpoch: eb('sessionEpoch', '+', 1) }))
-        .where('id', '=', id),
-    )
+    yield* this.increment({ id }, { sessionEpoch: 1 })
   }
   *picture(username: string) {
     return (yield* this.get({ username }))?.image ?? null

@@ -96,9 +96,11 @@ for (const [name, url] of databases) {
           coverKey: null,
         } as const
         const tags = ['quoted "tag"', '🌱']
-        yield* drafts.upsert(authorId, 'model-fields', { ...values, tagList: tags })
+        const key = { authorId, target: 'model-fields' }
+        const conflict = ['authorId', 'target'] as const
+        yield* drafts.upsert({ ...values, ...key, tagList: tags }, { conflict })
         expect(yield* drafts.get({ authorId, target: 'model-fields' })).toMatchObject({ tagList: tags })
-        yield* drafts.upsert(authorId, 'model-fields', { ...values, tagList: [], revision: 'two' })
+        yield* drafts.upsert({ ...values, ...key, tagList: [], revision: 'two' }, { conflict })
         expect(yield* drafts.get({ authorId, target: 'model-fields' })).toMatchObject({ tagList: [], revision: 'two' })
       }),
     )

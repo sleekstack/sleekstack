@@ -116,7 +116,10 @@ export class Drafts extends Service<Drafts>()('realworld/server/Drafts', {
               coverKey: change ? key : (previous?.coverKey ?? null),
             }
             const values = { ...row, updatedAt: new Date(yield* Clock.currentTimeMillis).toISOString() }
-            yield* drafts.upsert(viewer.id, ref.target, values)
+            yield* drafts.upsert(
+              { ...values, authorId: viewer.id, target: ref.target },
+              { conflict: ['authorId', 'target'] },
+            )
             return state(ref.target, ref.articleId, row)
           }),
         ),

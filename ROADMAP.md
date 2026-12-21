@@ -201,7 +201,7 @@ The [capability map](specs/capability-map.md) holds each item's Conduit acceptan
 | 12.1 | `model-fields` | Datetime, boolean and JSON fields, and rules declared on a field | None | done: [038](specs/038-model-fields/quickstart.md#verification-record) |
 | 12.2 | `model-constraints` | Indexes, unique sets of fields and database checks on a Model | 12.1 | planned |
 | 12.3 | `migration-changes` | Generated column changes and renames, reversible Migrations, status and a drift check | 12.2 | planned |
-| 12.4 | `query-operators` | Comparison filters, ordering, limits, aggregates and bulk writes on a Repository | 12.1 | planned |
+| 12.4 | `query-operators` | Comparison filters, ordering, limits, a count and bulk writes on a Repository | 12.1 | done: [041](specs/041-query-operators/quickstart.md#verification-record) |
 | 12.5 | `model-relations` | Declared relations loaded in a fixed number of queries | 12.4 | planned |
 | 12.6 | `api-pagination` | Offset, page and cursor pages for Collection Controllers. A default `list` is always bounded | 12.4 | planned |
 | 12.7 | `api-filters` | Declared filter, search and ordering fields on a Collection Controller | 12.6 | planned |

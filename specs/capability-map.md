@@ -1,7 +1,7 @@
 # Capability map: data, API and admin completeness
 
 **Created**: 2026-12-17
-**Status**: Approved 2026-12-17 with the decisions below. Module specs are written and reviewed one at a time: [038](038-model-fields/spec.md) is awaiting review.
+**Status**: Approved 2026-12-17 with the decisions below. Module specs are written and reviewed one at a time: [038](038-model-fields/spec.md) and [041](041-query-operators/spec.md) are done.
 
 ## Objective
 
@@ -18,7 +18,7 @@ Each module becomes one Spec Kit feature, `specs/<number>-<module id>/`. Existin
 | 038 | `model-fields` | More field types, starting with datetime, boolean and JSON. Limits and checks on a field, read by Serializers, Repositories and Drafts | `model`, `record` | none |
 | 039 | `model-constraints` | Indexes, unique sets of fields, database checks, and an index on each foreign key | `model` | `model-fields` |
 | 040 | `migration-changes` | Generated column changes and renames, reversible Migrations, a status command, and a check that fails when Models and Migrations differ | `model`, `db`, `cli` | `model-constraints` |
-| 041 | `query-operators` | Comparison filters, ordering, limit, count and simple aggregates on a Repository. Bulk writes, increments, insert-or-ignore, get-or-create and upsert | `model` | `model-fields` |
+| 041 | `query-operators` | Comparison filters, ordering, limit and count on a Repository. Bulk writes, increments, insert-or-ignore and upsert | `model` | `model-fields` |
 | 042 | `model-relations` | Declared relations in both directions and through a join table, loaded in a fixed number of queries | `model` | `query-operators` |
 | 043 | `api-pagination` | Offset, page and cursor pages for Collection Controllers. A default `list` is always bounded | `start` | `query-operators` |
 | 044 | `api-filters` | Declared filter, search and ordering fields on a Collection Controller, decoded from the query and listed in the OpenAPI document | `start`, `analyze` | `api-pagination` |
@@ -71,6 +71,7 @@ No current Conduit feature needs these. Each keeps an id and a start condition, 
 | Module id | Responsibility | Start when |
 | --- | --- | --- |
 | `more-field-types` | Decimal, UUID, date only, time, duration and binary fields | A Conduit table needs one |
+| `more-aggregates` | Sum, min, max and average on a Repository, and get-or-create | A Conduit query needs one |
 | `mail-options` | Attachments, cc, bcc and reply-to | A Conduit mail needs one |
 | `api-versioning` | Several versions of one Controller | A second API version is planned |
 | `response-formats` | Negotiated formats besides JSON | A client needs one |

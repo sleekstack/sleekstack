@@ -20,6 +20,19 @@ import { userFactory } from '../modules/identity/services/factories'
 import { Db, DbLive, migrations } from '../modules/shared/services/db'
 import { articles } from './articles-effects'
 import { readCover } from '../modules/articles/services/covers'
+import { Articles } from '../modules/articles/services/articles'
+import { ArticleRepository } from '../modules/articles/services/article-repository'
+import { ArticleTagRepository } from '../modules/articles/services/article-tag-repository'
+import { CoverRepository } from '../modules/articles/services/cover-repository'
+import { Covers } from '../modules/articles/services/covers'
+import { DraftRepository } from '../modules/articles/services/draft-repository'
+import { FavoriteRepository } from '../modules/articles/services/favorite-repository'
+import { TagRepository } from '../modules/articles/services/tag-repository'
+import { FollowRepository } from '../modules/identity/services/follow-repository'
+import { UserFollowed } from '../modules/identity'
+import { eventsLayer, listen } from '@sleekstack/events'
+import { UserRepository } from '../modules/identity/services/user-repository'
+import { coverKey } from '../modules/shared/models'
 import { actingAs, coverAuthors, testAppOn, drafts, identity, updateUser } from './support'
 
 const follow = identity.follow
@@ -467,6 +480,74 @@ describe.each([
   )
 
   // Both pass the free check while the other hashes its password; the unique index refuses the second insert.
+  it.skipIf(!url)(
+    'writes once under concurrent favorites, follows and cover retirements, and counts every view',
+    async () => {
+      const run = await scenario()
+      const seen: Array<string> = []
+      const followed = listen(UserFollowed, (e) =>
+        Effect.sync(() => void seen.push(`${e.followerId}->${e.followedId}`)),
+      ).pipe(Layer.provideMerge(eventsLayer))
+      await run(function* () {
+        const ann = yield* userFactory.create({ username: 'ann' })
+        const bob = yield* userFactory.create({ username: 'bob' })
+        const { slug } = yield* actingAs(ann.token)(articleFactory.create({ title: 'Raced' }))
+        const twice = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.all([effect, effect], { concurrency: 2 })
+        const favorited = yield* twice(actingAs(bob.token)(articles.favorite(slug)))
+        expect(favorited.map((a) => [a.favorited, a.favoritesCount])).toEqual([
+          [true, 1],
+          [true, 1],
+        ])
+        // The second and third follows are not new, so only the first publishes UserFollowed.
+        yield* Effect.gen(function* () {
+          yield* twice(actingAs(bob.token)(follow('ann')))
+          expect((yield* actingAs(bob.token)(follow('ann'))).following).toBe(true)
+        }).pipe(Effect.provide(followed))
+        yield* twice(Effect.flatMap(Covers, (covers) => covers.retire(coverKey('raced'))))
+        const { id } = yield* articles.at(slug)
+        yield* Effect.all(
+          Array.from({ length: 100 }, () => Effect.flatMap(Articles, (a) => a.recordView(id))),
+          { concurrency: 'unbounded' },
+        )
+        expect(yield* (yield* FavoriteRepository).count()).toBe(1)
+        expect(yield* (yield* FollowRepository).count()).toBe(1)
+        expect(yield* (yield* CoverRepository).count({ coverKey: coverKey('raced') })).toBe(1)
+        expect((yield* (yield* ArticleRepository).get({ id }))?.views).toBe(100)
+        const annId = (yield* (yield* UserRepository).get({ username: 'ann' }))!.id
+
+        // Autosaving one Saved draft keeps one row with the latest values.
+        let ref: EditorState = yield* actingAs(ann.token)(savedDraft(''))
+        for (const title of ['one', 'two', 'three'])
+          ref = yield* actingAs(ann.token)(saveDraft(ref, { ...text, title }))
+        const saved = yield* (yield* DraftRepository).filter({ authorId: annId })
+        expect(saved.map((draft) => draft.title)).toEqual(['three'])
+      })
+      expect(seen).toHaveLength(1)
+    },
+  )
+
+  it.skipIf(!url)('stores and links any number of tags, each once', async () => {
+    const run = await scenario()
+    await run(function* () {
+      const ann = yield* userFactory.create({ username: 'ann' })
+      const names = (n: number) => Array.from({ length: n }, (_, i) => `tag ${i}`)
+      const write = (input: Partial<typeof text>) => actingAs(ann.token)(articles.create({ ...text, ...input }))
+      expect((yield* write({ title: 'None', tagList: [] })).tagList).toEqual([])
+      expect((yield* write({ title: 'One', tagList: ['solo'] })).tagList).toEqual(['solo'])
+      yield* write({ title: 'Half', tagList: names(600) })
+      const many = yield* write({ title: 'Many', tagList: names(1200) })
+      expect(many.tagList).toHaveLength(1200)
+      const tags = yield* TagRepository
+      const links = yield* ArticleTagRepository
+      const { id } = yield* articles.at(many.slug)
+      expect(yield* tags.count({ name: { in: names(1200) } })).toBe(1200)
+      expect(yield* links.count({ articleId: id })).toBe(1200)
+      const fewer = yield* actingAs(ann.token)(articles.update(many.slug, { tagList: ['tag 1', 'new'] }))
+      expect(fewer.tagList).toEqual(['new', 'tag 1'])
+      expect(yield* links.count({ articleId: id })).toBe(2)
+    })
+  })
+
   it.skipIf(!url)('refuses the second of two concurrent registrations with one email as taken', async () => {
     const run = await scenario()
     const results = await run(

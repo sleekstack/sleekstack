@@ -84,9 +84,17 @@ export class Covers extends Service<Covers>()('realworld/server/Covers', { cover
     return key ? this.covers.retire(key) : Effect.void
   }
 
-  /** Retires the covers of every draft of article `articleId`, before it is deleted. */
-  retireDrafts(articleId: number) {
-    return this.covers.retireDrafts(articleId)
+  /** Retires the cover of article `articleId` (`null` is none) and its drafts' covers, before it is deleted. */
+  retireArticle(coverKey: string | null, articleId: number) {
+    const covers = this.covers
+    return Effect.gen(function* () {
+      const keys = new Set(yield* covers.draftCovers(articleId))
+      if (coverKey) keys.add(coverKey)
+      yield* covers.createMany(
+        [...keys].map((key) => ({ coverKey: key })),
+        { onConflict: 'ignore' },
+      )
+    })
   }
 
   /** Deletes the retired files nothing names. A failed deletion stays retired for the next sweep. */

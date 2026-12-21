@@ -31,6 +31,9 @@ import { ProfileSerializer, Viewer } from '../../identity'
 import { Db } from '../../shared/services/db'
 import { requireViewer } from '../../identity/services/identity'
 import { ArticleRepository, type ArticleRow as Row } from './article-repository'
+import { ArticleTagRepository } from './article-tag-repository'
+import { FavoriteRepository } from './favorite-repository'
+import { TagRepository } from './tag-repository'
 import { DraftRepository } from './draft-repository'
 import { Covers } from './covers'
 import { consumeDraft } from './drafts'
@@ -126,6 +129,9 @@ export const now = Effect.map(Clock.currentTimeMillis, (ms) => new Date(ms).toIS
 export class Articles extends Service<Articles>()('realworld/server/Articles', {
   sql: Db,
   articles: ArticleRepository,
+  favorites: FavoriteRepository,
+  tagRows: TagRepository,
+  articleTags: ArticleTagRepository,
   drafts: DraftRepository,
   covers: Covers,
   cache: Cache,
@@ -138,6 +144,17 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
       .selectArticles(yield* viewerId, { slug, limit: 1, offset: 0 })
       .rows.pipe(Effect.orDie)
     return row ?? (yield* new NotFound({ resource: 'article' }))
+  }
+
+  /** Links article `articleId` to exactly the tags `names`, storing the new ones. The caller holds the transaction. */
+  private *saveTags(articleId: number, names: ReadonlyArray<string>) {
+    yield* this.articleTags.delete({ articleId })
+    yield* this.tagRows.createMany(
+      names.map((name) => ({ name })),
+      { onConflict: 'ignore' },
+    )
+    const stored = yield* this.tagRows.filter({ name: { in: names } })
+    yield* this.articleTags.createMany(stored.map((tag) => ({ articleId, tagId: tag.id })))
   }
 
   /** A cover operation over this service's `Storage`. */
@@ -164,7 +181,7 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
   }
 
   recordView(id: number) {
-    return this.articles.incrementViews(id).pipe(Effect.orDie)
+    return this.articles.increment({ id }, { views: 1 }).pipe(Effect.orDie)
   }
 
   /** The id and author of the article at `slug`, or `NotFound`. */
@@ -258,7 +275,7 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
             updatedAt: at,
           }),
         )
-        yield* this.articles.replaceTags(inserted.id, cleanTags(input.tagList ?? []))
+        yield* this.saveTags(inserted.id, cleanTags(input.tagList ?? []))
         return [yield* this.get(slug), inserted.id] as const
       }),
     ).pipe(Effect.catchTag('SqlError', Effect.die))
@@ -299,7 +316,7 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
         const coverKey = yield* consumeDraft(this.drafts, this.covers, viewer.id, slug, current, editor)
         const cover = coverKey === current!.coverKey ? {} : yield* this.cover(this.covers.publish(coverKey))
         yield* this.articles.update({ id }, { ...changes, ...cover })
-        if (input.tagList !== undefined) yield* this.articles.replaceTags(id, cleanTags(input.tagList))
+        if (input.tagList !== undefined) yield* this.saveTags(id, cleanTags(input.tagList))
         let next = slug
         if (changes.title !== undefined && changes.title !== current!.title) {
           const [renamed] = yield* withSlug(sql, changes.title, (s) => this.articles.update({ id }, { slug: s }))
@@ -321,8 +338,7 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
       Effect.gen({ self: this }, function* () {
         const { id, coverKey } = current!
         const article = yield* this.get(slug)
-        yield* this.covers.retire(coverKey)
-        yield* this.covers.retireDrafts(id)
+        yield* this.covers.retireArticle(coverKey, id)
         yield* this.articles.delete({ id })
         return article
       }),
@@ -335,7 +351,7 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
   *favorite(slug: string) {
     const viewer = yield* requireViewer
     const { id } = yield* this.at(slug)
-    yield* this.articles.favorite({ userId: viewer.id, articleId: id }).pipe(Effect.orDie)
+    yield* this.favorites.create({ userId: viewer.id, articleId: id }, { onConflict: 'ignore' }).pipe(Effect.orDie)
     return yield* this.get(slug)
   }
 
@@ -343,7 +359,7 @@ export class Articles extends Service<Articles>()('realworld/server/Articles', {
   *unfavorite(slug: string) {
     const viewer = yield* requireViewer
     const { id } = yield* this.at(slug)
-    yield* this.articles.unfavorite({ userId: viewer.id, articleId: id }).pipe(Effect.orDie)
+    yield* this.favorites.delete({ userId: viewer.id, articleId: id }).pipe(Effect.orDie)
     return yield* this.get(slug)
   }
 }

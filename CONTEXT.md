@@ -223,7 +223,7 @@ A write check on one supplied Model field value, with a message for a rejected v
 _Avoid_: Database constraint, read check
 
 **Repository**:
-`class Xs extends Repository<Xs, Tables>()(X)` from `@sleekstack/model/server`: a Model's queries as a Service over `Db` (`yield* ArticleRepository`, provided by its Layer File), in a module's server-only `services`. Its default operations (`all`, `filter`, `get`, `create`, `update`, `delete`) act on the Model's table and return Model instances; its own methods add the Kysely queries they cannot write, keeping SQL expressions and query-specific atomic changes on the server. Services map its rows to a Record Type and set authorization, business rules and the transaction scope across Repositories.
+`class Xs extends Repository<Xs, Tables>()(X)` from `@sleekstack/model/server`: a Model's queries as a Service over `Db` (`yield* ArticleRepository`, provided by its Layer File), in a module's server-only `services`. Its default operations (`all`, `filter`, `get`, `count`, `create`, `createMany`, `upsert`, `increment`, `update`, `delete`) act on the Model's table, filter by equal values or conditions, and return Model instances; its own methods add the Kysely queries they cannot write, keeping SQL expressions and query-specific atomic changes on the server. Services map its rows to a Record Type and set authorization, business rules and the transaction scope across Repositories.
 _Avoid_: Manager, query object, Server Model
 
 **Migration**:

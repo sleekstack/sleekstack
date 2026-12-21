@@ -243,8 +243,9 @@ export class Identity extends Service<Identity>()('realworld/server/Identity', {
     const viewer = yield* requireViewer
     const row = yield* this.profileRow(username)
     if (row.id === viewer.id) return yield* new ValidationError({ errors: { username: ['cannot follow yourself'] } })
-    const inserted = yield* this.follows.follow(viewer.id, row.id).pipe(Effect.orDie)
-    if (inserted) yield* publish(new UserFollowed({ followerId: viewer.id, followedId: row.id }))
+    const follow = { followerId: viewer.id, followedId: row.id }
+    const inserted = yield* this.follows.create(follow, { onConflict: 'ignore' }).pipe(Effect.orDie)
+    if (inserted) yield* publish(new UserFollowed(follow))
     return yield* this.toProfile(row)
   }
 

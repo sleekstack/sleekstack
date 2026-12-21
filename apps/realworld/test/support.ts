@@ -15,6 +15,9 @@ import type { Upload } from '@sleekstack/storage'
 import { Effect, Layer, Redacted } from 'effect'
 import articleAdapter from '../modules/articles/services/article-adapter.layer'
 import articleRepository from '../modules/articles/services/article-repository.layer'
+import articleTagRepository from '../modules/articles/services/article-tag-repository.layer'
+import favoriteRepository from '../modules/articles/services/favorite-repository.layer'
+import tagRepository from '../modules/articles/services/tag-repository.layer'
 import coverRepository from '../modules/articles/services/cover-repository.layer'
 import { Covers } from '../modules/articles/services/covers'
 import { Articles } from '../modules/articles/services/articles'
@@ -55,6 +58,9 @@ export const testAppOn = (url: string) =>
     Layer.provideMerge(
       Layer.mergeAll(
         articleRepository,
+        articleTagRepository,
+        favoriteRepository,
+        tagRepository,
         coverRepository,
         draftRepository,
         commentRepository,

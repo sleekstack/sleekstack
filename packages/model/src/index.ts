@@ -209,7 +209,7 @@ export const field = {
   >(
     model: ModelStatics,
     options?: O,
-  ): Field<Nullable<Schema.Number, O>, Defaulted<O>> => {
+  ): Field<Nullable<Schema.Number, O>, Defaulted<O>> & { readonly column: { readonly references: object } } => {
     const [key, ...rest] = model.primaryKey
     if (!key || rest.length) throw new Error(`A foreign key needs one primary key field on "${model.table}"`)
     const { onDelete, ...others } = options ?? ({} as O)

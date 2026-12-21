@@ -82,15 +82,32 @@ A field rule checks one supplied Model value on a write. On text fields use `req
 
 ### Repositories
 
-A Repository is a Model's queries as a `Service`. `class Xs extends Repository<Xs, Tables>()(X, deps)` of `@sleekstack/model/server` is the Tag (`yield* ArticleRepository`), and `Xs.Default` is its Layer over `Db` and `deps`, exported from a Layer File. Conduit has five: `ArticleRepository`, `DraftRepository`, `CommentRepository`, `UserRepository` and `FollowRepository`. A service declares the ones it uses as dependencies; a Controller, an RPC method or a Job yields them, and its written requirements name them. The SQL stays in server-only `*-repository.ts` files.
+A Repository is a Model's queries as a `Service`. `class Xs extends Repository<Xs, Tables>()(X, deps)` of `@sleekstack/model/server` is the Tag (`yield* ArticleRepository`), and `Xs.Default` is its Layer over `Db` and `deps`, exported from a Layer File. Conduit has one per table it writes, such as `ArticleRepository`, `TagRepository`, `FavoriteRepository`, `DraftRepository`, `CommentRepository`, `UserRepository` and `FollowRepository`. A service declares the ones it uses as dependencies; a Controller, an RPC method or a Job yields them, and its written requirements name them. The SQL stays in server-only `*-repository.ts` files.
 
-Every Repository has default operations on its Model's table: `all()`, `filter(where)`, `get(where)` (the first match, or undefined), `create(values)` (the row as stored), `update(where, values)` and `delete(where)`. Each returned row is a Model instance. `where` holds equal values for some fields. `update` and `delete` refuse an empty `where`, and all filters refuse `undefined`. Default `create` and `update` check field rules before SQL and reject invalid values as defects. Filters can still match legacy values, `null`, `false` or `[]` as appropriate for the field. The class's own methods add the queries the defaults cannot write, such as joins and aggregates. A generator method runs as an Effect, and `yield* ArticleRepository` types it as one, so a caller may pipe it; a function that takes the Repository names its type `Context.Service.Shape<typeof DraftRepository>`. An override of a default returns an Effect, as the default does, and may call it with `super`. They are built from:
+Every Repository has default operations on its Model's table: `all()`, `filter(where)`, `get(where)` (the first match, or undefined), `count(where)`, `create(values)` (the row as stored), `update(where, values)` and `delete(where)`, and the writes in [Repository writes](#repository-writes). Each returned row is a Model instance. `where` holds an equal value, or a condition, for some fields. `update` and `delete` refuse an empty `where`, and all filters refuse `undefined`. Default `create` and `update` check field rules before SQL and reject invalid values as defects. Filters can still match legacy values, `null`, `false` or `[]` as appropriate for the field. The class's own methods add the queries the defaults cannot write, such as joins and aggregates. A generator method runs as an Effect, and `yield* ArticleRepository` types it as one, so a caller may pipe it; a function that takes the Repository names its type `Context.Service.Shape<typeof DraftRepository>`. An override of a default returns an Effect, as the default does, and may call it with `super`. They are built from:
 
 - `this.selectFrom()`, `this.updateTable()`, `this.insertInto()` and `this.deleteFrom()`: Kysely's builders for the Model's own table, which they name, for a query the defaults cannot write, such as an update that sets `sessionEpoch + 1`.
 - `this.query`: a [Kysely](https://kysely.dev) query builder for the Dialect of `Db`, typed by the Models, for joins, aliases and other tables. It compiles queries and cannot run them: `.execute()` dies.
 - `this.run(query)`: compiles the query and runs it through `Db` with bound parameters in the current transaction. It returns the rows Kysely typed, with camelCase result keys. A write without `returning` returns no rows.
 - `this.dialect`: `'pg'` or `'sqlite'`, for the expressions that differ.
 - `this.db`: the `Db` itself.
+
+#### Conditions, order and pages
+
+A field in `where` takes an equal value, where `null` matches a null column, or a condition with any of `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `in` and `notIn`. Every key applies: `{ score: { gte: 2, lt: 5 } }`. `ne: null` matches a non-null column, and the order comparisons take no `null`. A boolean field has no order comparisons and a JSON field takes an equal value only, so a JSON value shaped like a condition still matches as a value. `in: []` matches no row and sends no query; `notIn: []` adds no condition. Datetimes compare by time on both Dialects, and a `nocase` text field compares and orders without case. SQLite folds ASCII letters only, and Postgres's `citext` folds by locale.
+
+`all(options)` and `filter(where, options)` take `{ orderBy, limit, offset }`, where `orderBy` lists `[field, 'asc' | 'desc']` pairs. A read with any of them ends its order with the primary key fields it does not list, in the last listed direction, so rows with equal values keep one order between pages. A read with none sends the same SQL as before. `count(where)` counts in one query. An `in` list longer than the Dialect's parameter limit (32,766 on SQLite, 65,535 on Postgres) runs as several queries for an unordered `filter` or a `count`; with options, or as `notIn`, it is a defect.
+
+#### Repository writes
+
+- `create(values, { onConflict: 'ignore' })` leaves out a row whose primary key or unique field is taken, and then answers `undefined` without reading the stored row. Conduit favorites an article and follows an author this way, so a second tap or tab changes nothing, and a follow that was not new sends no notification.
+- `createMany(rows, options)` inserts any number of rows in as few statements as the parameter limit allows, all or none of them, and answers the inserted rows. With `onConflict: 'ignore'` it answers only those it inserted. Zero rows send no query.
+- `upsert(values, { conflict, update })` inserts the row or, when it conflicts on `conflict`, sets `update` on the stored row; `update` defaults to every given field outside `conflict`. `conflict` is the primary key's fields or one unique field; anything else is a defect. Conduit saves a Saved draft on `['authorId', 'target']`.
+- `increment(where, amounts)` adds integer amounts to integer fields in one statement, never reading first, so concurrent view counts lose none. Neither the identity key nor a foreign key can be incremented.
+
+Each write checks its values with the Model's insert Schema first, as `create` does; an increment checks only that its amount is an integer. Conduit saves an article's tags with three of them in the article's transaction: `createMany` stores the new names, `filter({ name: { in: names } })` reads their ids, and `createMany` on `ArticleTagRepository` links them.
+
+<include>../../../realworld/modules/articles/services/tag-repository.ts</include>
 
 Kysely opens no connection, so `Db` owns every statement and transaction. Kysely's `CamelCasePlugin` writes each field as its column: a query names `a.createdAt`, and the SQL reads `"a"."created_at"`. Tables keep their SQL names, as in `selectFrom('article_tags')`. Declared JSON fields keep their keys as stored, including nested keys.
 
@@ -102,7 +119,7 @@ Pass `{ models }` as the third factory argument when `Tables` includes codec-bac
 
 Raw SQL and opaque expressions still use Dialect-specific values. A Kysely type annotation or an alias does not convert an expression's result. Decode such results yourself and bind values that you have already encoded for the Dialect.
 
-Keep query-specific predicates and atomic changes inside the Repository. For example, one update increments the view count, and one upsert saves a draft. Services apply authorization and business rules and set the scope of transactions that span Repositories. [Record Types](/docs/records#record-type-schemas) define what callers can read and write. In the browser their Record Adapters call RPC methods, not `Db`. `push` changes only the Identity Map.
+Keep query-specific predicates and atomic changes inside the Repository. For example, `increment` adds a view, and `upsert` saves a draft. Services apply authorization and business rules and set the scope of transactions that span Repositories. [Record Types](/docs/records#record-type-schemas) define what callers can read and write. In the browser their Record Adapters call RPC methods, not `Db`. `push` changes only the Identity Map.
 
 A query can fail with `SqlError`. Services usually treat unexpected SQL failures as defects (`Effect.orDie`). They handle known conflicts separately, for example by retrying a taken article slug or returning a `ValidationError` for a taken username.
 
@@ -112,7 +129,7 @@ A query can fail with `SqlError`. Services usually treat unexpected SQL failures
 
 `Articles.list` filters before paging. It sorts by publication time and id in the same direction. The default is newest first. A service caller can pass `asc` as the second argument. The page query joins the author and collects tag names per article. A second query counts all matches, even past the last page. Neither shared authors nor extra tags add a query.
 
-Its default `create`, `update` and `delete` write one article. `ArticleRepository` also replaces tag links and increments views. The weekly digest uses `FollowRepository` to find readers and `UserRepository` for their email addresses. Each reader's Job calls `ArticleRepository`'s `digest` for recent articles by the authors they follow.
+Its default `create`, `update` and `delete` write one article, and `increment` counts a view. `TagRepository` and `ArticleTagRepository` save its tags, and `FavoriteRepository` its favorites. The weekly digest uses `FollowRepository` to find readers and `UserRepository` for their email addresses. Each reader's Job calls `ArticleRepository`'s `digest` for recent articles by the authors they follow.
 
 <include>../../../realworld/modules/articles/services/article-repository.ts</include>
 
@@ -136,7 +153,7 @@ The comments routes use a [Collection Controller and a Detail Controller](/docs/
 
 ### Identity queries
 
-`UserRepository` uses `users` for account lookups, settings and session revocation; a lookup by email or username is its default `get`. `FollowRepository` adds a follow once, and its default `get` and `delete` check and remove one. The follow notification Job uses the user contact lookups. The recovery service checks one-time links, then calls `resetPassword` or `confirmEmail`. Each update checks that the saved state still matches the state the service verified.
+`UserRepository` uses `users` for account lookups, settings and session revocation; a lookup by email or username is its default `get`. `FollowRepository`'s `create` with `onConflict: 'ignore'` adds a follow once, and its default `get` and `delete` check and remove one. The follow notification Job uses the user contact lookups. The recovery service checks one-time links, then calls `resetPassword` or `confirmEmail`. Each update checks that the saved state still matches the state the service verified.
 
 <include>../../../realworld/modules/identity/services/user-repository.ts</include>
 

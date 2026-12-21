@@ -1,7 +1,7 @@
 import type { SqlError } from '@sleekstack/db'
 import { Repository } from '@sleekstack/model/server'
-import { Array as Arr, Effect } from 'effect'
-import { type Insertable, sql } from 'kysely'
+import type { Effect } from 'effect'
+import { sql } from 'kysely'
 import type { Article, ArticleQuery } from '..'
 import { ArticleModel, models, type Tables } from '../../shared/models'
 
@@ -19,8 +19,8 @@ const one = sql<number>`1`.as('one')
 const count = sql<number>`cast(count(*) as integer)`
 
 /**
- * The articles' Repository: the default `create`, `update` and `delete` write one article; its own queries join authors,
- * tags, favorites and follows.
+ * The articles' Repository: the default `create`, `update`, `delete` and `increment` write one article; its own queries
+ * join authors, tags, favorites and follows.
  */
 export class ArticleRepository extends Repository<ArticleRepository, Tables>()(ArticleModel, undefined, { models }) {
   selectArticles(viewer: number | null, s: Selection) {
@@ -137,53 +137,6 @@ export class ArticleRepository extends Repository<ArticleRepository, Tables>()(A
         .select('tags.name')
         .distinct()
         .orderBy('tags.name'),
-    )
-  }
-
-  *favorite(values: Insertable<Tables['favorites']>) {
-    yield* this.run(
-      this.query
-        .insertInto('favorites')
-        .values(values)
-        .onConflict((conflict) => conflict.doNothing()),
-    )
-  }
-
-  *unfavorite({ userId, articleId }: Insertable<Tables['favorites']>) {
-    yield* this.run(this.query.deleteFrom('favorites').where('userId', '=', userId).where('articleId', '=', articleId))
-  }
-
-  // The caller supplies normalized names and a transaction.
-  *replaceTags(articleId: number, names: ReadonlyArray<string>) {
-    yield* this.run(this.query.deleteFrom('article_tags').where('articleId', '=', articleId))
-    // Keep each batch below the parameter limit on either Dialect.
-    for (const batch of Arr.chunksOf(names, 500)) {
-      const values = batch.map((name) => ({ name }))
-      yield* this.run(
-        this.query
-          .insertInto('tags')
-          .values(values)
-          .onConflict((conflict) => conflict.doNothing()),
-      )
-      yield* this.run(
-        this.query
-          .insertInto('article_tags')
-          .columns(['articleId', 'tagId'])
-          .expression(
-            this.query
-              .selectFrom('tags')
-              .select([sql<number>`cast(${articleId} as integer)`.as('articleId'), 'tags.id as tagId'])
-              .where('tags.name', 'in', batch),
-          ),
-      )
-    }
-  }
-
-  *incrementViews(id: number) {
-    yield* this.run(
-      this.updateTable()
-        .set((eb) => ({ views: eb('views', '+', 1) }))
-        .where('id', '=', id),
     )
   }
 

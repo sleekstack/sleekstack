@@ -5,16 +5,8 @@ import { DraftModel, models, type Tables } from '../../shared/models'
 type DraftRecord = Selectable<Tables['drafts']>
 export type DraftRow = Omit<DraftRecord, 'authorId' | 'target' | 'updatedAt'>
 
-/** The drafts' Repository: the default `get` reads one draft; its own queries upsert one, read its article's tags and follow a rename. */
+/** The drafts' Repository: the default `get` reads one draft; `upsert` saves one; its own queries read its article's tags and follow a rename. */
 export class DraftRepository extends Repository<DraftRepository, Tables>()(DraftModel, undefined, { models }) {
-  *upsert(authorId: number, target: string, values: DraftRow & { updatedAt: string }) {
-    yield* this.run(
-      this.insertInto()
-        .values({ ...values, authorId, target })
-        .onConflict((conflict) => conflict.columns(['authorId', 'target']).doUpdateSet(values)),
-    )
-  }
-
   *tagNames(articleId: number) {
     const rows = yield* this.run(
       this.query

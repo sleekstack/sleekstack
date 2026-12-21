@@ -46,7 +46,9 @@ class Notes extends Repository<Notes, Tables>()(ModelNote, { deleted: Deleted })
   }
   // Overrides the default, a generator method, which `super` runs as an Effect.
   override delete(where: Where<typeof ModelNote>) {
-    return Effect.tap(super.delete(where), () => Effect.sync(() => where.id && this.deleted.push(where.id)))
+    return Effect.tap(super.delete(where), () =>
+      Effect.sync(() => typeof where.id === 'number' && this.deleted.push(where.id)),
+    )
   }
   // An own query of the Model's table: it needs no table name.
   *view(id: number) {
@@ -110,7 +112,7 @@ for (const url of [':memory:', process.env.TEST_POSTGRES_URL]) {
                 if (notes.dialect === 'pg')
                   for (const statement of [
                     'CREATE SCHEMA model_repository_review',
-                    'SET LOCAL search_path TO model_repository_review',
+                    'SET LOCAL search_path TO model_repository_review, public',
                   ])
                     yield* db.unsafe(statement)
                 // The generated DDL makes the tables, so it is checked on each Dialect too.
