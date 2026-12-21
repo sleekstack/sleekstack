@@ -38,6 +38,15 @@ export const conduitConfig = {
   mailFrom: Config.String('CONDUIT_MAIL_FROM').pipe(Config.withDefault('Conduit <no-reply@conduit.test>')),
   /** The folder uploaded files are kept in. */
   uploads: Config.String('CONDUIT_UPLOADS').pipe(Config.withDefault('./data/uploads')),
+  /**
+   * The S3 bucket uploaded files are kept in instead, when set. The SDK reads the rest from its own environment:
+   * `AWS_REGION`, `AWS_ENDPOINT_URL_S3` for an S3-compatible service, and the credentials.
+   */
+  s3: Config.all({
+    bucket: Config.option(Config.String('CONDUIT_S3_BUCKET')),
+    /** Bucket in the path, not the host name: what most S3-compatible services need. */
+    pathStyle: Config.Boolean('CONDUIT_S3_PATH_STYLE').pipe(Config.withDefault(false)),
+  }),
   avatars: Config.all({
     origins: Config.String('CONDUIT_AVATAR_ORIGINS').pipe(Config.withDefault('')),
     maxBytes: Config.Int('CONDUIT_AVATAR_MAX_BYTES').pipe(Config.withDefault(2097152)),

@@ -66,6 +66,7 @@ const SERVER_PACKAGES = [
   '@sleekstack/realtime',
   '@sleekstack/realtime/postgres',
   '@sleekstack/storage',
+  '@sleekstack/storage/s3',
   // Mail bodies are JSX, rendered on the server.
   '@sleekstack/ui',
   '@sleekstack/ui/jsx-runtime',

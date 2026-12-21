@@ -339,8 +339,8 @@ A line for one user (`notify`): it goes to their inbox in the database and, when
 _Avoid_: Alert, message, event (an event is what triggers it)
 
 **Storage**:
-The app's files by key, on disk under a root, served at a public path or by signed URL only.
-_Avoid_: Bucket, filesystem
+The app's files by key, on disk under a root or in an S3 bucket, served at a public path or by signed URL only.
+_Avoid_: Bucket (for the service itself), filesystem
 
 **Upload**:
 One file read from a `multipart/form-data` body. `maxSize` limits file bytes. `bodyLimit` also counts text and multipart framing. The reader checks the file signature, not the client-supplied type. A multipart Server Service receives text through its input Schema and the optional file through `CheckedUpload` for that request.

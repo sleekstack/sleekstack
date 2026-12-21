@@ -2,7 +2,7 @@
 
 **Feature Branch**: `effect-4` (existing branch)
 **Created**: 2026-12-13
-**Status**: Conditional draft (blocked)
+**Status**: Shipped in a smaller form on 2026-12-21. See the roadmap 9.2 row and its decision: the S3 driver and test fake, without the preview signature, `StorageFailure` or retired-avatar table.
 **Input**: Roadmap 9.2. Keep profile pictures and article covers available when Conduit cannot rely on local disk.
 **Start condition**: A deployment needs object storage. No deployment need or provider is assumed.
 

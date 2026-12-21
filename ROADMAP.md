@@ -150,7 +150,7 @@ These items have no approved realworld use or need a provider decision. They do 
 | # | Item | Start when | Acceptance test | Size |
 | --- | --- | --- | --- | --- |
 | 9.1 | Social login (1.12) | Choose an OAuth or OpenID Connect provider and an account-linking policy. | Sign in to Conduit, cancel, reject a reused callback and verify that matching email alone cannot link accounts. Keep password login. | L |
-| 9.2 | S3-compatible Storage (1.14) | A deployment needs object storage. | Run avatar and cover tests against an opt-in driver, including signed URL expiry, replacement and deletion. Keep disk as default. | M |
+| 9.2 | S3-compatible Storage (1.14) | A deployment needs object storage. Started 2026-12-21. | Done: `s3Storage` in `@sleekstack/storage/s3` over the SDK, `fakeS3Storage` for tests; Conduit opts in with `CONDUIT_S3_BUCKET`. The package's parity cases (signed URL expiry, sizes, replacement, deletion) and Conduit's avatar and cover tests run on S3 too. Disk stays the default. | done |
 | 9.3 | WebSockets (1.15) | A realworld feature needs two-way communication rather than SSE. | Test authorized Channel access, reconnect and cross-process delivery with 8.7. Keep the bell on SSE. | L |
 | 9.4 | Third-party `Script` (2.10) | Conduit needs a specific external script. | Load it once after page load across navigations, verify CSP and test the page when the script fails. | S |
 | 9.5 | Draft preview (2.14) | Authors need a preview of unpublished content. | Preview a Saved draft as its author only. Verify another viewer, the public article, Shared pages and static exports never receive it. | done |
@@ -223,6 +223,7 @@ Each was asked when its item started, and its answer is kept here.
 | 1.11 | SMTP through `nodemailer` (a dependency), or our own minimal SMTP client? Decided: `nodemailer`. |
 | 1.12 | Social login (OAuth / OpenID Connect, for example GitHub) in phase 1, or later? Decided: later, not yet on the roadmap. |
 | 1.14 | S3-compatible storage driver in phase 1, or disk only? Decided: disk (and memory) only. |
+| 9.2 | Build spec 026's signed preview protocol, tagged `StorageFailure` and retired-avatar table with the S3 driver? Decided: no. Conduit's draft covers are already author-only through the Session, so no realworld feature needs the preview signature. A failed S3 call is a defect, as SQL failures are (11.12), and never reads as a missing file. Avatars keep their existing retirement. Verified against a fake S3 service, not a real provider. |
 | 1.15 | Server-Sent Events only, or WebSockets too? Decided: Server-Sent Events only. |
 | 2.9 | Image resizing through `sharp` (a native dependency), or no resizing and only `srcset` of stored sizes? Decided: `sharp`. |
 | 2.15 | Which hosts get adapters after Node and Docker? Decided: none until asked. |

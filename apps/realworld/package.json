@@ -14,6 +14,7 @@
     "bench": "vitest bench --run"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1194.0",
     "@resvg/resvg-js": "2.6.2",
     "@sleekstack/admin": "workspace:*",
     "@sleekstack/auth": "workspace:*",

@@ -5,7 +5,7 @@ import { eventsLayer, listen } from '@sleekstack/events'
 import { Effect, Layer, Option, Redacted } from 'effect'
 import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
-import { actingAs, run, identity, updateUser } from './support'
+import { actingAs, run, identity, storageRuns, updateUser } from './support'
 import { UserFollowed, UserRegistered, Viewer } from '../modules/identity'
 import { Db } from '../modules/shared/services/db'
 import { FollowRepository } from '../modules/identity/services/follow-repository'
@@ -28,7 +28,7 @@ const failure = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.flip(effect)
 const alice = { username: 'alice', email: 'alice@x.io', password: 'secret1' }
 const bob = { username: 'bob', email: 'bob@x.io', password: 'secret2' }
 
-describe('avatar ownership', () => {
+describe.each(Object.entries(storageRuns))('avatar ownership on %s', (_, run) => {
   const file = { name: 'a.gif', extension: 'gif', type: 'image/gif', data: new TextEncoder().encode('GIF89a') }
   it('resets the viewer allowance after an hour', async () => {
     await run(function* () {

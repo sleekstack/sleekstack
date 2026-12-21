@@ -2,11 +2,21 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { setImmediate } from 'node:timers/promises'
-import { Deferred, Effect, Layer, Option, Redacted } from 'effect'
+import { Deferred, Effect, Exit, Layer, Option, Redacted, Scope } from 'effect'
 import { TestClock } from 'effect/testing'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import sharp from 'sharp'
-import { diskStorage, memoryStorage, readMultipart, readUpload, Storage, UploadError } from '../index'
+import {
+  diskStorage,
+  memoryStorage,
+  readMultipart,
+  readUpload,
+  Storage,
+  type StorageOptions,
+  UploadError,
+} from '../index'
+import { s3Storage } from '../s3'
+import { fakeS3Storage } from '../s3-fake'
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
 
@@ -15,6 +25,21 @@ beforeEach(async () => {
   root = await mkdtemp(path.join(tmpdir(), 'sleek-storage-'))
 })
 afterEach(() => rm(root, { recursive: true, force: true }))
+
+// The fake S3 service lives for the whole test, not only for the Effect that first provides it.
+let scope: Scope.Closeable
+beforeEach(() => {
+  scope = Effect.runSync(Scope.make())
+})
+afterEach(() => Effect.runPromise(Scope.close(scope, Exit.void)))
+
+const drivers = ['disk', 'memory', 's3'] as const
+const layerOf = (driver: (typeof drivers)[number], options: StorageOptions = { publicPath: '/uploads' }) =>
+  driver === 'disk'
+    ? diskStorage({ ...options, root })
+    : driver === 's3'
+      ? Layer.effectContext(Layer.buildWithScope(fakeS3Storage(options), scope))
+      : memoryStorage(options)
 
 const run = <A, E>(effect: Effect.Effect<A, E, Storage>, options: { private?: boolean } = {}) =>
   Effect.runPromise(
@@ -69,8 +94,8 @@ describe('diskStorage', () => {
       expect((await run(Effect.flip(Effect.flatMap(Storage, (s) => s.put(key, PNG)))))._tag).toBe('InvalidKey')
   })
 
-  it('serves a private file only with a valid, unexpired signed URL', async () => {
-    const statuses = await run(
+  it.each(drivers)('serves a private file on %s only with a valid, unexpired signed URL', async (driver) => {
+    const statuses = await Effect.runPromise(
       Effect.gen(function* () {
         const storage = yield* Storage
         yield* storage.put('private/a.pdf', PNG)
@@ -84,10 +109,29 @@ describe('diskStorage', () => {
         ]
         yield* TestClock.adjust('2 minutes')
         return [...before, yield* status(signed)]
-      }),
-      { private: true },
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            layerOf(driver, { publicPath: '/uploads', private: true, secret: Redacted.make('s3cret') }),
+            TestClock.layer(),
+          ),
+        ),
+      ),
     )
     expect(statuses).toEqual([404, 200, 404, 404])
+  })
+})
+
+describe('s3Storage', () => {
+  it('fails a read it cannot complete instead of calling the file missing', async () => {
+    const client = { endpoint: 'http://127.0.0.1:1', region: 'us-east-1', forcePathStyle: true, maxAttempts: 1 }
+    const credentials = { accessKeyId: 'test', secretAccessKey: 'test' }
+    const exit = await Effect.runPromise(
+      Effect.exit(Effect.flatMap(Storage, (s) => s.get('a.png'))).pipe(
+        Effect.provide(s3Storage({ publicPath: '/uploads', bucket: 'b', client: { ...client, credentials } })),
+      ),
+    )
+    expect(Exit.hasDies(exit)).toBe(true)
   })
 })
 
@@ -97,8 +141,8 @@ const form = (file: Blob, field = 'file') => {
   return new Request('http://x/upload', { method: 'POST', body })
 }
 
-describe.each(['disk', 'memory'])('%s cover objects', (driver) => {
-  const layer = () => (driver === 'disk' ? diskStorage({ root, publicPath: '/uploads' }) : memoryStorage())
+describe.each(drivers)('%s cover objects', (driver) => {
+  const layer = () => layerOf(driver)
   const photo = (color: string) =>
     sharp({ create: { width: 80, height: 40, channels: 3, background: color } })
       .png()
@@ -257,7 +301,7 @@ describe.each(['disk', 'memory'])('%s cover objects', (driver) => {
         expect(response.headers.get('cache-control')).toBe('private, no-store')
         for (const alias of [key, encodeURIComponent(key), `_sized/32/${key}.webp`])
           expect((yield* storage.serve(new Request(`http://x/uploads/${alias}?w=32`), alias)).status).toBe(404)
-      }).pipe(Effect.provide(driver === 'disk' ? diskStorage({ ...options, root }) : memoryStorage(options))),
+      }).pipe(Effect.provide(layerOf(driver, options))),
     )
   })
   it('serves distinct originals and Image sizes for fresh keys', async () => {
@@ -297,7 +341,7 @@ describe('resized images', () => {
     expect((await sharp(Buffer.from(await response.arrayBuffer())).metadata()).width).toBe(96)
   })
   it.each(
-    ['disk', 'memory'].flatMap((driver) =>
+    drivers.flatMap((driver) =>
       ['webp', 'avif'].flatMap((format) => ['delete', 'replace'].map((operation) => ({ driver, format, operation }))),
     ),
   )('drops a paused $format resize on $driver after $operation', async ({ driver, format, operation }) => {
@@ -306,9 +350,7 @@ describe('resized images', () => {
         .png()
         .toBuffer()
     const [original, replacement] = await Promise.all([png(32), png(8)])
-    const storage = await Effect.runPromise(
-      Effect.provide(Storage, driver === 'disk' ? diskStorage({ root, publicPath: '/uploads' }) : memoryStorage()),
-    )
+    const storage = await Effect.runPromise(Effect.provide(Storage, layerOf(driver)))
     const key = 'photo.png'
     const request = new Request(`http://x/uploads/${key}?w=16&format=${format}`)
     await Effect.runPromise(storage.put(key, original))

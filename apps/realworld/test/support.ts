@@ -8,7 +8,8 @@ import { jobsLayer } from '@sleekstack/jobs'
 import { memoryMailer } from '@sleekstack/mail'
 import { notificationsLayer } from '@sleekstack/notifications'
 import { memoryRealtime } from '@sleekstack/realtime'
-import { memoryStorage } from '@sleekstack/storage'
+import { memoryStorage, type Storage } from '@sleekstack/storage'
+import { fakeS3Storage } from '@sleekstack/storage/s3-fake'
 import { testRunner } from '@sleekstack/testing'
 import { accessors } from '@sleekstack/start'
 import type { Upload } from '@sleekstack/storage'
@@ -38,8 +39,11 @@ import userRepository from '../modules/identity/services/user-repository.layer'
 import welcome from '../modules/identity/services/welcome.layer'
 import { DbLive } from '../modules/shared/services/db'
 
-/** The test app over the database at `url`: `:memory:` (SQLite, the default) or a `postgres://` URL. */
-export const testAppOn = (url: string) =>
+/**
+ * The test app over the database at `url`: `:memory:` (SQLite, the default) or a `postgres://` URL, with its files in
+ * `storage`.
+ */
+export const testAppOn = (url: string, storage: Layer.Layer<Storage> = memoryStorage()) =>
   Layer.mergeAll(articleAdapter, pruneTags, welcome, recoveryJobs, digest, notifyFollowed, notifyComment).pipe(
     Layer.provideMerge(Layer.mergeAll(Articles.Default, Identity.Default, Drafts.Default)),
     Layer.provideMerge(Covers.Default),
@@ -51,7 +55,7 @@ export const testAppOn = (url: string) =>
         jobsLayer({ worker: false }),
         memoryMailer({ from: 'Conduit <no-reply@conduit.test>' }),
         memoryRealtime,
-        memoryStorage(),
+        storage,
         Layer.succeed(AuthSecret, Redacted.make('s')),
       ),
     ),
@@ -81,6 +85,9 @@ export function* coverAuthors() {
 
 /** Runs `effect` in a fresh test app. */
 export const run = testRunner(testApp)
+
+/** `run`, and the same with the files in a fake S3 bucket, for the tests every Storage driver must pass. */
+export const storageRuns = { memory: run, s3: testRunner(testAppOn(':memory:', fakeS3Storage())) }
 
 /** `effect` as the user presenting `token`; anonymous when undefined. */
 export const actingAs =

@@ -38,7 +38,7 @@ export interface StorageService {
   readonly serve: (request: Request, key: Key) => Effect.Effect<Response>
 }
 
-/** The app's storage: provided by `diskStorage`. */
+/** The app's storage: provided by `diskStorage`, or `s3Storage` from `@sleekstack/storage/s3`. */
 export class Storage extends Context.Service<Storage, StorageService>()('@sleekstack/storage/Storage') {}
 
 const SEGMENT = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/
@@ -107,14 +107,16 @@ const signature = (secret: Redacted.Redacted<string>, key: Key, expires: number)
   createHmac('sha256', Redacted.value(secret)).update(`${key}:${expires}`).digest('base64url')
 
 /** Where a driver keeps the bytes, by a key's checked segments. */
-interface Driver {
+export interface Driver {
+  /** The bytes at `segments`, `undefined` when nothing is there; any other failure rejects. */
   readonly read: (segments: ReadonlyArray<string>) => Promise<Uint8Array | undefined>
   readonly write: (segments: ReadonlyArray<string>, data: Uint8Array) => Promise<void>
-  readonly remove: (segments: ReadonlyArray<string>) => Promise<void>
+  /** Removes every listed file in one go; missing ones are no error. */
+  readonly remove: (files: ReadonlyArray<ReadonlyArray<string>>) => Promise<void>
 }
 
 /** A `StorageService` over `driver`: the key checks, URLs, signatures and serving every driver shares. */
-const makeStorage = (options: StorageOptions, driver: Driver): StorageService => {
+export const makeStorage = (options: StorageOptions, driver: Driver): StorageService => {
   const locks = new Map<Key, { semaphore: Semaphore.Semaphore; users: number }>()
   const withKey = <A, E>(key: Key, effect: Effect.Effect<A, E>) =>
     Effect.acquireUseRelease(
@@ -183,10 +185,7 @@ const makeStorage = (options: StorageOptions, driver: Driver): StorageService =>
       return Option.some(answer(made, `image/${format}`))
     })
   // A replaced or deleted image's sizes go with it.
-  const dropSizes = (key: Key) =>
-    Promise.all(
-      imageWidths.flatMap((w) => formats.map((format) => driver.remove(sizedKey(key, w, format).split('/')))),
-    ).then(() => undefined)
+  const sizesOf = (key: Key) => imageWidths.flatMap((w) => formats.map((f) => sizedKey(key, w, f).split('/')))
   return {
     put: (key, data) =>
       key.startsWith(`${SIZED}/`)
@@ -194,7 +193,7 @@ const makeStorage = (options: StorageOptions, driver: Driver): StorageService =>
         : Effect.flatMap(segmentsOf(key), (segments) =>
             withKey(
               key,
-              mutate(() => dropSizes(key).then(() => driver.write(segments, data))),
+              mutate(() => driver.remove(sizesOf(key)).then(() => driver.write(segments, data))),
             ),
           ),
     get,
@@ -202,7 +201,7 @@ const makeStorage = (options: StorageOptions, driver: Driver): StorageService =>
       Effect.flatMap(segmentsOf(key), (segments) =>
         withKey(
           key,
-          mutate(() => Promise.all([driver.remove(segments), dropSizes(key)]).then(() => undefined)),
+          mutate(() => driver.remove([segments, ...sizesOf(key)])),
         ),
       ),
     url: (key) => `${options.publicPath}/${key}`,
@@ -254,7 +253,7 @@ export const diskStorage = (options: DiskStorageOptions): Layer.Layer<Storage> =
         await mkdir(path.dirname(file), { recursive: true })
         await writeFile(file, data)
       },
-      remove: (segments) => rm(fileOf(segments), { force: true }),
+      remove: (files) => Promise.all(files.map((f) => rm(fileOf(f), { force: true }))).then(() => undefined),
     })
   })
 
@@ -265,6 +264,6 @@ export const memoryStorage = (options: StorageOptions = { publicPath: '/uploads'
     return makeStorage(options, {
       read: async (segments) => files.get(segments.join('/')),
       write: async (segments, data) => void files.set(segments.join('/'), data),
-      remove: async (segments) => void files.delete(segments.join('/')),
+      remove: async (keys) => keys.forEach((k) => files.delete(k.join('/'))),
     })
   })

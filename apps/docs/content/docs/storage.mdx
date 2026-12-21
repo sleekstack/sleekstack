@@ -5,9 +5,19 @@ description: Files on disk, multipart uploads with size and type checks, resized
 
 `@sleekstack/storage` keeps the app's files. A `Storage` service stores, reads and deletes a file by key (`avatars/1-3f2a.png`) and answers a request for one. `diskStorage({ root, publicPath })` keeps them on the local disk under `root`; a key with an empty, `.` or `..` segment fails with `InvalidKey`, so it never reaches outside `root`.
 
-The app keeps its uploads at `CONDUIT_UPLOADS`:
+The app keeps its uploads at `CONDUIT_UPLOADS`, or in an S3 bucket when `CONDUIT_S3_BUCKET` names one:
 
 <include>../../../realworld/modules/shared/services/storage.layer.ts</include>
+
+## S3-compatible storage
+
+`s3Storage({ bucket, publicPath })` from `@sleekstack/storage/s3` keeps the files in a bucket instead, with the same keys, Image sizes, signed URLs and `serve`. Install `@aws-sdk/client-s3` in the app to use it; disk-only apps never load it. Create the bucket beforehand and keep it private: browsers read files through the app's Controllers, never from the bucket. The `client` option takes the SDK client's settings. Unset ones come from the SDK's environment: `AWS_REGION`, `AWS_ENDPOINT_URL_S3` for another S3-compatible service, and the credentials chain. Set `forcePathStyle` for a service that addresses the bucket in the path.
+
+A read S3 answers with `NoSuchKey` is a missing file, so it answers 404. Any other failure, such as denied access or an unreachable service, fails the request instead of passing for a missing file. One `DeleteObjects` request removes a file with all its Image sizes.
+
+Conduit opts in with `CONDUIT_S3_BUCKET`, and `CONDUIT_S3_PATH_STYLE=true` for path-style addressing. Its tests run the avatar and cover cases on both memory and `fakeS3Storage()` from `@sleekstack/storage/s3-fake`, which runs `s3Storage` over real HTTP against a fake S3 service on a loopback port:
+
+<include>../../../realworld/test/support.ts</include>
 
 ## Uploads
 

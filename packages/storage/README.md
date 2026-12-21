@@ -7,6 +7,8 @@ The app's files: on disk, uploaded from a form, served or signed. A guide is at 
 | `Storage`, `StorageService`             | The Tag: `put`, `get`, `delete`, `url`, `signedUrl` and `serve` by key                           |
 | `diskStorage({ root, publicPath })`     | `Storage` on the local disk; `private` and `secret` serve only signed URLs                       |
 | `memoryStorage(options?)`               | `Storage` in memory, empty when built: the fake for tests                                        |
+| `s3Storage({ bucket, publicPath, client? })` from `@sleekstack/storage/s3` | `Storage` in an S3 bucket; `client` takes the SDK's settings. Needs `@aws-sdk/client-s3` |
+| `fakeS3Storage(options?)` from `@sleekstack/storage/s3-fake` | `s3Storage` against a fake S3 service on a loopback port: the fake for testing the S3 driver |
 | `imageWidths`, `ImageFormat` | `serve` rounds `w` up to a supported width, capped at 1920 pixels. `format` selects `avif` or `webp`. Storage keeps separate copies by key, width and format. |
 | `remoteImagePolicy`, `RemoteImagePolicy` | Exact HTTPS origins and byte, pixel and time limits for linked avatars |
 | `resizeRemoteImage(source, width, policy, io?, reader?)` | Checks the origin and public addresses at each hop, rounds the width to an Image size and returns WebP bytes without storing them. `reader` is an abort signal. |
