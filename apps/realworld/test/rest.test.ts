@@ -85,6 +85,32 @@ const checkLocalRefs = (doc: unknown) => {
   visit(doc)
 }
 
+it('orders the article list by a declared field only, and lists its filters in the OpenAPI document', async () => {
+  const token = await register('orderer')
+  for (const title of ['First', 'Second'])
+    await api('POST', 'articles', { token, body: { article: { title, description: 'd', body: 'b' } } })
+  const slugs = async (query: string) =>
+    (await api('GET', `articles?author=orderer${query}`)).body.articles.map((a: { slug: string }) => a.slug)
+  expect(await slugs('')).toEqual(['second', 'first'])
+  expect(await slugs('&ordering=createdAt')).toEqual(['first', 'second'])
+  expect(await slugs('&ordering=-createdAt')).toEqual(['second', 'first'])
+  const refused = await api('GET', 'articles?ordering=title')
+  expect(refused).toMatchObject({ status: 422, body: { errors: { ordering: ['must be createdAt or -createdAt'] } } })
+  const { body: doc } = await api('GET', 'openapi.json')
+  const names = doc.paths['/api/articles'].get.parameters.map((p: { name: string; in: string }) => `${p.in}:${p.name}`)
+  expect(names).toEqual(
+    expect.arrayContaining([
+      'query:tag',
+      'query:author',
+      'query:favorited',
+      'query:since',
+      'query:until',
+      'query:ordering',
+    ]),
+  )
+  expect(names.join()).not.toContain('orderBy')
+})
+
 it('resolves every local $ref in the Conduit OpenAPI document', async () => {
   const { status, body: doc } = await api('GET', 'openapi.json')
   expect(status).toBe(200)

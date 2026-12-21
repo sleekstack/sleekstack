@@ -345,6 +345,7 @@ class Snippets extends Context.Service<
     all(options?: {
       readonly limit?: number
       readonly offset?: number
+      readonly orderBy?: ReadonlyArray<readonly [string, 'asc' | 'desc']>
     }): Effect.Effect<ReadonlyArray<SnippetRow>, Store>
     count(): Effect.Effect<number, Store>
     get(where: { readonly id: number }): Effect.Effect<SnippetRow | undefined, Store>
@@ -357,7 +358,12 @@ const SnippetsLive = Layer.succeed(Snippets, {
   all: (options) =>
     Effect.sync(() => {
       const offset = options?.offset ?? 0
-      return [...snippetRows.values()].slice(offset, options?.limit === undefined ? undefined : offset + options.limit)
+      const [[field, direction] = ['id', 'asc']] = options?.orderBy ?? []
+      const rows = [...snippetRows.values()].sort((a, b) => {
+        const [x, y] = [a[field as keyof SnippetRow], b[field as keyof SnippetRow]]
+        return (x < y ? -1 : x > y ? 1 : 0) * (direction === 'desc' ? -1 : 1)
+      })
+      return rows.slice(offset, options?.limit === undefined ? undefined : offset + options.limit)
     }),
   count: () => Effect.sync(() => snippetRows.size),
   get: ({ id }) => Effect.sync(() => snippetRows.get(id)),
@@ -450,7 +456,7 @@ it('serves a Repository through a Serializer alone', async () => {
 
 it("pages a Repository's default list, and refuses a page that is not a number at its query field", async () => {
   const options = { name: ['snippet', 'snippets'], repository: Snippets, serializer: SnippetSerializer } as const
-  const List = class extends CollectionController({ ...options, page: { size: 2, max: 3 } }) {}
+  const List = class extends CollectionController({ ...options, page: { size: 2, max: 3 }, ordering: ['title'] }) {}
   const run = <A, E>(effect: Effect.Effect<A, E, unknown>) =>
     respond(Effect.provide(effect as Effect.Effect<A, E, Snippets>, SnippetsLive))
   for (const id of [1, 2, 3, 4, 5]) snippetRows.set(id, { id, title: `t${id}`, code: 'c' })
@@ -464,10 +470,17 @@ it("pages a Repository's default list, and refuses a page that is not a number a
     expect(await ids({ limit: '50', offset: '1' })).toEqual([2, 3, 4])
     expect(await ids({ limit: '', offset: '4' })).toEqual([5])
     expect(await ids({ limit: '0' })).toEqual([1])
+    expect(await ids({ ordering: '-title' })).toEqual([5, 4])
+    expect(await ids({ ordering: 'title', offset: '3' })).toEqual([4, 5])
     const refused = await run(Effect.flip(List.run('GET')({ query: { limit: 'x', offset: 'y' } } as never)))
     expect(Exit.isSuccess(refused) && Schema.isSchemaError(refused.value) && fieldErrors(refused.value)).toEqual({
       'query.limit': ['must be a number'],
       'query.offset': ['must be a number'],
+    })
+    // An undeclared ordering field is refused, as a decode failure at its query field.
+    const unordered = await run(Effect.flip(List.run('GET')({ query: { ordering: 'code' } } as never)))
+    expect(Exit.isSuccess(unordered) && Schema.isSchemaError(unordered.value) && fieldErrors(unordered.value)).toEqual({
+      'query.ordering': ['must be title or -title'],
     })
   } finally {
     snippetRows.clear()

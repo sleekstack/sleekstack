@@ -230,6 +230,10 @@ _Avoid_: Revert, down migration (as a noun for the file)
 One slice of a list: at most `limit` rows after skipping `offset`, read from a query by `readPage` or `pageOf` of `@sleekstack/start`. A Collection Controller's default list always answers one, with the count of every match.
 _Avoid_: Chunk, batch
 
+**Ordering**:
+The fields a list is ordered by, from a query's `ordering` (`createdAt`, `-createdAt`), each one the Collection Controller declares in `ordering`; `readOrdering` of `@sleekstack/start` reads it.
+_Avoid_: Sort (as the query parameter)
+
 **Relation**:
 How a Model's rows relate to another table's rows, declared on its Repository (`one`, `many`, `through`) and loaded onto rows with `load` or `with`, one query per relation.
 _Avoid_: Association, join (a relation may load without one)

@@ -58,3 +58,30 @@ export const readPage = (
     Effect.mapError((e) => new Schema.SchemaError(new SchemaIssue.Pointer(['query'], e.issue))),
   )
 }
+
+/** An ordering a list may take: a field, ascending, or `-field`, descending. */
+export type Ordering = ReadonlyArray<readonly [field: string, direction: 'asc' | 'desc']>
+
+/**
+ * The ordering a request's `query.ordering` asks for (`createdAt`, `-createdAt`, or several separated by commas), each
+ * field one of `allowed`, else a `SchemaError` at `query.ordering`. No ordering is `fallback`.
+ */
+export const readOrdering = (
+  query: unknown,
+  allowed: ReadonlyArray<string>,
+  fallback: Ordering = [],
+): Effect.Effect<Ordering, Schema.SchemaError> => {
+  const given = (query as Record<string, unknown> | undefined)?.['ordering']
+  if (given === undefined || given === '') return Effect.succeed(fallback)
+  const fields = typeof given === 'string' ? given.split(',').map((field) => field.trim()) : []
+  const ordering = fields.map((field) =>
+    field.startsWith('-') ? ([field.slice(1), 'desc'] as const) : ([field, 'asc'] as const),
+  )
+  if (fields.length && ordering.every(([field]) => allowed.includes(field))) return Effect.succeed(ordering)
+  const message = `must be ${allowed.map((field) => `${field} or -${field}`).join(', ')}`
+  return Effect.fail(
+    new Schema.SchemaError(
+      new SchemaIssue.Pointer(['query', 'ordering'], new SchemaIssue.InvalidValue({ message }, given)),
+    ),
+  )
+}

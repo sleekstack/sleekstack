@@ -3,7 +3,7 @@ import { type Context, Effect, Schema, SchemaIssue } from 'effect'
 import { Controller, type ControllerMethodShape, type Gen } from './class'
 import type { Method } from './controller'
 import { asEffect, type AsEffect } from './gen'
-import { defaultPage, type Page, type PageOptions, readPage } from './page'
+import { defaultPage, type Ordering, type Page, type PageOptions, readOrdering, readPage } from './page'
 import { ResponseStatus } from './services'
 
 type Deps = NonNullable<Parameters<typeof Controller>[0]>
@@ -28,7 +28,11 @@ export interface ActionListPage<Row> {
  * The Controller lists with `all`, looks up with `get`, and writes with `create`, `update` and `delete`.
  */
 export interface ActionRepository {
-  all(options?: { readonly limit?: number; readonly offset?: number }): Effect.Effect<ReadonlyArray<any>, any, any>
+  all(options?: {
+    readonly limit?: number
+    readonly offset?: number
+    readonly orderBy?: ReadonlyArray<readonly [string, 'asc' | 'desc']>
+  }): Effect.Effect<ReadonlyArray<any>, any, any>
   count(): Effect.Effect<number, any, any>
   get(where: any): Effect.Effect<any, any, any>
   create(values: any): Effect.Effect<any, any, any>
@@ -88,6 +92,12 @@ export interface ActionSetOptions {
    * failure at `query.limit` or `query.offset`. The default list of a `repository` always pages.
    */
   readonly page?: Partial<PageOptions>
+  /**
+   * The fields `list` may be ordered by. With it, the list hook gets `orderBy`, read from the query's `ordering`
+   * (`createdAt`, `-createdAt`, or several separated by commas); any other field is a decode failure at
+   * `query.ordering`. The default list of a `repository` orders its page by it.
+   */
+  readonly ordering?: ReadonlyArray<string>
   /** The rows of the collection, or a page of them with the count. */
   readonly list?: (ctx: any) => ActionResult<ReadonlyArray<any> | ActionListPage<any>>
   /** Saves a new row and returns it: the answer is 201. */
@@ -119,6 +129,7 @@ type Encoded<Z extends ActionSerializer, K extends 'input' | 'partial'> = Z[K]['
 type RepositoryHooks<C, I, S> = {
   readonly list: (ctx: {
     readonly page: Page
+    readonly orderBy?: Ordering
   }) => Effect.Effect<ActionListPage<RowOf<S>>, ErrorOf<S, 'all'> | ErrorOf<S, 'count'>, I>
   readonly create: (ctx: { readonly body: unknown }) => Effect.Effect<RowOf<S>, ErrorOf<S, 'create'>, I>
   readonly record: (ctx: {
@@ -401,9 +412,9 @@ const resolve = (options: ControllerOptions) => {
       )
     Object.assign(defaults, {
       // A collection's default list is bounded: a page of it, ordered by its key, with the count of every row.
-      list: ({ page }: { readonly page: Page }) =>
+      list: ({ page, orderBy = [] }: { readonly page: Page; readonly orderBy?: Ordering }) =>
         Effect.flatMap(repository, (r) =>
-          Effect.all({ rows: r.all({ limit: page.limit, offset: page.offset }), count: r.count() }),
+          Effect.all({ rows: r.all({ limit: page.limit, offset: page.offset, orderBy }), count: r.count() }),
         ),
       create: ({ body }: { readonly body: object }) => Effect.flatMap(repository, (r) => r.create(body)),
       record: ({ params }: { readonly params: Record<string, unknown> }) => found({ [key]: params[key] }),
@@ -479,8 +490,12 @@ const actionsOf = (c: ResolvedOptions) => {
       Effect.flatMap(
         Effect.andThen(
           authorize('list'),
-          Effect.flatMap(c.paged ? readPage(ctx.query, pageOptions) : Effect.succeed(undefined), (page) =>
-            asEffect(() => list(page ? { ...ctx, page } : ctx)),
+          Effect.flatMap(
+            Effect.all({
+              page: c.paged ? readPage(ctx.query, pageOptions) : Effect.succeed(undefined),
+              orderBy: c.ordering ? readOrdering(ctx.query, c.ordering) : Effect.succeed(undefined),
+            }),
+            ({ page, orderBy }) => asEffect(() => list({ ...ctx, ...(page && { page }), ...(orderBy && { orderBy }) })),
           ),
         ),
         (found): Fx =>
