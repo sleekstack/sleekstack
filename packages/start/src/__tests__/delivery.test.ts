@@ -34,6 +34,8 @@ describe('deliver', () => {
     ).toBeNull()
     const png = new Response(new Uint8Array(4096), { headers: { 'content-type': 'image/png' } })
     expect((await deliver(get({ 'accept-encoding': 'gzip' }), png)).headers.get('content-encoding')).toBeNull()
+    const events = new Response('data: 1\n\n'.repeat(300), { headers: { 'content-type': 'text/event-stream' } })
+    expect((await deliver(get({ 'accept-encoding': 'gzip' }), events)).headers.get('content-encoding')).toBeNull()
     const html = new Response('<p>x</p>'.repeat(300), { headers: { 'content-type': 'text/html' } })
     const page = await deliver(get({ 'accept-encoding': 'gzip' }), html)
     expect([page.headers.get('content-encoding'), page.headers.get('etag')]).toEqual(['gzip', null])

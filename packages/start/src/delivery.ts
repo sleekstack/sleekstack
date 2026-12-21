@@ -67,6 +67,8 @@ export const deliver = async (
   if (
     options.compress === false ||
     !compressible.test(type) ||
+    // A live event stream stays plain: a closed client must end its subscription at once.
+    type === 'text/event-stream' ||
     answer.headers.has('content-encoding') ||
     !/\bgzip\b/.test(encodings) ||
     (size ?? Number(answer.headers.get('content-length') ?? MIN_SIZE)) < MIN_SIZE

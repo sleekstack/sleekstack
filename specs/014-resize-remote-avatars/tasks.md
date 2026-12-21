@@ -34,7 +34,7 @@
 
 ### Implementation for User Story 1
 
-- [ ] T010 [US1] Decode the four operator settings in `apps/realworld/modules/shared/services/config.ts`, document defaults in `apps/realworld/.env.example` and construct the Layer in `apps/realworld/modules/identity/services/avatars.layer.ts` per `data-model.md` `Approved origin.host`, `Approved origin.port`, `Policy.origins`, `Policy.maxBytes`, `Policy.maxPixels` and `Policy.timeoutMs`. Reject invalid explicit configuration at startup.
+- [X] T010 [US1] Decode the four operator settings in `apps/realworld/modules/shared/services/config.ts`, document defaults in `apps/realworld/.env.example` and construct the Layer in `apps/realworld/modules/identity/services/avatars.layer.ts` per `data-model.md` `Approved origin.host`, `Approved origin.port`, `Policy.origins`, `Policy.maxBytes`, `Policy.maxPixels` and `Policy.timeoutMs`. Reject invalid explicit configuration at startup.
 - [X] T011 [US1] Implement the injected `resizeRemoteImage` Effect and expose its server API in `packages/storage/src/remote-image.ts` and `packages/storage/src/index.ts` per `data-model.md` `Linked avatar.image`, `Policy.origins` and `Attempt state.normalized width`. Reject ineligible sources before resolving. Use a test decoder and refuse missing live dependencies.
 - [X] T012 [US1] Resolve only the current public picture in `apps/realworld/modules/identity/services/identity.ts` and add `apps/realworld/app/avatars/[username]/route.ts` per `data-model.md` `Linked avatar.username` and `Linked avatar.image`. Schema-decode path and query before lookup, reject URL overrides and map tagged failures to the contract's empty responses. Return complete WebP with no-store and nosniff.
 - [X] T013 [US1] Expose only the effective enabled boolean through `apps/realworld/server/identity-api.rpc.ts`, the Loader in `apps/realworld/modules/identity/application/avatar-mode.ts` and `apps/realworld/modules/identity/index.ts` per `data-model.md` `Policy.origins`. Register it in `apps/realworld/app/layout.tsx` and prefetch lists in `apps/realworld/modules/shared/loaders.ts`.
@@ -90,13 +90,13 @@
 - [X] T030 [P] Document configuration, limits, refusal and safe defaults in `apps/docs/content/docs/storage.mdx` and `apps/docs/content/docs/security.mdx` using only realworld `<include>` samples.
 - [X] T031 [P] Update linked avatar terms and tables in `CONTEXT.md`, `README.md` and `packages/storage/README.md`.
 - [X] T032 Run `specs/014-resize-remote-avatars/quickstart.md` in full: Storage and realworld tests/typechecks, realworld check, Vite declaration generation, API generation and docs tests/typecheck/build. Record failures or skipped checks.
-- [ ] T033 After every acceptance check and T032 pass, update the remote limitation under 2.9 and mark 7.2 complete in `ROADMAP.md`. Preserve unrelated limitations.
+- [X] T033 After every acceptance check and T032 pass, update the remote limitation under 2.9 and mark 7.2 complete in `ROADMAP.md`. Preserve unrelated limitations.
 
 ## Scoped verification
 
 - Node 24.21.0, pnpm 11.1.3, sharp 0.35.6. Storage build, typecheck and 21 tests passed. Realworld typecheck and `pnpm --filter realworld check` passed. Vite generated the Controller and RPC declarations.
 - `remote-avatars.test.ts`, `architecture.test.ts` and `build.test.ts`: 29 passed. One unrelated Postgres broker test skipped. The Standalone tests used controlled DNS and HTTPS, verified startup refusal and ran the installed decoder outside the checkout. After an image error, clicking the author name in the hydrated feed opened the profile without a provider fallback.
-- T010: Config, startup validation and Layer complete. Zed restricts `.env.example`. Copy the four settings and defaults from the Storage guide into that example.
+- T010: Config, startup validation and Layer complete. The four settings and their defaults are in `apps/realworld/.env.example` (2026-12-21), commented out, so remote fetching stays off.
 - T031: `CONTEXT.md` and the Storage package table updated. Shared README deferred.
 - T032: The routing guide now includes `article/[slug]/stream/loading.tsx`. Guide tests passed (4/4), along with API generation, the 11 docs tasks, the Storage and Realworld checks and the Analyzer. T033 still requires the operator example from T010.
 

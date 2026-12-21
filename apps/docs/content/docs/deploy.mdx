@@ -15,7 +15,7 @@ The app's scripts build it and start it:
 
 ## Delivery
 
-The standalone server validates and compresses what it sends. A successful `GET` of a complete JSON or XML answer gets a weak `ETag` of its bytes, and a request whose `If-None-Match` names it gets `304` without a body, so an unchanged article list costs no transfer. A compressible answer (text, JSON, XML, JavaScript, SVG) is sent with gzip when the client accepts it, a streamed page included; images and fonts are sent as they are. Neither touches `Cache-Control`, so a private page stays `private, no-store`. `serve(app, { delivery: { etag: false, compress: false } })` turns either off, as for a proxy that compresses already. `deliver(request, response)` from `@sleekstack/start` applies the same rules to any answer.
+The standalone server validates and compresses what it sends. A successful `GET` of a complete JSON or XML answer gets a weak `ETag` of its bytes, and a request whose `If-None-Match` names it gets `304` without a body, so an unchanged article list costs no transfer. A compressible answer (text, JSON, XML, JavaScript, SVG) is sent with gzip when the client accepts it, a streamed page included; images, fonts and event streams are sent as they are. Neither touches `Cache-Control`, so a private page stays `private, no-store`. `serve(app, { delivery: { etag: false, compress: false } })` turns either off, as for a proxy that compresses already. `deliver(request, response)` from `@sleekstack/start` applies the same rules to any answer.
 
 ## Separate Worker
 

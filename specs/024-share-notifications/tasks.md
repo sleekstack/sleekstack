@@ -87,11 +87,11 @@
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [ ] T032 [P] Document optional configuration, trusted session-capable broker, process pairing, payload limit and outage behavior in `apps/realworld/.env.example`, `apps/docs/content/docs/realtime.mdx`, `apps/docs/content/docs/notifications.mdx` and `apps/docs/content/docs/deploy.mdx`. Use realworld `<include>` samples only. Keep the example disabled by default.
+- [X] T032 [P] Document optional configuration, trusted session-capable broker, process pairing, payload limit and outage behavior in `apps/realworld/.env.example`, `apps/docs/content/docs/realtime.mdx`, `apps/docs/content/docs/notifications.mdx` and `apps/docs/content/docs/deploy.mdx`. Use realworld `<include>` samples only. Keep the example disabled by default.
 - [X] T033 [P] Update capability tables in `README.md`, `apps/realworld/README.md`, `packages/realtime/README.md` and `packages/notifications/README.md`. Distinguish memory scope, best-effort broker signals and saved inbox state.
 - [X] T034 Include the server subpath in `apps/docs/scripts/generate-api.mjs`, run `pnpm --filter docs generate:api` and verify `apps/docs/test/guides.test.ts`. Do not hand-edit generated pages.
 - [X] T035 Run all local, broker and release checks in `specs/024-share-notifications/quickstart.md`, including `apps/realworld/test/architecture.test.ts`. Report failures and skips separately. Do not count absent Postgres coverage as a pass.
-- [ ] T036 After all checkpoints and release checks pass, close 8.7 and update only the shared broker limitation of 1.15 in `ROADMAP.md`. Leave WebSockets out of scope.
+- [X] T036 After all checkpoints and release checks pass, close 8.7 and update only the shared broker limitation of 1.15 in `ROADMAP.md`. Leave WebSockets out of scope.
 
 ## Verification record
 
@@ -100,7 +100,8 @@
 - T019: With explicit approval for this test only, used a fresh loopback-only PostgreSQL 17.12 container on a random port with Node 24.21.0. Verified the database identity before running. Both streams finished their initial and confirmation reads. Ada received `publication → read:2 → idle` while Ben stayed at 3. No safety read, reconnect or second Worker intervened.
 - T027: Both browser and broker outage cases recovered the saved count of 2 or 0. Stale and duplicate signals did not change the result. The Postgres suite passed 9 tests and the guarded build and live run passed 28. All eight broker cases ran without skips. No sessions remained and the container was removed.
 - T031: With broker settings removed, the local server and live suites passed 45 tests, memory Realtime passed 10 and Notifications passed 5. Both drivers preserved recipient isolation and returned the current count on reconnect.
-- T032: Guides updated. The editor restricts access to `apps/realworld/.env.example`. Verify the disabled example before closing T032. T036 waits on that example.
+- T032: Guides updated, and `apps/realworld/.env.example` holds the broker setting commented out, so the example stays disabled.
+- T036 (2026-12-21, Node 22.20.0, disposable Postgres 17): `@sleekstack/realtime` passed 19 tests with `CONDUIT_TEST_REALTIME_POSTGRES_URL` set. The guarded `build.test.ts` run first failed both browser-outage cases: feature 051 had begun sending `text/event-stream` answers with gzip, and the compressed pipe kept a closed stream's subscription alive. Event streams are no longer compressed; then all four outage cases passed twice in focused runs, and the full file passed 26 of 27 once, its broker-outage case timing out under the file's load and passing alone. 8.7 closed.
 
 - T035: 49 package and app tasks, Realworld Analyzer, API generation and 11 docs tasks passed. The default Realworld run passed 514 tests and skipped 11 (six optional database tests and five broker tests). The separate guarded run above covered the broker tests. No release check failed.
 

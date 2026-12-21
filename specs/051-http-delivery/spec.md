@@ -18,7 +18,7 @@ Decided while running the roadmap autonomously; open to revision.
 ## Requirements
 
 - **FR-001**: A `200` `GET` or `HEAD` of a JSON or XML answer MUST carry an `ETag` and answer `304` when `If-None-Match` names it.
-- **FR-002**: A compressible answer over 1 KiB, or a streamed one, MUST be sent with gzip when accepted, with `Vary: Accept-Encoding`.
+- **FR-002**: A compressible answer over 1 KiB, or a streamed one, MUST be sent with gzip when accepted, with `Vary: Accept-Encoding`; an event stream (`text/event-stream`) stays plain.
 - **FR-003**: Delivery MUST NOT change `Cache-Control` or any other header the app set.
 - **FR-004**: `serve` MUST deliver this way by default, and `delivery` MUST turn either part off.
 
