@@ -1,4 +1,4 @@
-import { sqlite } from '@sleekstack/db'
+import { Db, sqlite } from '@sleekstack/db'
 import { memoryMailer, SentMail } from '@sleekstack/mail'
 import { memoryRealtime, Realtime } from '@sleekstack/realtime'
 import { Effect, Fiber, Layer, Stream } from 'effect'
@@ -129,5 +129,52 @@ describe('notifications', () => {
       ),
     )
     expect(sent.map((m) => [m.to, m.subject, m.text])).toEqual([[['ann@x.io'], 'New follower', 'bob followed you']])
+  })
+
+  it('delivers a keyed notification once per recipient, however often it is sent', async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const n = yield* Notifications
+        const mail = { to: 'ann@x.io', subject: 'New comment', body: <p>cid commented</p> }
+        const comment = { kind: 'comment', text: 'cid commented', url: null }
+        yield* notify(1, comment, { key: 'comment:7', mail })
+        yield* notify(1, comment, { key: 'comment:7', mail })
+        // Another event, the same text: its own entry. Another recipient, the same key: theirs.
+        yield* notify(1, comment, { key: 'comment:8', mail })
+        yield* notify(2, comment, { key: 'comment:7' })
+        // Without a key, every notify adds one.
+        yield* notify(1, followed)
+        yield* notify(1, followed)
+        return [yield* n.unread(1), yield* n.unread(2), (yield* SentMail).length]
+      }),
+    )
+    expect(result).toEqual([4, 1, 2])
+  })
+
+  it('adds the key column to an inbox table made before keys', async () => {
+    const before = Layer.effectDiscard(
+      Effect.flatMap(Db, (sql) =>
+        sql.unsafe(`CREATE TABLE sleek_notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, recipient TEXT NOT NULL,
+          kind TEXT NOT NULL, text TEXT NOT NULL, url TEXT, created_at TEXT NOT NULL, read_at TEXT)`),
+      ),
+    )
+    const unread = await Effect.runPromise(
+      Effect.gen(function* () {
+        yield* notify(1, followed, { key: 'follow:2' })
+        yield* notify(1, followed, { key: 'follow:2' })
+        return yield* Effect.flatMap(Notifications, (n) => n.unread(1))
+      }).pipe(
+        Effect.provide(
+          notificationsLayer.pipe(
+            Layer.provideMerge(before),
+            Layer.provideMerge(
+              Layer.mergeAll(sqlite({ filename: ':memory:' }), memoryMailer({ from: 'app@x.io' }), memoryRealtime),
+            ),
+            Layer.orDie,
+          ),
+        ),
+      ),
+    )
+    expect(unread).toBe(1)
   })
 })

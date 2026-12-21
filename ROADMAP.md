@@ -154,7 +154,7 @@ These items have no approved realworld use or need a provider decision. They do 
 | 9.3 | WebSockets (1.15) | A realworld feature needs two-way communication rather than SSE. | Test authorized Channel access, reconnect and cross-process delivery with 8.7. Keep the bell on SSE. | L |
 | 9.4 | Third-party `Script` (2.10) | Conduit needs a specific external script. | Load it once after page load across navigations, verify CSP and test the page when the script fails. | S |
 | 9.5 | Draft preview (2.14) | Authors need a preview of unpublished content. | Preview a Saved draft as its author only. Verify another viewer, the public article, Shared pages and static exports never receive it. | done |
-| 9.6 | Durable After-work (2.14) | A task must survive a crash. | Enqueue a Job before responding and test restart and retry without duplicate effects. Keep `after` best-effort; do not add another queue. | S |
+| 9.6 | Durable After-work (2.14) | A task must survive a crash. | Enqueue a Job before responding and test restart and retry without duplicate effects. Keep `after` best-effort; do not add another queue. | done: [030](specs/030-durable-jobs/spec.md) |
 | 9.7 | Host adapters (2.15) | A deployment target beyond Node and Docker is requested. | Run the built app on that host. Check assets, streaming, cookies, uploads, health and Worker support; document limitations. | L |
 
 ## Phase 10: server ORM and client collections

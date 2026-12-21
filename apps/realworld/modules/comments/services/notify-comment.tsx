@@ -8,7 +8,10 @@ export class NotifyComment extends Schema.TaggedClass<NotifyComment>()('NotifyCo
   commentId: Schema.Number,
 }) {}
 
-/** "X commented on your article", in the inbox and by mail. */
+/**
+ * "X commented on your article", in the inbox and by mail, once: the Job is retried after a crash, and the key keeps a
+ * retry from adding a second entry or mail.
+ */
 export function* notifyComment(job: NotifyComment) {
   const comments = yield* CommentRepository
   const notice = yield* comments.notificationFor(job.commentId)
@@ -21,6 +24,7 @@ export function* notifyComment(job: NotifyComment) {
     recipientId,
     { kind: 'comment', text, url: path },
     {
+      key: `comment:${job.commentId}`,
       mail: {
         to: email,
         subject: text,

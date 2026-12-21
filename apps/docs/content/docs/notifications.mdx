@@ -17,7 +17,7 @@ A notification tells one user that something happened to them. `notify(recipient
 
 ## Sending one
 
-A notification usually follows an [event](/docs/events). The app queues a [job](/docs/jobs) from the listener, so a slow mail never slows the request, and the job notifies:
+A notification usually follows a write. The app queues a [job](/docs/jobs) with it, so a slow mail never slows the request and a crash cannot lose it, and the job notifies. `notify(recipient, notice, { key })` names the event: a second notify of the same recipient with the same key adds no entry, publishes no count and sends no mail, so a job retried after a crash delivers once. Conduit keys each comment notification by the comment:
 
 <include>../../../realworld/modules/comments/services/notify-comment.tsx</include>
 

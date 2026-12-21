@@ -1,4 +1,6 @@
 import { AuthSecret } from '@sleekstack/auth'
+import { dispatch, runPending } from '@sleekstack/jobs'
+import { SentMail } from '@sleekstack/mail'
 import { Effect } from 'effect'
 import { TestClock } from 'effect/testing'
 import { describe, expect, it } from 'vitest'
@@ -6,6 +8,7 @@ import { actingAs, run, identity } from './support'
 import { articles } from './articles-effects'
 import { Comments } from '../modules/comments/services/comments'
 import { CommentRepository } from '../modules/comments/services/comment-repository'
+import { NotifyComment } from '../modules/comments/services/notify-comment'
 import { Db } from '../modules/shared/services/db'
 
 const { list, create, destroy } = Comments.actions()
@@ -166,6 +169,67 @@ describe('comments', () => {
       return yield* Effect.flip(op(yield* seeded()) as Effect.Effect<unknown, unknown, Db | AuthSecret>)
     })
     expect(error).toMatchObject(expected)
+  })
+})
+
+describe("the author's comment notification", () => {
+  const jobs = Effect.flatMap(
+    Db,
+    (db) => db<{ payload: string }>`SELECT payload FROM sleek_jobs WHERE tag = 'NotifyComment'`,
+  )
+  const inbox = Effect.flatMap(Db, (db) => db<{ text: string }>`SELECT text FROM sleek_notifications ORDER BY id`)
+
+  it('is queued with the comment, before the reader sees success', async () => {
+    const queued = await run(function* () {
+      const { first } = yield* seeded()
+      return { first, payloads: (yield* jobs).map((row) => JSON.parse(row.payload)) }
+    })
+    expect(queued.payloads).toEqual([expect.objectContaining({ commentId: queued.first.id })])
+  })
+
+  it('cannot be lost to a refused queue: then the comment is not saved either', async () => {
+    const result = await run(function* () {
+      const alice = yield* user('alice')
+      const bob = yield* user('bob')
+      yield* alice(articles.create({ title: 'T', description: 'd', body: 'b' }))
+      yield* (yield* Db)`DROP TABLE sleek_jobs`
+      const exit = yield* Effect.exit(bob(create({ params, body: { body: 'lost?' } })))
+      return { failed: exit._tag === 'Failure', comments: yield* anon(list({ params })) }
+    })
+    expect(result).toEqual({ failed: true, comments: [] })
+  })
+
+  it('delivers once when a Job is retried, and once per comment', async () => {
+    const result = await run(function* () {
+      const { bob, first } = yield* seeded()
+      yield* runPending
+      // The same Job again, as after a crash between delivery and the queue's record of it.
+      yield* dispatch(new NotifyComment({ commentId: first.id }))
+      yield* runPending
+      // Another comment with the same words is another event.
+      yield* bob(create({ params, body: { body: 'first' } }))
+      yield* runPending
+      return { inbox: yield* inbox, mails: (yield* SentMail).filter((m) => m.subject.includes('commented')).length }
+    })
+    expect(result.inbox.map((row) => row.text)).toEqual(['bob commented on "T"', 'bob commented on "T"'])
+    expect(result.mails).toBe(2)
+  })
+
+  it('fails visibly once its attempts run out, delivering nothing', async () => {
+    const result = await run(function* () {
+      yield* seeded()
+      const db = yield* Db
+      yield* db`DROP TABLE sleek_notifications`
+      for (const wait of [0, 10_000, 20_000]) {
+        yield* TestClock.adjust(wait)
+        yield* runPending
+      }
+      return {
+        waiting: (yield* jobs).length,
+        failed: yield* db<{ tag: string }>`SELECT tag FROM sleek_failed_jobs`,
+      }
+    })
+    expect(result).toEqual({ waiting: 0, failed: [{ tag: 'NotifyComment' }] })
   })
 })
 

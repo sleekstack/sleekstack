@@ -1,4 +1,7 @@
 import { publish } from '@sleekstack/events'
+import { dispatch } from '@sleekstack/jobs'
+import { Db } from '../../shared/services/db'
+import { NotifyComment } from './notify-comment'
 import { authorize } from '@sleekstack/auth'
 import { RateLimits } from '@sleekstack/cache'
 import { type ActionName, ActionSet } from '@sleekstack/start'
@@ -71,8 +74,23 @@ export class Comments extends ActionSet({
     const articles = yield* Articles
     const { id } = yield* articles.at(slug)
     const at = yield* now
-    const { id: commentId } = yield* this.repository
-      .create({ articleId: id, authorId: viewer.id, body, createdAt: at, updatedAt: at })
+    const repository = this.repository
+    // The author's notification is queued with the comment, in one transaction: a saved comment always has its Job
+    // before the reader sees success, and a Job that cannot be queued leaves no comment.
+    const { id: commentId } = yield* (yield* Db)
+      .withTransaction(
+        Effect.gen(function* () {
+          const created = yield* repository.create({
+            articleId: id,
+            authorId: viewer.id,
+            body,
+            createdAt: at,
+            updatedAt: at,
+          })
+          yield* dispatch(new NotifyComment({ commentId: created.id }))
+          return created
+        }),
+      )
       .pipe(Effect.orDie)
     yield* publish(new CommentAdded({ commentId, articleId: id, authorId: viewer.id }))
     return yield* this.repository.getForArticle(id, commentId, viewer.id).pipe(Effect.orDie)

@@ -37,6 +37,12 @@ A handler that fails runs again after `backoff` (10 seconds), doubled after each
 
 `runPending` runs every due job at once and answers how many ran: tests call it instead of waiting for the worker.
 
+### Work that must survive a crash
+
+A job is in the queue's table once `dispatch` returns, and a Worker that starts again runs it; `after` work and an in-process listener are gone with the process. For work the request must not lose, dispatch the job in the same [transaction](/docs/database#transactions) as the write it follows: then a saved write always has its job before the response, and a job that cannot be queued rolls the write back, so the request fails instead of answering success. A retry runs the whole job again, so its effect must be idempotent: a [keyed notification](/docs/notifications#sending-one) delivers once however often it runs. A job out of attempts moves to `sleek_failed_jobs`. Conduit queues the author's comment notification with the comment:
+
+<include>../../../realworld/modules/comments/services/comments.ts</include>
+
 ## Schedules
 
 `schedule(expression, job, { tz })` queues a job at every tick of a cron expression, read in UTC unless `tz` names a zone. It is a Layer File too. Every worker runs the schedule, and the first to claim a tick (in the `sleek_schedule_ticks` table) queues it, so overlapping Workers queue the job once. Workers do not replay ticks missed while all Workers were stopped. `sleekstack schedule:list` prints each schedule and its next run. The app prunes the tags every night as well:

@@ -25,6 +25,11 @@ export type Recipient = number | string
 export interface NotifyOptions {
   /** A mail to send the recipient as well. A mail that fails is logged; the inbox keeps the notification. */
   readonly mail?: Mail
+  /**
+   * The event this notification is for, such as `comment:42`. A second `notify` of the same recipient with the same key
+   * adds no entry, publishes no count and sends no mail, so a Job retried after a crash delivers once.
+   */
+  readonly key?: string
 }
 
 /** The app's notifications. */
@@ -77,6 +82,23 @@ export const notificationsLayer: Layer.Layer<Notifications, never, Db | Mailer |
     const mailer = yield* Mailer
     const realtime = yield* Realtime
     yield* Effect.orDie(sql.unsafe(table(idColumn(sql))))
+    // A table from before keys gains its column; the unique index makes each recipient's key count once.
+    const keyed = yield* sql
+      .onDialectOrElse({
+        pg: () => sql`ALTER TABLE sleek_notifications ADD COLUMN IF NOT EXISTS dedupe_key TEXT`.pipe(Effect.as(true)),
+        orElse: () =>
+          Effect.map(
+            sql<{
+              n: number
+            }>`SELECT count(*) AS n FROM pragma_table_info('sleek_notifications') WHERE name = 'dedupe_key'`,
+            ([row]) => Number(row!.n) > 0,
+          ),
+      })
+      .pipe(Effect.orDie)
+    if (!keyed) yield* Effect.orDie(sql`ALTER TABLE sleek_notifications ADD COLUMN dedupe_key TEXT`)
+    yield* Effect.orDie(
+      sql`CREATE UNIQUE INDEX IF NOT EXISTS sleek_notifications_dedupe ON sleek_notifications (recipient, dedupe_key)`,
+    )
     const now = Effect.map(Clock.currentTimeMillis, (ms) => new Date(ms).toISOString())
     const unread = (recipient: Recipient) =>
       sql<{ n: number }>`SELECT CAST(COUNT(*) AS INTEGER) AS n FROM sleek_notifications
@@ -89,13 +111,16 @@ export const notificationsLayer: Layer.Layer<Notifications, never, Db | Mailer |
     const service: NotificationsService = {
       notify: (recipient, notice, options = {}) =>
         Effect.gen(function* () {
-          yield* sql`INSERT INTO sleek_notifications ${sql.insert({
+          const added = yield* sql<{ id: number }>`INSERT INTO sleek_notifications ${sql.insert({
             recipient: String(recipient),
             kind: notice.kind,
             text: notice.text,
             url: notice.url,
             created_at: yield* now,
-          })}`.pipe(Effect.orDie)
+            dedupe_key: options.key ?? null,
+          })} ON CONFLICT DO NOTHING RETURNING id`.pipe(Effect.orDie)
+          // Delivered before, by an earlier attempt of the same event.
+          if (!added.length) return
           yield* publishUnread(recipient)
           if (options.mail)
             yield* mailer
