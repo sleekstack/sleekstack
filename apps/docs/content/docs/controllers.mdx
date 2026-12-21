@@ -129,7 +129,8 @@ For each `Schema.TaggedError` in the written `Effect` or `Gen` error type, the r
 For example, the article's GET lists 404 with the missing resource in `errors`. PUT also lists 422 with messages by field. Correct the named field before retrying.
 
 
-`security: { name, scheme, status }` names how a client authenticates: `scheme` is an OpenAPI security scheme, listed under `components.securitySchemes`, and each operation that documents a `status` (401 by default) among its error responses requires it. The reader shows the scheme, and marks each such operation. Conduit's scheme is its `Authorization: Token <jwt>` header, so publishing an article needs a token and reading the list does not. Sending a request from the reader is not built yet.
+`security: { name, scheme, status }` names how a client authenticates: `scheme` is an OpenAPI security scheme, listed under `components.securitySchemes`, and each operation that documents a `status` (401 by default) among its error responses requires it. The reader shows the scheme, and marks each such operation. Conduit's scheme is its `Authorization: Token <jwt>` header, so publishing an article needs a token and reading the list does not. Each operation in the reader has a form, rendered without script, that sends a request: serve `openApiSend(options)` as the reader's `POST`, and it sends the form's request through the whole app with the `Dispatch` request service, the token in the scheme's header, then shows the reader again with the status and body beside the operation. Conduit's reader, included above, does.
+
 
 ## A route only some may see
 

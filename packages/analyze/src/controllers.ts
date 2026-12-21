@@ -47,7 +47,7 @@ const METHOD_ACTIONS: Readonly<Record<string, Partial<Record<ControllerMethodNam
 }
 /** The services `start` provides to every call (`RequestServices` of `@sleekstack/start`). */
 const REQUEST_SERVICES: ReadonlySet<string> = new Set(
-  ['Request', 'Cookies', 'ResponseHeaders', 'ResponseStatus'].map((name) => `start/services#${name}`),
+  ['Request', 'Cookies', 'ResponseHeaders', 'ResponseStatus', 'Dispatch'].map((name) => `start/services#${name}`),
 )
 
 const STATIC = /^[\w.~-]+$/

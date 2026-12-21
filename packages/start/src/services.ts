@@ -4,6 +4,14 @@ import { Cause, Context, Data, Effect, Layer, Option } from 'effect'
 /** The incoming request, read-only: method, url and headers. Its body belongs to the stage that answers it. */
 export class Request extends Context.Service<Request, globalThis.Request>()('@sleekstack/start/Request') {}
 
+/**
+ * Sends a request through the app itself, as if it had arrived from outside, and answers its response: the OpenAPI
+ * reader sends a request from its page this way. It runs the whole app, Middleware and security checks included.
+ */
+export class Dispatch extends Context.Service<Dispatch, (request: globalThis.Request) => Promise<Response>>()(
+  '@sleekstack/start/Dispatch',
+) {}
+
 /** File bytes and metadata supplied by the request's multipart reader. */
 export interface RequestUpload {
   readonly name: string
@@ -98,7 +106,7 @@ export const after = <E, R>(work: Effect.Effect<void, E, R>): Effect.Effect<void
   })
 
 /** The services `start` provides to every stage of a request. */
-export type RequestServices = Request | Cookies | ResponseStatus | After
+export type RequestServices = Request | Cookies | ResponseStatus | After | Dispatch
 
 const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/
 const VALUE = /^(?:[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*|"[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*")$/
@@ -145,7 +153,11 @@ const serialize = (name: string, value: string, o: CookieOptions): Effect.Effect
 }
 
 /** One request's services and what they add to its response. */
-export const requestServices = (request: globalThis.Request) => {
+export const requestServices = (
+  request: globalThis.Request,
+  dispatch: (request: globalThis.Request) => Promise<Response> = () =>
+    Promise.reject(new Error('Dispatch is served by start')),
+) => {
   let feedback: { method: string; value: FormFeedback } | undefined
   const values = parse(request.headers.get('cookie'))
   const setCookies = new Map<string, string>()
@@ -184,6 +196,7 @@ export const requestServices = (request: globalThis.Request) => {
         Context.add(FormReturn, (method) => (feedback?.method === method ? feedback.value : undefined)),
         Context.add(ResponseStatus, { set: setStatus }),
         Context.add(After, { add: (run) => void later.push(run) }),
+        Context.add(Dispatch, dispatch),
       ),
     ),
     /** Starts the `after` work, on a later turn than the one the response is returned on. */

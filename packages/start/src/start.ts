@@ -724,7 +724,7 @@ export const start = <const T extends RouteTable, RP = never>(options: StartOpti
     // An RPC File's Form feedback is known only once the app is loaded.
     privatePage ||= pathname.startsWith(formPrefix) && returns.has(pathname.slice(formPrefix.length))
     const router = (options.router as Router | undefined) ?? app.router
-    const services = requestServices(request)
+    const services = requestServices(request, (inner) => fetch(inner))
     const middleware = options.middleware ?? app.middleware
     // A rewrite routes another path on this origin; the request keeps its method, headers and body.
     const rerouted = (req: globalThis.Request, to: string) => {

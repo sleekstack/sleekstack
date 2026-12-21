@@ -207,7 +207,7 @@ The [capability map](specs/capability-map.md) holds each item's Conduit acceptan
 | 12.7 | `api-filters` | Declared filter, search and ordering fields on a Collection Controller | 12.6 | done: [044](specs/044-api-filters/quickstart.md#verification-record) |
 | 12.8 | `api-actions` | `PATCH`, extra actions, one declaration for an Action Set's routes, Rate limits per action | None | done: [045](specs/045-api-actions/quickstart.md#verification-record) |
 | 12.9 | `nested-writes` | Related rows validated and saved with their parent | 12.5, 12.8 | done: [046](specs/046-nested-writes/quickstart.md#verification-record) |
-| 12.10 | `api-docs` | Authentication schemes, and sending a request from the reference | None | partly done: [047](specs/047-api-docs/quickstart.md#verification-record), authentication schemes; sending a request from the reader remains |
+| 12.10 | `api-docs` | Authentication schemes, and sending a request from the reference | None | done: [047](specs/047-api-docs/quickstart.md#verification-record) |
 | 12.11 | `auth-accounts` | Account fields, roles with stored grants, opt-in password rules, rehashing | 12.3 | done: [048](specs/048-auth-accounts/quickstart.md#verification-record) |
 | 12.12 | `cli-tools` | An app's own commands, a shell, export and load of rows | 12.11 | done: [049](specs/049-cli-tools/quickstart.md#verification-record) |
 | 12.13 | `admin` | Generated lists, forms and bulk actions over chosen Models | 12.5, 12.7, 12.8, 12.11 | done: [050](specs/050-admin/quickstart.md#verification-record) |

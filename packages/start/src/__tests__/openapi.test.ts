@@ -1,7 +1,8 @@
 import { Effect, Schema } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
 import type { ControllerEntry } from '../app'
-import { openApiOf, openApiViewer, type OpenApiOptions } from '../openapi'
+import { openApiOf, openApiSend, openApiViewer, type OpenApiOptions } from '../openapi'
+import { Dispatch, Request } from '../services'
 
 vi.mock('../discovered', () => ({
   get default() {
@@ -182,7 +183,8 @@ describe('openApiOf', () => {
     })
     const html = await viewer(options)
     expect(html).toContain('<h3>Answer</h3><pre>')
-    expect(html).toContain('<code>GET /healthz</code></h2>\n</section>')
+    expect(html).toContain('<code>GET /healthz</code></h2>\n<form method="post"><h3>Send</h3>')
+    expect(html.split('<code>GET /healthz</code>')[1]!.split('</section>')[0]).not.toContain('<h3>Answer')
     expect(html).not.toMatch(/<script|An error, as the Controller maps it/)
   })
 
@@ -212,5 +214,46 @@ describe('openApiOf', () => {
     const put = doc.paths['/api/articles/{slug}']!.put as any
     expect(put.requestBody.content['application/json'].schema.required).toEqual(['article'])
     expect(put.responses['200'].content).toBeUndefined()
+  })
+
+  it("sends a reader form's request through the app, with the token in the scheme's header", async () => {
+    discovered = controllers
+    const secured = {
+      ...options,
+      security: { name: 'Token', scheme: { type: 'apiKey', in: 'header', name: 'Authorization' } },
+    } satisfies OpenApiOptions
+    const seen: Array<globalThis.Request> = []
+    const form = new URLSearchParams({
+      operation: 'PUT /api/articles/{slug}',
+      'path.slug': 'a b',
+      query: 'lang=de',
+      body: '{"article":{"title":"T"}}',
+      token: 'Token abc',
+    })
+    const response = await Effect.runPromise(
+      openApiSend(secured).pipe(
+        Effect.provideService(
+          Request,
+          new globalThis.Request('http://x.test/api/docs', { method: 'POST', body: form }),
+        ),
+        Effect.provideService(Dispatch, async (request) => {
+          seen.push(request)
+          return new Response('{"article":{"slug":"a-b"}}', { status: 200 })
+        }),
+      ),
+    )
+    const [sent] = seen
+    expect([sent!.method, sent!.url, sent!.headers.get('authorization'), await sent!.text()]).toEqual([
+      'PUT',
+      'http://x.test/api/articles/a%20b?lang=de',
+      'Token abc',
+      '{"article":{"title":"T"}}',
+    ])
+    expect(response.headers.get('cache-control')).toBe('private, no-store')
+    const html = await response.text()
+    expect(html.split('<code>PUT /api/articles/{slug}</code>')[1]!.split('</section>')[0]).toContain(
+      '<h3>Answered 200</h3><pre>{&quot;article&quot;:{&quot;slug&quot;:&quot;a-b&quot;}}</pre>',
+    )
+    expect(html).toContain('<label>Authorization header <input name="token" autocomplete="off"></label>')
   })
 })

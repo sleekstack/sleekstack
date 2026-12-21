@@ -27,7 +27,15 @@ export type {
   RpcWrap,
   Wrap,
 } from './app'
-export { type OpenApiDocument, type OpenApiOptions, openApi, openApiJson, openApiOf, openApiViewer } from './openapi'
+export {
+  type OpenApiDocument,
+  type OpenApiOptions,
+  openApi,
+  openApiJson,
+  openApiOf,
+  openApiSend,
+  openApiViewer,
+} from './openapi'
 export { serviceLayer } from './rpc'
 export type { GeneratedMethods, GeneratedServiceShape } from './rpc'
 export {
@@ -50,6 +58,7 @@ export {
   InvalidCookie,
   InvalidStatus,
   Request,
+  Dispatch,
   ResponseStatus,
 } from './services'
 export type { CookieJar, CookieOptions, RequestServices } from './services'

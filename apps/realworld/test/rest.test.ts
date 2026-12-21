@@ -140,6 +140,33 @@ it('serves favoriting as an action of the articles Action Set, and PATCH as a pa
   expect(doc.paths['/api/articles/{slug}']).toHaveProperty('patch')
 })
 
+it('sends a request from the reader, with or without a token', async () => {
+  const token = await register('sender')
+  const send = async (fields: Record<string, string>) => {
+    const res = await app.fetch(
+      new Request('http://conduit.test/api/docs', {
+        method: 'POST',
+        headers: { origin: 'http://conduit.test', 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams(fields),
+      }),
+    )
+    const html = await res.text()
+    return html.split(`<code>${fields.operation}</code>`)[1]!.split('</section>')[0]!
+  }
+  expect(await send({ operation: 'GET /api/user', token: `Token ${token}` })).toContain('<h3>Answered 200</h3>')
+  expect(await send({ operation: 'GET /api/user', token: `Token ${token}` })).toContain(
+    '&quot;username&quot;:&quot;sender&quot;',
+  )
+  expect(await send({ operation: 'GET /api/user' })).toContain('<h3>Answered 401</h3>')
+  const created = await send({
+    operation: 'POST /api/articles',
+    token: `Token ${token}`,
+    body: JSON.stringify({ article: { title: 'Sent from the docs', description: 'd', body: 'b' } }),
+  })
+  expect(created).toContain('<h3>Answered 201</h3>')
+  expect((await api('GET', 'articles/sent-from-the-docs')).status).toBe(200)
+})
+
 it('resolves every local $ref in the Conduit OpenAPI document', async () => {
   const { status, body: doc } = await api('GET', 'openapi.json')
   expect(status).toBe(200)

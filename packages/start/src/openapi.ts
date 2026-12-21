@@ -1,6 +1,7 @@
 import { Effect, Schema } from 'effect'
 import type { ControllerEntry, ControllerMethodEntry } from './app'
 import type { Method } from './controller'
+import { Dispatch, Request } from './services'
 import { discover } from './start'
 
 /** The options of `openApi`. */
@@ -209,45 +210,112 @@ export const openApiJson = (options: OpenApiOptions): Effect.Effect<Response> =>
 const escape = (s: string) =>
   s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 
-/**
- * `openApi` as a page people read: each operation with its parameters, body and answer Schemas. Rendered on the server
- * with no script or inline style, so it works under the app's Content Security Policy.
- */
-export const openApiViewer = (options: OpenApiOptions): Effect.Effect<Response> =>
-  Effect.map(openApi(options), (doc) => {
-    const pre = (value: unknown) => `<pre>${escape(JSON.stringify(value, null, 2))}</pre>`
-    const operations = Object.entries(doc.paths).flatMap(([path, methods]) =>
-      Object.entries(methods).map(([method, op]) => {
-        const o = op as {
-          summary?: string
-          parameters: unknown[]
-          requestBody?: { content: Record<string, { schema: unknown }> }
-          responses: Record<string, ResponseInfo>
-          security?: ReadonlyArray<Record<string, unknown>>
-        }
-        const answer = o.responses['200']!.content?.['application/json'].schema
-        const answers = o.responses.default
-          ? answer
-            ? `<h3>Answer</h3>${pre(answer)}`
-            : ''
-          : Object.entries(o.responses)
-              .map(
-                ([status, response]) =>
-                  `<h3>${escape(status)}</h3><p>${escape(response.description)}</p>${response.content ? pre(response.content['application/json'].schema) : ''}`,
-              )
-              .join('')
-        return `<section id="${escape(`${method}-${path}`)}"><h2><code>${method.toUpperCase()} ${escape(path)}</code></h2>
-${o.summary ? `<p>${escape(o.summary)}</p>` : ''}${o.security ? `<p><strong>Needs ${escape(Object.keys(o.security[0]!).join(', '))}.</strong></p>` : ''}${o.parameters.length ? `<h3>Parameters</h3>${pre(o.parameters)}` : ''}${o.requestBody ? `<h3>Body</h3>${pre(o.requestBody.content['application/json']!.schema)}` : ''}${answers}</section>`
-      }),
-    )
-    const schemes = doc.components.securitySchemes
-      ? `<section id="security"><h2>Authentication</h2>${pre(doc.components.securitySchemes)}</section>`
-      : ''
-    const components = Object.keys(doc.components.schemas).length
-      ? `<section id="schemas"><h2>Schemas</h2>${pre(doc.components.schemas)}</section>`
-      : ''
-    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escape(doc.info.title)}</title></head>
+/** An answer the reader sent for one operation, shown beside it. */
+interface Sent {
+  readonly operation: string
+  readonly status: number
+  readonly body: string
+}
+
+const SENDABLE = new Set(['get', 'post', 'put', 'patch', 'delete'])
+
+const render = (doc: OpenApiDocument, sent?: Sent) => {
+  const scheme = Object.values(doc.components.securitySchemes ?? {})[0] as
+    { readonly type?: string; readonly in?: string; readonly name?: string } | undefined
+  const tokenHeader = scheme?.type === 'apiKey' && scheme.in === 'header' ? scheme.name : undefined
+  const pre = (value: unknown) => `<pre>${escape(JSON.stringify(value, null, 2))}</pre>`
+  const operations = Object.entries(doc.paths).flatMap(([path, methods]) =>
+    Object.entries(methods).map(([method, op]) => {
+      const o = op as {
+        summary?: string
+        parameters: unknown[]
+        requestBody?: { content: Record<string, { schema: unknown }> }
+        responses: Record<string, ResponseInfo>
+        security?: ReadonlyArray<Record<string, unknown>>
+      }
+      const answer = o.responses['200']!.content?.['application/json'].schema
+      const answers = o.responses.default
+        ? answer
+          ? `<h3>Answer</h3>${pre(answer)}`
+          : ''
+        : Object.entries(o.responses)
+            .map(
+              ([status, response]) =>
+                `<h3>${escape(status)}</h3><p>${escape(response.description)}</p>${response.content ? pre(response.content['application/json'].schema) : ''}`,
+            )
+            .join('')
+      const operation = `${method.toUpperCase()} ${path}`
+      const pathParams = (o.parameters as ReadonlyArray<{ readonly name: string; readonly in: string }>).filter(
+        (p) => p.in === 'path',
+      )
+      const send = SENDABLE.has(method)
+        ? `<form method="post"><h3>Send</h3><input type="hidden" name="operation" value="${escape(operation)}">` +
+          pathParams
+            .map((p) => `<p><label>${escape(p.name)} <input name="path.${escape(p.name)}" required></label></p>`)
+            .join('') +
+          `<p><label>Query <input name="query" placeholder="limit=10&amp;offset=0"></label></p>` +
+          (o.requestBody ? `<p><label>Body <textarea name="body" rows="6"></textarea></label></p>` : '') +
+          (tokenHeader
+            ? `<p><label>${escape(tokenHeader)} header <input name="token" autocomplete="off"></label></p>`
+            : '') +
+          `<button>Send</button></form>`
+        : ''
+      const shown =
+        sent?.operation === operation ? `<h3>Answered ${sent.status}</h3><pre>${escape(sent.body)}</pre>` : ''
+      return `<section id="${escape(`${method}-${path}`)}"><h2><code>${escape(operation)}</code></h2>
+${o.summary ? `<p>${escape(o.summary)}</p>` : ''}${o.security ? `<p><strong>Needs ${escape(Object.keys(o.security[0]!).join(', '))}.</strong></p>` : ''}${o.parameters.length ? `<h3>Parameters</h3>${pre(o.parameters)}` : ''}${o.requestBody ? `<h3>Body</h3>${pre(o.requestBody.content['application/json']!.schema)}` : ''}${answers}${send}${shown}</section>`
+    }),
+  )
+  const schemes = doc.components.securitySchemes
+    ? `<section id="security"><h2>Authentication</h2>${pre(doc.components.securitySchemes)}</section>`
+    : ''
+  const components = Object.keys(doc.components.schemas).length
+    ? `<section id="schemas"><h2>Schemas</h2>${pre(doc.components.schemas)}</section>`
+    : ''
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escape(doc.info.title)}</title></head>
 <body><main><h1>${escape(doc.info.title)} <small>${escape(doc.info.version)}</small></h1>${doc.info.description ? `<p>${escape(doc.info.description)}</p>` : ''}
 ${schemes}${operations.join('\n')}${components}</main></body></html>`
-    return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } })
+  return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } })
+}
+
+/**
+ * `openApi` as a page people read: each operation with its parameters, body and answer Schemas, and a form that sends a
+ * request to it through the app (`openApiSend` answers the form). Rendered on the server with no script or inline style,
+ * so it works under the app's Content Security Policy.
+ */
+export const openApiViewer = (options: OpenApiOptions): Effect.Effect<Response> =>
+  Effect.map(openApi(options), (doc) => render(doc))
+
+/**
+ * Answers a reader form: sends its request through the app with `Dispatch`, the token in the security scheme's header,
+ * and shows the reader again with the status and body beside the operation. Serve it as the reader's `POST`.
+ */
+export const openApiSend = (options: OpenApiOptions): Effect.Effect<Response, never, Request | Dispatch> =>
+  Effect.gen(function* () {
+    const doc = yield* openApi(options)
+    const request = yield* Request
+    const dispatch = yield* Dispatch
+    const form = yield* Effect.promise(() => request.formData().catch(() => new FormData()))
+    const field = (name: string) => {
+      const value = form.get(name)
+      return typeof value === 'string' ? value : ''
+    }
+    const operation = field('operation')
+    const [method = '', path = ''] = operation.split(' ')
+    const op = (doc.paths[path] as Record<string, unknown> | undefined)?.[method.toLowerCase()]
+    if (!op || !SENDABLE.has(method.toLowerCase())) return render(doc)
+    const filled = path.replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(field(`path.${name}`)))
+    const query = field('query').replace(/^\?/, '')
+    const target = new URL(`${filled}${query ? `?${query}` : ''}`, request.url)
+    const headers = new Headers({ origin: target.origin, accept: 'application/json' })
+    const scheme = options.security?.scheme as { type?: string; in?: string; name?: string } | undefined
+    const token = field('token').trim()
+    if (token && scheme?.type === 'apiKey' && scheme.in === 'header' && scheme.name) headers.set(scheme.name, token)
+    const body = method === 'GET' || method === 'DELETE' ? undefined : field('body').trim() || undefined
+    if (body) headers.set('content-type', 'application/json')
+    const answer = yield* Effect.promise(() => dispatch(new globalThis.Request(target, { method, headers, body })))
+    const text = yield* Effect.promise(() => answer.text())
+    const response = render(doc, { operation, status: answer.status, body: text.slice(0, 64 * 1024) })
+    response.headers.set('cache-control', 'private, no-store')
+    return response
   })
