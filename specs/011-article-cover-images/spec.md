@@ -6,7 +6,7 @@
 **Input**: Roadmap 6.3 (extends 1.14 and 2.9). Let Conduit authors manage an optional cover in the editor without exposing unpublished changes.
 **Dependencies**: Roadmap 6.2 (spec 010) for multipart Uploads.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Publish an article with or without a cover (Priority: P1)
 
@@ -58,7 +58,7 @@ As an author, I want a successful change to retire the old picture without losin
 - A title change can change the slug. The published cover follows the article. An old editor cannot recreate a deleted article by saving a cover.
 - A Shared page refreshed before publication still shows the old cover. After publication it must not serve a stale reference. Check both accounts and a signed-out visitor before and after refresh.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -75,7 +75,7 @@ As an author, I want a successful change to retire the old picture without losin
 - **Article cover**: The optional published image associated with an article, independent of its title or slug.
 - **Saved draft**: The author's private choice to keep, replace or remove a cover for one editor target.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 

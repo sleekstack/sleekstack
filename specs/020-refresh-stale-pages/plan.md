@@ -32,13 +32,13 @@ Let signed-out visitors read Home and tag feeds for up to 30 seconds after the e
 
 ## Constitution Check
 
-| Principle | Pre-research | Post-design |
-| --- | --- | --- |
-| I | Pass: Conduit needs a readable Global Feed during refresh. | Pass: opt in through server.ts and test counts and publication in page-cache.test.ts. |
-| II | Pass: start owns response policy; Cache owns tag invalidation. | Pass: one structural store protocol, no second cache or import boundary. |
-| III | Pass: preserve typed Loader and request Effects. | Pass: typed claim and commit outcomes, Schema decode on read. No RPC or Controller input change. |
-| IV | Pass: no external coordinator. | Pass: test identical generation and ownership behavior in memory and SQLite. |
-| V | Pass: Sessions must never enter reuse. | Pass: clean GET, final private headers, conditional commit and two-account tests in both orders. |
+| Principle | Pre-research                                                   | Post-design                                                                                      |
+| --------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| I         | Pass: Conduit needs a readable Global Feed during refresh.     | Pass: opt in through server.ts and test counts and publication in page-cache.test.ts.            |
+| II        | Pass: start owns response policy; Cache owns tag invalidation. | Pass: one structural store protocol, no second cache or import boundary.                         |
+| III       | Pass: preserve typed Loader and request Effects.               | Pass: typed claim and commit outcomes, Schema decode on read. No RPC or Controller input change. |
+| IV        | Pass: no external coordinator.                                 | Pass: test identical generation and ownership behavior in memory and SQLite.                     |
+| V         | Pass: Sessions must never enter reuse.                         | Pass: clean GET, final private headers, conditional commit and two-account tests in both orders. |
 
 ## Project Structure
 

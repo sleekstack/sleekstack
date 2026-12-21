@@ -6,7 +6,7 @@
 **Input**: Roadmap 8.5. Publish selected public pages as a snapshot that needs no running Conduit server.
 **Dependencies**: 8.2 (localized prerendering). Extends 2.7 and 2.15.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Read the snapshot on a file host (Priority: P1)
 
@@ -53,7 +53,7 @@ As a Conduit reader, I want my account and favorites to stay private when other 
 - Report a missing required asset against the affected page. Do not mark the page complete.
 - An explicit invalidation cannot change files already distributed. A new export must not reuse the invalidated copy.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -69,7 +69,7 @@ As a Conduit reader, I want my account and favorites to stay private when other 
 
 - Snapshot: the fixed set of public pages and assets released together. The export report records the outcome for each selection.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 

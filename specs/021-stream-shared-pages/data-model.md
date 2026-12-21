@@ -21,15 +21,15 @@ Each attempt belongs to one request. Release the reader and buffer on every term
 
 ## Delivery transitions
 
-| State | Event | Next state |
-| --- | --- | --- |
-| Resolving | Missing or redirect before shell | Live 404 or redirect, no storage |
-| Resolving | Eligible shell ready | Delivering; send immediately |
-| Delivering | More bytes | Forward once and append once |
-| Delivering | Late missing | Replace fallback, retain sent status, exclude |
-| Delivering | Error, cancellation, navigation or private output | Discard; cancel upstream on disconnect |
-| Delivering | Clean EOF and complete outcome | Compare captured revision and commit before closing the consumer stream |
-| Committing | Revision changed | Discard this attempt, preserve newer copy |
-| Committing | Stored | Start 020 deadlines at completion |
+| State      | Event                                             | Next state                                                              |
+| ---------- | ------------------------------------------------- | ----------------------------------------------------------------------- |
+| Resolving  | Missing or redirect before shell                  | Live 404 or redirect, no storage                                        |
+| Resolving  | Eligible shell ready                              | Delivering; send immediately                                            |
+| Delivering | More bytes                                        | Forward once and append once                                            |
+| Delivering | Late missing                                      | Replace fallback, retain sent status, exclude                           |
+| Delivering | Error, cancellation, navigation or private output | Discard; cancel upstream on disconnect                                  |
+| Delivering | Clean EOF and complete outcome                    | Compare captured revision and commit before closing the consumer stream |
+| Committing | Revision changed                                  | Discard this attempt, preserve newer copy                               |
+| Committing | Stored                                            | Start 020 deadlines at completion                                       |
 
 Another cold reader can have a separate attempt. Only the first successful conditional commit for a revision wins. A failed attempt never deletes a successful one. No new persistent fields beyond 020.

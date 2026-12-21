@@ -6,7 +6,7 @@
 **Input**: Roadmap 7.2. Let Conduit operators resize linked avatars from approved public sources without giving profile owners unrestricted network access.
 **Dependencies**: None. This extends the existing avatar behavior from 2.9.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Opt in to smaller linked avatars (Priority: P1)
 
@@ -55,7 +55,7 @@ As a reader, I want to keep reading articles even when a linked picture cannot l
 - Refuse local, loopback, link-local and other non-public addresses in either address family, including mixed or changed address results. Never connect to an unchecked address.
 - Missing or incorrect length information does not exempt a picture from limits. Reject invalid pictures and redirect loops. A redirect never restarts the time allowance.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -71,7 +71,7 @@ As a reader, I want to keep reading articles even when a linked picture cannot l
 - **Linked avatar**: A profile picture identified by an external address rather than an upload.
 - **Approved origin**: A provider address the operator permits, subject to destination and resource checks.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 

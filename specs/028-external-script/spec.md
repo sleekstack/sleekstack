@@ -6,7 +6,7 @@
 **Input**: Roadmap 9.4. Load a needed third-party script without delaying or breaking reading.
 **Start condition**: Conduit needs a specific external script. No script, source or provider has been chosen.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Read before the script loads (Priority: P1)
 
@@ -39,7 +39,7 @@ As a reader, I want to keep using Conduit when the external script is unavailabl
 - If the first eligible page opens after document load, start once on that visit. Leaving before load must not start a script on an ineligible page.
 - A full reload creates a new document with its own limit. Repeated visits after failure must not trigger repeated downloads.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -54,7 +54,7 @@ As a reader, I want to keep using Conduit when the external script is unavailabl
 - Eligible page: a page that needs the eventual script for its stated purpose.
 - Document: one full page load including subsequent in-app visits up to the next full load.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 

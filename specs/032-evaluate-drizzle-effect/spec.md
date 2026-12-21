@@ -5,7 +5,7 @@
 **Status**: Draft for evaluation
 **Input**: [Roadmap 10.1](../../ROADMAP.md#phase-10-server-orm-and-client-collections). Decide whether Drizzle can share the existing Db safely.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Compare article results (Priority: P1)
 
@@ -39,7 +39,7 @@ As an author, I want a failed publication to leave neither a partial article nor
 - Reverse the write order to expose a write that escapes the shared transaction.
 - Missing evidence for one database is inconclusive, not approval.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -53,7 +53,7 @@ As an author, I want a failed publication to leave neither a partial article nor
 - **Article**: The author, article fields and tags compared across reads.
 - **Decision record**: The evidence and verdict that govern the three dependent items.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 

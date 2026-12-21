@@ -222,6 +222,14 @@ _Avoid_: Table, Schema file, entity, Record Type (the browser's)
 A write check on one supplied Model field value, with a message for a rejected value. It does not change the read Schema or the database column.
 _Avoid_: Database constraint, read check
 
+**Index**:
+A named index of a Model's table, declared in the Model's `indexes` with its fields and directions, unique or not. `sleekstack make:migration` writes it, and adds one for each foreign key no other index or the primary key starts with.
+_Avoid_: Key (for a non-unique index)
+
+**Check**:
+A named SQL expression over a Model's columns, declared in its `checks`, that the database enforces on every row. Unlike a field rule, it holds for every write, own queries included.
+_Avoid_: Constraint (too broad), rule (a field rule checks app writes only)
+
 **Repository**:
 `class Xs extends Repository<Xs, Tables>()(X)` from `@sleekstack/model/server`: a Model's queries as a Service over `Db` (`yield* ArticleRepository`, provided by its Layer File), in a module's server-only `services`. Its default operations (`all`, `filter`, `get`, `count`, `create`, `createMany`, `upsert`, `increment`, `update`, `delete`) act on the Model's table, filter by equal values or conditions, and return Model instances; its own methods add the Kysely queries they cannot write, keeping SQL expressions and query-specific atomic changes on the server. Services map its rows to a Record Type and set authorization, business rules and the transaction scope across Repositories.
 _Avoid_: Manager, query object, Server Model

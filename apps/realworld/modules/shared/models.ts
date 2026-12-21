@@ -27,7 +27,7 @@ export class FollowModel extends Model<FollowModel>()(
     followerId: field.foreignKey(UserModel, { onDelete: 'cascade' }),
     followedId: field.foreignKey(UserModel, { onDelete: 'cascade' }),
   },
-  { primaryKey: ['followerId', 'followedId'] },
+  { primaryKey: ['followerId', 'followedId'], checks: { follows_check: 'follower_id <> followed_id' } },
 ) {}
 
 /** The storage key of the cover image `id`. */
@@ -61,7 +61,19 @@ export class ArticleModel extends Model<ArticleModel>()(
     coverWidth: field.integer({ null: true }),
     coverHeight: field.integer({ null: true }),
   },
-  { computed: { coverUrl: Schema.optional(Schema.String), coverDimensions: Schema.optional(coverDimensions) } },
+  {
+    computed: { coverUrl: Schema.optional(Schema.String), coverDimensions: Schema.optional(coverDimensions) },
+    // The home feed pages newest first; an author's page filters by author.
+    indexes: {
+      articles_feed: {
+        fields: [
+          ['createdAt', 'desc'],
+          ['id', 'desc'],
+        ],
+      },
+      articles_author: { fields: ['authorId'] },
+    },
+  },
 ) {
   /** The cover's size, once it is known: a page reserves its box before the image loads. */
   get coverDimensions() {

@@ -204,8 +204,8 @@ export interface Repository<M extends Model, DB = any> {
     options?: { readonly onConflict?: 'ignore' },
   ): Effect.Effect<ReadonlyArray<M['Type']>, SqlError>
   /**
-   * Inserts the row, checked by `M.insert`, or, when it conflicts on `conflict` (the primary key's fields, or one unique
-   * field), sets `update` (by default every given field outside `conflict`) on the stored row. Returns it as stored.
+   * Inserts the row, checked by `M.insert`, or, when it conflicts on `conflict` (the primary key's fields, one unique
+   * field or a unique index's fields), sets `update` (by default every given field outside `conflict`) on the stored row. Returns it as stored.
    */
   upsert(
     values: Insertable<Row<M>>,
@@ -486,10 +486,17 @@ export const Repository =
         options: { readonly conflict: ReadonlyArray<string>; readonly update?: ReadonlyArray<string> },
       ) {
         const { conflict } = options
-        const key = new Set<string>(model.primaryKey)
-        const isKey = conflict.length === key.size && conflict.every((name) => key.has(name))
-        if (!isKey && !(conflict.length === 1 && columnOf(conflict[0]!).unique))
-          throw new Error(`${model.table}: an upsert conflicts on the primary key or one unique field`)
+        const sameSet = (fields: ReadonlyArray<string>) =>
+          conflict.length === fields.length && conflict.every((name) => fields.includes(name))
+        const uniqueIndexes = Object.values(model.indexes).filter((index) => index.unique)
+        const isTarget =
+          sameSet(model.primaryKey) ||
+          (conflict.length === 1 && columnOf(conflict[0]!).unique) ||
+          uniqueIndexes.some((index) =>
+            sameSet(index.fields.map((entry) => (typeof entry === 'string' ? entry : entry[0]))),
+          )
+        if (!isTarget)
+          throw new Error(`${model.table}: an upsert conflicts on the primary key, a unique field or a unique index`)
         const row = yield* check(model.insert, values)
         const update = options.update ?? Object.keys(row).filter((name) => !conflict.includes(name))
         for (const name of update)

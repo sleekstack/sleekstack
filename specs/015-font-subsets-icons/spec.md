@@ -6,7 +6,7 @@
 **Input**: Roadmap 7.3. Keep German text readable while Conduit's fonts load and supply correctly sized home-screen icons from the existing site icon.
 **Dependencies**: None. The existing self-hosted fonts and Site files from 2.10 and 2.11 provide the starting point.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Read German text while fonts load (Priority: P1)
 
@@ -41,7 +41,7 @@ As a reader, I want to recognize Conduit by the same site icon when I save a sho
 - Check regular and bold text separately. A subset for one weight must not change another weight's coverage or fallback measurements.
 - Repeated requests for one icon size produce one link. A missing source or unreadable output must not result in a successful build advertising a broken icon.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -57,7 +57,7 @@ As a reader, I want to recognize Conduit by the same site icon when I save a sho
 - **Fallback face**: An installed face adjusted to match the self-hosted family's measurements while it loads.
 - **Touch icon**: A square image of the site icon for a saved shortcut.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 

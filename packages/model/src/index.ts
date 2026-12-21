@@ -250,6 +250,16 @@ export interface ModelStatics<
   readonly update: Schema.Struct<UpdateSchemas<F>>
   /** Each computed field's Schema, by name: a getter of the class computes it from the row. */
   readonly computed: C
+  /** The table's declared indexes by name; `make:migration` also indexes each foreign key. */
+  readonly indexes: Readonly<Record<string, Index<keyof F & string>>>
+  /** The table's database checks by name: SQL expressions over its columns. */
+  readonly checks: Readonly<Record<string, string>>
+}
+
+/** A named index of a Model's table: its fields, each ascending unless paired with `'desc'`, and whether it is unique. */
+export interface Index<Name extends string = string> {
+  readonly fields: ReadonlyArray<Name | readonly [Name, 'asc' | 'desc']>
+  readonly unique?: boolean
 }
 
 /** A Model class: the `Schema.Class` of its row, each field's value by its name, with its {@link ModelStatics}. */
@@ -271,6 +281,8 @@ export type ModelClass<Self, Table extends string, F extends Fields, C extends S
  * its row, so a Repository decodes each row into an instance. A generator method of the class runs as an Effect, as a
  * Service's does (`yield* note.render()`), and so does a `super` call to one. Its primary key is the `id()` field, or
  * `options.primaryKey` for a table without one. The fields are camelCase; each column is its snake_case name.
+ * `options.indexes` names the table's indexes and `options.checks` its database checks, SQL over column names; neither
+ * changes the Model's Schemas, and `sleekstack make:migration` writes both.
  *
  * Model methods are the class's own: a getter is a computed field, and `options.computed` gives each one a
  * Schema, so a Serializer may pick it as it picks a field. It reads the row's fields only through `this`, so a
@@ -302,7 +314,12 @@ export const Model =
   <const Table extends string, const F extends Fields, const C extends Schema.Struct.Fields = {}>(
     table: Table,
     fields: F,
-    options?: { readonly primaryKey?: ReadonlyArray<keyof F & string>; readonly computed?: C },
+    options?: {
+      readonly primaryKey?: ReadonlyArray<keyof F & string>
+      readonly computed?: C
+      readonly indexes?: Readonly<Record<string, Index<keyof F & string>>>
+      readonly checks?: Readonly<Record<string, string>>
+    },
   ): ModelClass<Self, Table, F, C> => {
     const schemas: Record<string, Schema.Top> = {}
     const insert: Record<string, Schema.Top> = {}
@@ -319,6 +336,17 @@ export const Model =
     for (const name of Object.keys(computed))
       if (Object.hasOwn(fields, name)) throw new Error(`Computed field "${table}.${name}" shadows a field`)
     const identity = Object.keys(fields).filter((name) => fields[name]!.column.identity)
+    const indexes = options?.indexes ?? {}
+    const checks = options?.checks ?? {}
+    for (const [name, index] of Object.entries(indexes)) {
+      if (!index.fields.length) throw new Error(`Index "${table}.${name}" needs a field`)
+      for (const entry of index.fields) {
+        const field = typeof entry === 'string' ? entry : entry[0]
+        if (!Object.hasOwn(fields, field)) throw new Error(`Index "${table}.${name}" names no field "${field}"`)
+      }
+    }
+    for (const name of Object.keys(checks))
+      if (Object.hasOwn(indexes, name)) throw new Error(`"${table}.${name}" names both an index and a check`)
     const base: { prototype: object } = Schema.Class<Self>(table)(schemas) as never
     // A Schema.Class is subclassed once, by the app's class, so the generator methods are turned into Effects by a class
     // put under the base (its `super()` finds it), when an instance of the app's class is first made or decoded.
@@ -339,6 +367,8 @@ export const Model =
       insert: Schema.Struct(insert),
       update: Schema.Struct(update),
       computed,
+      indexes,
+      checks,
     }) as never
   }
 

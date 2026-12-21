@@ -6,7 +6,7 @@
 **Input**: Roadmap 6.2 (extends 1.14 and 2.8). Let Conduit members change their avatar with or without JavaScript under the same Upload rules as Controllers.
 **Dependencies**: Roadmap 6.1 (spec 009) for field errors after redirect.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Change my picture from Settings (Priority: P1)
 
@@ -56,7 +56,7 @@ As a member, I want only authorized changes to my picture and a separate allowan
 - A rejected type counts toward the signed-in member's allowance. Changing paths cannot reset the count.
 - On replacement, remove only the member's superseded upload after success. Never delete a linked picture or another member's file.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -73,7 +73,7 @@ As a member, I want only authorized changes to my picture and a separate allowan
 - **Avatar**: The member's current profile picture, distinct from a proposed replacement.
 - **Rate limit**: One member's attempt count and reset time across submission paths.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 

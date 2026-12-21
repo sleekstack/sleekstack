@@ -6,7 +6,7 @@
 **Input**: Roadmap 9.6. Keep required work after a successful response even if Conduit stops before processing it.
 **Start condition**: A task must survive a crash. No new task has been designated as durable.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Know that accepted work survives (Priority: P1)
 
@@ -39,7 +39,7 @@ As a recipient, I want a single inbox entry even if the Worker tries again.
 - Two distinct comments with identical text must produce two entries. A repeated attempt for the same comment must not add another.
 - If attempts run out, report the failed Job to the operator without claiming delivery. A failed best-effort article view count must not change the article response.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -54,7 +54,7 @@ As a recipient, I want a single inbox entry even if the Worker tries again.
 - Job: a unit of required work that a Worker can resume after interruption.
 - Intended result: in this test, one inbox Notification for one comment and one author, independent of attempt count.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 

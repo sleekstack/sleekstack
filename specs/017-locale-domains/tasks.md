@@ -8,17 +8,17 @@ Repository-relative paths. Write the package and realworld tests first. Confirm 
 
 **Dependencies**: 7.5 requires 005 (5.5 host conditions), 016 (7.4 entry rules) and 018 (8.1 trusted public values). Block implementation until all three contracts are available. 019 is not required.
 
-- [X] T001 Verify 005 host rules in `packages/start/src/rules.ts` and the 016 and 018 contracts in `apps/realworld/middleware.ts` and `apps/realworld/modules/shared/site.ts` before enabling mappings.
+- [x] T001 Verify 005 host rules in `packages/start/src/rules.ts` and the 016 and 018 contracts in `apps/realworld/middleware.ts` and `apps/realworld/modules/shared/site.ts` before enabling mappings.
 
 ## Phase 2: Foundational (Blocking Prerequisites)
 
 Complete these tasks before starting any story.
 
-- [X] T002 Test normalized collisions, partial mappings, conflicting pins and unknown authorities before assets in `packages/start/src/__tests__/node.test.ts`. In `packages/start/src/__tests__/start.test.ts` seed a legacy path-only entry and alternate identical paths on both hosts. Require separate HTML and Loader data, same-host hits, no legacy fallback, anonymous revalidation and zero store access for Sessions or unresolved addresses. Check final Session headers are private, no-store.
-- [X] T003 Test CLI wiring and rejection before listening in `packages/cli/src/__tests__/commands.test.ts` and browser import restrictions in `apps/realworld/test/architecture.test.ts`
-- [X] T004 Extend the deployment declaration with PUBLIC_CONDUIT_DE_URL and validate the immutable pair in `apps/realworld/modules/shared/site.ts` and `apps/realworld/modules/shared/services/config.ts` (`data-model.md` `Locale domain.supported language`) (`data-model.md` `Locale domain.normalized hostname`) (`data-model.md` `Locale domain.effective port`) (`data-model.md` `Locale domain.trusted public origin`)
-- [X] T005 Resolve allowed authorities before assets or rules, ignore forwarded values and refuse conflicting targets in `packages/start/src/node.ts` and `packages/start/src/start.ts`. Before enabling mappings, isolate all shared reads, writes and revalidation in `packages/start/src/pageCache.ts` by configured origin, locale, localized pathname and ordered search. Never fall back to path-only keys. Bypass unresolved tuples and Sessions before store resolution. Force private, no-store for Sessions. Use fresh anonymous services and accept only complete public 200 responses without Set-Cookie. (`data-model.md` `Resolved address.locale`) (`data-model.md` `Resolved address.neutral pathname`) (`data-model.md` `Resolved address.ordered search`) (`data-model.md` `Session.current host`) (`data-model.md` `Resolved address.configured origin`) (`data-model.md` `Resolved address.original request address`)
-- [X] T006 Require T002 isolation tests to pass after T005 before enabling domain mode. Pass the validated map through `apps/realworld/server.ts` and `packages/cli/src/commands.ts` instead of a single transport pin. Keep mappings disabled by default. (`data-model.md` `Locale domain.trusted public origin`)
+- [x] T002 Test normalized collisions, partial mappings, conflicting pins and unknown authorities before assets in `packages/start/src/__tests__/node.test.ts`. In `packages/start/src/__tests__/start.test.ts` seed a legacy path-only entry and alternate identical paths on both hosts. Require separate HTML and Loader data, same-host hits, no legacy fallback, anonymous revalidation and zero store access for Sessions or unresolved addresses. Check final Session headers are private, no-store.
+- [x] T003 Test CLI wiring and rejection before listening in `packages/cli/src/__tests__/commands.test.ts` and browser import restrictions in `apps/realworld/test/architecture.test.ts`
+- [x] T004 Extend the deployment declaration with PUBLIC_CONDUIT_DE_URL and validate the immutable pair in `apps/realworld/modules/shared/site.ts` and `apps/realworld/modules/shared/services/config.ts` (`data-model.md` `Locale domain.supported language`) (`data-model.md` `Locale domain.normalized hostname`) (`data-model.md` `Locale domain.effective port`) (`data-model.md` `Locale domain.trusted public origin`)
+- [x] T005 Resolve allowed authorities before assets or rules, ignore forwarded values and refuse conflicting targets in `packages/start/src/node.ts` and `packages/start/src/start.ts`. Before enabling mappings, isolate all shared reads, writes and revalidation in `packages/start/src/pageCache.ts` by configured origin, locale, localized pathname and ordered search. Never fall back to path-only keys. Bypass unresolved tuples and Sessions before store resolution. Force private, no-store for Sessions. Use fresh anonymous services and accept only complete public 200 responses without Set-Cookie. (`data-model.md` `Resolved address.locale`) (`data-model.md` `Resolved address.neutral pathname`) (`data-model.md` `Resolved address.ordered search`) (`data-model.md` `Session.current host`) (`data-model.md` `Resolved address.configured origin`) (`data-model.md` `Resolved address.original request address`)
+- [x] T006 Require T002 isolation tests to pass after T005 before enabling domain mode. Pass the validated map through `apps/realworld/server.ts` and `packages/cli/src/commands.ts` instead of a single transport pin. Keep mappings disabled by default. (`data-model.md` `Locale domain.trusted public origin`)
 
 ## Phase 3: User Story 1 - Follow a link in the intended language (Priority: P1) MVP
 
@@ -28,16 +28,16 @@ Complete these tasks before starting any story.
 
 ### Tests for User Story 1
 
-- [X] T007 [P] [US1] Test locale independent of Base and document navigation in `packages/router/src/__tests__/navigation.test.ts` and `packages/i18n/src/__tests__/i18n.test.ts`
-- [X] T008 [P] [US1] Create `apps/realworld/test/locale-domains.test.ts` for mapped article visits, unknown app.fetch authorities and query round trips
-- [X] T009 [P] [US1] Check built Node authority handling in `apps/realworld/test/build.test.ts` and browser Metadata in `apps/realworld/test/article.test.ts`
+- [x] T007 [P] [US1] Test locale independent of Base and document navigation in `packages/router/src/__tests__/navigation.test.ts` and `packages/i18n/src/__tests__/i18n.test.ts`
+- [x] T008 [P] [US1] Create `apps/realworld/test/locale-domains.test.ts` for mapped article visits, unknown app.fetch authorities and query round trips
+- [x] T009 [P] [US1] Check built Node authority handling in `apps/realworld/test/build.test.ts` and browser Metadata in `apps/realworld/test/article.test.ts`
 
 ### Implementation for User Story 1
 
-- [X] T010 [US1] Carry the mapped language through `packages/router/src/base.ts` and `packages/router/src/server.ts` and `packages/router/src/history.ts` with the existing segment fallback in `packages/i18n/src/i18n.ts` (`data-model.md` `Resolved address.locale`) (`data-model.md` `Resolved address.Base`)
-- [X] T011 [US1] Bind the same language at server render and hydration in `apps/realworld/middleware.ts` and `apps/realworld/main.tsx` and `apps/realworld/server.ts` ahead of preferences. (`data-model.md` `Resolved address.configured origin`) (`data-model.md` `Resolved address.locale`)
-- [X] T012 [US1] Build canonical and Open Graph links from the resolved site in `apps/realworld/app/article/[slug]/_metadata.ts` (`data-model.md` `Canonical URL.configured origin`) (`data-model.md` `Canonical URL.localized public pathname`) (`data-model.md` `Canonical URL.Article slug`)
-- [X] T013 [US1] Use an opposite-host hreflang link in mapped mode only in `apps/realworld/app/_footer.tsx` without passing credentials. (`data-model.md` `Resolved address.neutral pathname`) (`data-model.md` `Resolved address.ordered search`) (`data-model.md` `Session.destination cookies`)
+- [x] T010 [US1] Carry the mapped language through `packages/router/src/base.ts` and `packages/router/src/server.ts` and `packages/router/src/history.ts` with the existing segment fallback in `packages/i18n/src/i18n.ts` (`data-model.md` `Resolved address.locale`) (`data-model.md` `Resolved address.Base`)
+- [x] T011 [US1] Bind the same language at server render and hydration in `apps/realworld/middleware.ts` and `apps/realworld/main.tsx` and `apps/realworld/server.ts` ahead of preferences. (`data-model.md` `Resolved address.configured origin`) (`data-model.md` `Resolved address.locale`)
+- [x] T012 [US1] Build canonical and Open Graph links from the resolved site in `apps/realworld/app/article/[slug]/_metadata.ts` (`data-model.md` `Canonical URL.configured origin`) (`data-model.md` `Canonical URL.localized public pathname`) (`data-model.md` `Canonical URL.Article slug`)
+- [x] T013 [US1] Use an opposite-host hreflang link in mapped mode only in `apps/realworld/app/_footer.tsx` without passing credentials. (`data-model.md` `Resolved address.neutral pathname`) (`data-model.md` `Resolved address.ordered search`) (`data-model.md` `Session.destination cookies`)
 
 **Checkpoint**: Run the US1 tests and repeat the independent test without relying on data from another story.
 
@@ -49,14 +49,14 @@ Complete these tasks before starting any story.
 
 ### Tests for User Story 2
 
-- [X] T014 [P] [US2] Test early rejection, exact segment boundaries, redirect precedence and repeated query keys in `packages/start/src/__tests__/start.test.ts`
-- [X] T015 [P] [US2] Test both legacy requests, unsigned Settings, mapped German segment redirects and unmapped fallback in `apps/realworld/test/i18n.test.ts`
+- [x] T014 [P] [US2] Test early rejection, exact segment boundaries, redirect precedence and repeated query keys in `packages/start/src/__tests__/start.test.ts`
+- [x] T015 [P] [US2] Test both legacy requests, unsigned Settings, mapped German segment redirects and unmapped fallback in `apps/realworld/test/i18n.test.ts`
 
 ### Implementation for User Story 2
 
-- [X] T016 [US2] Normalize legacy German Page GET and HEAD addresses once after authority validation in `packages/start/src/start.ts` and reject repeated or unsafe segments. (`data-model.md` `Resolved address.neutral pathname`) (`data-model.md` `Resolved address.ordered search`) (`data-model.md` `Resolved address.configured origin`)
-- [X] T017 [US2] Apply 005 conditions to the accepted original address in `packages/start/src/rules.ts` and scope the legacy redirect in `apps/realworld/server.ts` (`data-model.md` `Resolved address.original request address`)
-- [X] T018 [US2] Keep login redirects local and retain the signedIn Loader in `apps/realworld/middleware.ts` and `apps/realworld/app/(guarded)/layout.tsx` (`data-model.md` `Resolved address.Base`) (`data-model.md` `Session.current host`)
+- [x] T016 [US2] Normalize legacy German Page GET and HEAD addresses once after authority validation in `packages/start/src/start.ts` and reject repeated or unsafe segments. (`data-model.md` `Resolved address.neutral pathname`) (`data-model.md` `Resolved address.ordered search`) (`data-model.md` `Resolved address.configured origin`)
+- [x] T017 [US2] Apply 005 conditions to the accepted original address in `packages/start/src/rules.ts` and scope the legacy redirect in `apps/realworld/server.ts` (`data-model.md` `Resolved address.original request address`)
+- [x] T018 [US2] Keep login redirects local and retain the signedIn Loader in `apps/realworld/middleware.ts` and `apps/realworld/app/(guarded)/layout.tsx` (`data-model.md` `Resolved address.Base`) (`data-model.md` `Session.current host`)
 
 **Checkpoint**: Run the US2 tests and repeat the independent test without relying on data from another story.
 
@@ -68,22 +68,22 @@ Complete these tasks before starting any story.
 
 ### Tests for User Story 3
 
-- [X] T019 [P] [US3] Test host and ordered query separation, neutral invalidation and Session bypass in `packages/start/src/__tests__/start.test.ts`
-- [X] T020 [P] [US3] Verify HTML, Loader data and private, no-store with separate sign-ins per host in `apps/realworld/test/page-cache.test.ts`
+- [x] T019 [P] [US3] Test host and ordered query separation, neutral invalidation and Session bypass in `packages/start/src/__tests__/start.test.ts`
+- [x] T020 [P] [US3] Verify HTML, Loader data and private, no-store with separate sign-ins per host in `apps/realworld/test/page-cache.test.ts`
 
 ### Implementation for User Story 3
 
-- [X] T021 [US3] Verify T005’s isolated variants in `packages/start/src/pageCache.ts` share global and neutral path tags for publication across both origins and all searches. (`data-model.md` `Resolved address.configured origin`) (`data-model.md` `Resolved address.locale`) (`data-model.md` `Resolved address.neutral pathname`) (`data-model.md` `Resolved address.ordered search`)
-- [X] T022 [US3] Verify T005’s trusted address and anonymous service binding through `packages/start/src/start.ts` during publication. Confirm neither Session nor incomplete or cookie-setting results enter shared reuse on either host. (`data-model.md` `Session.current host`) (`data-model.md` `Resolved address.configured origin`)
+- [x] T021 [US3] Verify T005’s isolated variants in `packages/start/src/pageCache.ts` share global and neutral path tags for publication across both origins and all searches. (`data-model.md` `Resolved address.configured origin`) (`data-model.md` `Resolved address.locale`) (`data-model.md` `Resolved address.neutral pathname`) (`data-model.md` `Resolved address.ordered search`)
+- [x] T022 [US3] Verify T005’s trusted address and anonymous service binding through `packages/start/src/start.ts` during publication. Confirm neither Session nor incomplete or cookie-setting results enter shared reuse on either host. (`data-model.md` `Session.current host`) (`data-model.md` `Resolved address.configured origin`)
 
 **Checkpoint**: Run the US3 tests and repeat the independent test without relying on data from another story.
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [X] T023 Update `apps/docs/content/docs/i18n.mdx` and `apps/docs/content/docs/deploy.mdx` with realworld <include> samples only. Document required migrations in `apps/docs/content/docs/upgrading.mdx`
-- [X] T024 Update the Locale domain definition in `CONTEXT.md` and the tables in `README.md` `apps/realworld/README.md` `packages/start/README.md` `packages/router/README.md` `packages/i18n/README.md` `packages/cli/README.md`
-- [X] T025 Regenerate API pages with pnpm --filter docs generate:api from `apps/docs/package.json` and let Vite generate declarations. Verify guide includes in `apps/docs/test/guides.test.ts`
-- [X] T026 Run all focused, package, realworld, Analyzer and docs checks in `specs/017-locale-domains/quickstart.md` and record any failures or skips. Only after all checks pass, update the item and original limitation in `ROADMAP.md`
+- [x] T023 Update `apps/docs/content/docs/i18n.mdx` and `apps/docs/content/docs/deploy.mdx` with realworld <include> samples only. Document required migrations in `apps/docs/content/docs/upgrading.mdx`
+- [x] T024 Update the Locale domain definition in `CONTEXT.md` and the tables in `README.md` `apps/realworld/README.md` `packages/start/README.md` `packages/router/README.md` `packages/i18n/README.md` `packages/cli/README.md`
+- [x] T025 Regenerate API pages with pnpm --filter docs generate:api from `apps/docs/package.json` and let Vite generate declarations. Verify guide includes in `apps/docs/test/guides.test.ts`
+- [x] T026 Run all focused, package, realworld, Analyzer and docs checks in `specs/017-locale-domains/quickstart.md` and record any failures or skips. Only after all checks pass, update the item and original limitation in `ROADMAP.md`
 
 ## Scoped verification
 

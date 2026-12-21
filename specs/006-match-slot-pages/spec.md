@@ -6,7 +6,7 @@
 **Input**: Roadmap 5.6 (2.6). Show a tag-specific sidebar alongside the Conduit tag feed without changing article modal behavior.
 **Dependencies**: Roadmap 5.1, Loading pages during browser navigation.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Open a tag with its sidebar (Priority: P1)
 
@@ -53,7 +53,7 @@ As a signed-in reader, I want to inspect an article without losing my place in Y
 - A matching tag with no articles still identifies its tag next to the empty feed. A query change alone does not select another tag.
 - A Slot match alone cannot turn an unknown main address into a valid Page. A Slot outside the active layout cannot appear.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -68,7 +68,7 @@ As a signed-in reader, I want to inspect an article without losing my place in Y
 - **Slot**: A named area of a layout with an optional default and optional Pages selected by address.
 - **Intercepting route**: A destination shown over a retained Page for an eligible browser visit only.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 

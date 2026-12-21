@@ -26,13 +26,13 @@ Evaluate roadmap 10.1 without replacing Conduit's SQL. Before either story runs 
 
 `.specify/memory/constitution.md` v1.0.0. Both checks concern the design, not compatibility.
 
-| Principle | Pre-research | Post-design |
-| --- | --- | --- |
-| I. Realworld first | Pass: author list and failed publication | Pass: Conduit service oracle and fresh state tests on both drivers |
-| II. One way per job | Pass: db owns SQL execution | Pass: Drizzle builds statements only. `TANSTACK.md` reserves collections for the client. No second database API. |
-| III. Typed Effects | Pass: preserve service Schemas | Pass: typed select, decoded result and tagged rollback outside the transaction. No RPC change. |
-| IV. Local defaults | Pass: retain SQLite | Pass: Postgres required for evidence only, not startup |
-| V. Privacy | Pass: no change to page sharing | Pass: synthetic viewers, unchanged server Policies and Session/cache rules. No shared output or secrets. |
+| Principle           | Pre-research                             | Post-design                                                                                                      |
+| ------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| I. Realworld first  | Pass: author list and failed publication | Pass: Conduit service oracle and fresh state tests on both drivers                                               |
+| II. One way per job | Pass: db owns SQL execution              | Pass: Drizzle builds statements only. `TANSTACK.md` reserves collections for the client. No second database API. |
+| III. Typed Effects  | Pass: preserve service Schemas           | Pass: typed select, decoded result and tagged rollback outside the transaction. No RPC change.                   |
+| IV. Local defaults  | Pass: retain SQLite                      | Pass: Postgres required for evidence only, not startup                                                           |
+| V. Privacy          | Pass: no change to page sharing          | Pass: synthetic viewers, unchanged server Policies and Session/cache rules. No shared output or secrets.         |
 
 Architecture and release: pass for planning. Keep trial imports test-only and enforce this in architecture tests. No discovery, Analyzer, generated files or public API changes. No guide or upgrade change for a discarded experiment. Any later shipping feature needs its own guide with realworld includes, README, generated API and migration notes if breaking. Do not mark the roadmap complete on plan approval.
 

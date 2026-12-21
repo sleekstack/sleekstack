@@ -2,12 +2,12 @@
 
 All state belongs to one `startRouter` instance. No persistent records.
 
-| State | Fields and invariants |
-| --- | --- |
-| Committed Page | Match, PageCode, active wrapper chain, Loader results, visible address, rewrite target, history key and scroll. A pending render does not become the committed Page. |
-| Visit | Unique record identity, mode (`push`, `pop`, `replace`), href, current redirect hop, fiber, optional reserved key and scheduled paint. Only the current record and hop may publish. |
-| Wrapper chain | Ordered module identities, relevant params, layout services, Slot values and Loading page positions. Preserve the compatible layout prefix. The last destination loading position wins. |
-| Loader read | Loader key and pathname plus visit owner, Held result, prior committed value and optional unused prefetch. Never share an abandoned visit's unfinished read with a new visit. |
+| State          | Fields and invariants                                                                                                                                                                   |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Committed Page | Match, PageCode, active wrapper chain, Loader results, visible address, rewrite target, history key and scroll. A pending render does not become the committed Page.                    |
+| Visit          | Unique record identity, mode (`push`, `pop`, `replace`), href, current redirect hop, fiber, optional reserved key and scheduled paint. Only the current record and hop may publish.     |
+| Wrapper chain  | Ordered module identities, relevant params, layout services, Slot values and Loading page positions. Preserve the compatible layout prefix. The last destination loading position wins. |
+| Loader read    | Loader key and pathname plus visit owner, Held result, prior committed value and optional unused prefetch. Never share an abandoned visit's unfinished read with a new visit.           |
 
 ## Transitions
 

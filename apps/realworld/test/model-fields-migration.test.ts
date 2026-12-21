@@ -1,9 +1,5 @@
 import { database } from '@sleekstack/db'
 import { Cause, Effect, Exit } from 'effect'
-import { randomUUID } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { wrap } from '../app/api/_defaults'
 import CommentsController from '../app/api/articles/[slug]/comments/route'
@@ -14,39 +10,11 @@ import { CommentRepository } from '../modules/comments/services/comment-reposito
 import type { Viewer } from '../modules/identity'
 import { UserRepository } from '../modules/identity/services/user-repository'
 import { Db, DbLive, migrations } from '../modules/shared/services/db'
+import { isolatedDatabase, runOn } from './isolated-database'
 import { testAppOn } from './support'
 
 const postgresUrl = process.env.CONDUIT_FIELD_TEST_POSTGRES_URL
 const legacy = Object.fromEntries(Object.entries(migrations).filter(([key]) => Number(key.split('_')[0]) <= 7))
-
-const runOn =
-  (url: string) =>
-  <A, E>(effect: Effect.Effect<A, E, Db>) =>
-    Effect.runPromise(effect.pipe(Effect.provide(database({ url }))))
-
-const isolatedDatabase = async <A>(url: string | undefined, scenario: (url: string) => Promise<A>): Promise<A> => {
-  if (url === undefined) {
-    const dir = await mkdtemp(join(tmpdir(), 'conduit-model-fields-'))
-    try {
-      return await scenario(join(dir, 'conduit.db'))
-    } finally {
-      await rm(dir, { recursive: true, force: true })
-    }
-  }
-
-  const scoped = new URL(url)
-  if (!['postgres:', 'postgresql:'].includes(scoped.protocol))
-    throw new Error('CONDUIT_FIELD_TEST_POSTGRES_URL must point to a disposable Postgres database')
-  const schema = `model_fields_${randomUUID().replaceAll('-', '')}`
-  scoped.searchParams.set('options', `-c search_path=${schema} -c timezone=America/Los_Angeles`)
-  const admin = runOn(url)
-  await admin(Effect.flatMap(Db, (db) => db`CREATE SCHEMA ${db(schema)}`))
-  try {
-    return await scenario(scoped.href)
-  } finally {
-    await admin(Effect.flatMap(Db, (db) => db`DROP SCHEMA ${db(schema)} CASCADE`))
-  }
-}
 
 const earlier = '2024-02-29T00:00:00.001Z'
 const later = '2024-02-29T00:00:00.002Z'
@@ -217,7 +185,7 @@ for (const [dialect, url] of [
           },
         ])
         const applied = await run(history)
-        expect(applied).toHaveLength(8)
+        expect(applied).toHaveLength(Object.keys(migrations).length)
         expect(applied.slice(0, 7)).toEqual(before.history)
         expect(applied[7]).toMatchObject({ migration_id: 8, name: 'model_fields' })
         expect(await Effect.runPromise(history.pipe(Effect.provide(DbLive(url))))).toEqual(applied)

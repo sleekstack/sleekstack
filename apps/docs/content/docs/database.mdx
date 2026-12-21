@@ -23,11 +23,15 @@ The app keeps one migration per file under `migrations/`, and `migrationsFrom` k
 
 ## Change a Model
 
-A schema change starts in the [Models](#models-and-repositories) of `modules/shared/models.ts`. `sleekstack make:migration <name>` loads their `models` export and diffs it against `migrations/models.json`, the snapshot of what the Migrations have made. It writes the next Migration with the DDL for both Dialects and updates the snapshot. It writes new tables, added and dropped columns, and dropped tables. A change it cannot write is listed in the Migration, which throws until the statements are written by hand: a changed column, a column added without a default, a foreign key column added with one (SQLite refuses it), or a column or table removed while another is added, which may be a rename that a drop would lose. With no change since the snapshot, it writes a stub to fill in, as for a data migration.
+A schema change starts in the [Models](#models-and-repositories) of `modules/shared/models.ts`. `sleekstack make:migration <name>` loads their `models` export and diffs it against `migrations/models.json`, the snapshot of what the Migrations have made. It writes the next Migration with the DDL for both Dialects and updates the snapshot. It writes new tables, added and dropped columns, dropped tables, and added, dropped and changed [indexes](#indexes-and-checks). A change it cannot write is listed in the Migration, which throws until the statements are written by hand: a changed column, a column added without a default, a foreign key column added with one (SQLite refuses it), a column an index uses, an added or removed check (SQLite cannot alter a table's checks), or a column or table removed while another is added, which may be a rename that a drop would lose. With no change since the snapshot, it writes a stub to fill in, as for a data migration.
 
 Changing only a [field rule](#field-rules) does not change `models.json` or generate DDL. To change the type of an existing column, write the conversion by hand. Conduit's `0008_model_fields` Migration checks existing comment dates and Saved draft tags before changing the columns. It preserves the exact comment timestamps and the tag order, then adds `weeklyDigest` with a default of `true`.
 
 <include>../../../realworld/modules/shared/services/migrations/0008_model_fields.ts</include>
+
+Conduit's `0009_foreign_key_indexes` Migration is one `make:migration` wrote when Models started indexing each foreign key:
+
+<include>../../../realworld/modules/shared/services/migrations/0009_foreign_key_indexes.ts</include>
 
 Conduit's Migrations were written by hand before its Models, so its `models.json` was recorded as a baseline: with no snapshot beside existing Migrations, `make:migration` records the Models and writes no Migration. `test/models.test.ts` fails when the Models differ from the snapshot. It also compares every column and its nullability with the migrated database, on SQLite and, when `CONDUIT_ARTICLE_TEST_POSTGRES_URL` is set (as in CI), on Postgres.
 
@@ -64,15 +68,21 @@ The Model is the row's `Schema.Class`. Its `fields` give the read Schemas to [Se
 
 ### Field values
 
-| Builder | Value in the app | SQLite | Postgres |
-| --- | --- | --- | --- |
-| `field.datetime()` | UTC ISO 8601 string with milliseconds | `TEXT` | `TIMESTAMPTZ(3)` |
-| `field.boolean()` | `true` or `false` | `INTEGER`, `1` or `0` | `BOOLEAN` |
-| `field.json(shape)` | JSON value that matches `shape` | Canonical JSON `TEXT` | `JSONB` |
+| Builder             | Value in the app                      | SQLite                | Postgres         |
+| ------------------- | ------------------------------------- | --------------------- | ---------------- |
+| `field.datetime()`  | UTC ISO 8601 string with milliseconds | `TEXT`                | `TIMESTAMPTZ(3)` |
+| `field.boolean()`   | `true` or `false`                     | `INTEGER`, `1` or `0` | `BOOLEAN`        |
+| `field.json(shape)` | JSON value that matches `shape`       | Canonical JSON `TEXT` | `JSONB`          |
 
 Datetime fields accept valid zoned timestamps with up to three fractional digits and normalize them to UTC. Boolean fields do not coerce other types. JSON fields take an Effect Schema for data that both Dialects can store. Reads still check the JSON shape. Array order and object keys stay intact. SQLite stores object keys in a stable order so equality does not depend on key order.
 
 Use `{ null: true }` to allow `null`. JSON can contain nested nulls, but a top-level `null` needs a nullable field and stores SQL `NULL`. An insert uses a declared default only when it omits the field. An update leaves an omitted field unchanged. `false`, `[]` and an allowed `null` are supplied values, not omissions. Conduit uses datetime for comment timestamps, JSON for Saved draft tags and a boolean for `weeklyDigest`.
+
+### Indexes and checks
+
+A Model's third argument names its table's indexes and checks. `indexes` maps each name to its `fields`, each ascending or paired with `'desc'`, and `unique: true` for a unique index, whose fields an `upsert` may conflict on. `checks` maps each name to an SQL expression over the table's snake*case columns, which the database checks on every row; it must read the same on SQLite and Postgres. Neither changes the Model's Schemas. Every foreign key also gets an index, `<table>*<column>\_idx`, unless the primary key or a declared index starts with its column, so a delete that cascades finds the rows that point at it.
+
+`ArticleModel` declares `articles_feed` on `createdAt` and `id`, newest first, for the paged feed, and `articles_author` on `authorId`, which also serves its foreign key. `FollowModel` declares `follows_check`, so nobody follows themself. `0001_init` made all three before the Models declared them, so they were added to the `models.json` baseline by hand; `test/models.test.ts` finds every index in the migrated database and checks that a self-follow is refused.
 
 ### Field rules
 

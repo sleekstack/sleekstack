@@ -2,12 +2,12 @@
 
 One request owns one stream. No database or cache format change.
 
-| Entity | Fields and rules |
-| --- | --- |
-| Document | Render identity scoped to the live root, phase (pre-shell, committed, terminal, cancelled), status, shell Head, active boundary registry and Transfer. No global current title. |
-| Boundary | Local id, parent id, tree position, fiber, paired markers, active fallback contributions. Children publish only after their parent. Apply at most once to a live matching pair in this root. |
-| Head contribution | Owner, depth, stable tree order, validated tag, attributes and text. Key by title, meta name/property, canonical rel or other link rel+href. Preserve independent unkeyed entries. |
-| Outcome | Content plus Head changes, Redirect target, NotFound, ordinary failure or interruption. Use typed router control, not a string or a numeric status. |
+| Entity            | Fields and rules                                                                                                                                                                             |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Document          | Render identity scoped to the live root, phase (pre-shell, committed, terminal, cancelled), status, shell Head, active boundary registry and Transfer. No global current title.              |
+| Boundary          | Local id, parent id, tree position, fiber, paired markers, active fallback contributions. Children publish only after their parent. Apply at most once to a live matching pair in this root. |
+| Head contribution | Owner, depth, stable tree order, validated tag, attributes and text. Key by title, meta name/property, canonical rel or other link rel+href. Preserve independent unkeyed entries.           |
+| Outcome           | Content plus Head changes, Redirect target, NotFound, ordinary failure or interruption. Use typed router control, not a string or a numeric status.                                          |
 
 ## Lifecycle
 

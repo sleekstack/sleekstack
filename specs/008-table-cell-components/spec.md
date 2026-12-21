@@ -6,7 +6,7 @@
 **Input**: Roadmap 5.8 (3.3). Support Components inside table headers and cells while retaining function renderers and valid table structure.
 **Dependencies**: None.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Read a stable article table (Priority: P1)
 
@@ -53,7 +53,7 @@ As a Conduit maintainer, I want to change one column without rewriting the other
 - Equal titles with different article addresses remain independently selectable. A refused bulk deletion keeps the affected article selected and shows its error.
 - The table must be valid in the initial response as well as after the browser reads it. Browser repair of invalid rows is not a pass.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -68,7 +68,7 @@ As a Conduit maintainer, I want to change one column without rewriting the other
 - **My articles**: The signed-in author's table in Settings. Each row represents one article regardless of its position.
 - **Column**: A heading and the corresponding value or control in each article row.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 

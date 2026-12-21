@@ -6,7 +6,7 @@
 **Input**: Roadmap 5.7 (2.14). Show Conduit readers how often an article was opened without counting previews or editor visits.
 **Dependencies**: None.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Read the count on a full article (Priority: P1)
 
@@ -55,7 +55,7 @@ As an author, I want to correct an article without changing its readership count
 - Missing articles, failed opens and visits abandoned before the article appears add nothing. Two simultaneous successful opens by different readers add two.
 - A counting failure does not prevent reading. Do not retain or show reader identities as part of the count.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -71,7 +71,7 @@ As an author, I want to correct an article without changing its readership count
 - **Article view**: One successful opening of an article for reading, not a unique person.
 - **View count**: The existing article's cumulative number of recorded views, shared across reading modes.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 

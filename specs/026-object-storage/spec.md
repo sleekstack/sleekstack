@@ -6,7 +6,7 @@
 **Input**: Roadmap 9.2. Keep profile pictures and article covers available when Conduit cannot rely on local disk.
 **Start condition**: A deployment needs object storage. No deployment need or provider is assumed.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Change a profile picture (Priority: P1)
 
@@ -39,7 +39,7 @@ As an author, I want to review my cover privately before I publish.
 - Reject another account’s attempt to replace or delete an Upload. A guessed unsigned address must not expose a private cover.
 - Reject an altered signed URL. Deleting an article removes its unreferenced cover but never an image still in use.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -54,7 +54,7 @@ As an author, I want to review my cover privately before I publish.
 - Upload: an image owned by a member and used as an avatar or cover.
 - Signed URL: permission to read one image until a specified time. It does not grant permission to modify it.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 

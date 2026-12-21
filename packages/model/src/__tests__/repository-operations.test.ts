@@ -20,8 +20,13 @@ class OpsLink extends Model<OpsLink>()(
     userId: field.foreignKey(OpsUser, { onDelete: 'cascade' }),
     label: field.text(),
     note: field.text({ default: '' }),
+    rank: field.integer({ null: true }),
   },
-  { primaryKey: ['userId', 'label'] },
+  {
+    primaryKey: ['userId', 'label'],
+    indexes: { ops_links_rank: { fields: ['userId', ['rank', 'desc']], unique: true } },
+    checks: { ops_links_rank_check: 'rank >= 0' },
+  },
 ) {}
 const models = { OpsUser, OpsLink }
 type Tables = Database<typeof models>
@@ -194,6 +199,11 @@ describe.each(databases)('%s', (_, url) => {
         )
         expect(upserted).toMatchObject({ id: ann!.id, name: 'ann', score: 9, bonus: null })
         expect(yield* dies(users.upsert({ name: 'x', score: 1 }, { conflict: ['score'] }))).toBe(true)
+        // A unique index is a conflict target too, and the database enforces the declared check.
+        const ranked = yield* links.upsert({ userId: ann!.id, label: 'c', rank: 1 }, { conflict: ['rank', 'userId'] })
+        const moved = yield* links.upsert({ userId: ann!.id, label: 'd', rank: 1 }, { conflict: ['userId', 'rank'] })
+        expect([ranked.label, moved.label]).toEqual(['c', 'd'])
+        expect(Exit.isFailure(yield* Effect.exit(links.create({ userId: ann!.id, label: 'e', rank: -1 })))).toBe(true)
         expect(yield* dies(links.upsert({ userId: ann!.id, label: 'c' }, { conflict: ['userId', 'label'] }))).toBe(true)
         expect(yield* dies(users.upsert({ name: 5 as never }, { conflict: ['name'] }))).toBe(true)
         // @ts-expect-error a field the Model lacks

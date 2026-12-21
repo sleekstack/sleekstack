@@ -5,10 +5,21 @@
  */
 import { type Column, columnName, type Field, type ModelStatics } from './index.js'
 
-/** A table as a snapshot records it: its columns by SQL name, in order, and its primary key. */
+/** An index as a snapshot records it: its columns by SQL name with their directions, and whether it is unique. */
+export interface IndexSnapshot {
+  readonly columns: ReadonlyArray<readonly [column: string, direction: 'asc' | 'desc']>
+  readonly unique?: true
+}
+
+/**
+ * A table as a snapshot records it: its columns by SQL name, in order, its primary key, and, when it has any, its
+ * indexes (declared, then one per foreign key no other index or the primary key starts with) and checks.
+ */
 export interface TableSnapshot {
   readonly columns: Readonly<Record<string, Column>>
   readonly primaryKey: ReadonlyArray<string>
+  readonly indexes?: Readonly<Record<string, IndexSnapshot>>
+  readonly checks?: Readonly<Record<string, string>>
 }
 
 /** The Models' tables by SQL name, as `make:migration` stores them next to the Migrations. */
@@ -28,7 +39,25 @@ export const snapshotOf = (models: Readonly<Record<string, ModelStatics>>): Snap
   for (const model of Object.values(models)) {
     const columns: Record<string, Column> = {}
     for (const [name, f] of Object.entries<Field>(model.columns)) columns[columnName(name)] = f.column
-    tables[model.table] = { columns, primaryKey: model.primaryKey.map(columnName) }
+    const primaryKey = model.primaryKey.map(columnName)
+    const indexes: Record<string, IndexSnapshot> = {}
+    for (const [name, index] of Object.entries(model.indexes ?? {})) {
+      const entries = index.fields.map((entry) => (typeof entry === 'string' ? ([entry, 'asc'] as const) : entry))
+      indexes[name] = {
+        columns: entries.map(([field, direction]) => [columnName(field), direction] as const),
+        ...(index.unique && { unique: true }),
+      }
+    }
+    const leading = new Set([primaryKey[0], ...Object.values(indexes).map((index) => index.columns[0]![0])])
+    for (const [column, c] of Object.entries(columns))
+      if (c.references && !leading.has(column)) indexes[`${model.table}_${column}_idx`] = { columns: [[column, 'asc']] }
+    const checks = model.checks ?? {}
+    tables[model.table] = {
+      columns,
+      primaryKey,
+      ...(Object.keys(indexes).length && { indexes }),
+      ...(Object.keys(checks).length && { checks }),
+    }
   }
   return tables
 }
@@ -100,8 +129,15 @@ const createTable = (name: string, table: TableSnapshot, dialect: Dialect) => {
   const lines = Object.entries(table.columns).map(([column, c]) => definition(column, c, dialect, true))
   if (!Object.values(table.columns).some((c) => c.identity) && table.primaryKey.length)
     lines.push(`PRIMARY KEY (${table.primaryKey.map(quote).join(', ')})`)
+  for (const [check, expression] of Object.entries(table.checks ?? {}))
+    lines.push(`CONSTRAINT ${quote(check)} CHECK (${expression})`)
   return `CREATE TABLE ${quote(name)} (\n  ${lines.join(',\n  ')}\n)`
 }
+
+const createIndex = (table: string, name: string, index: IndexSnapshot) =>
+  `CREATE ${index.unique ? 'UNIQUE ' : ''}INDEX ${quote(name)} ON ${quote(table)} (${index.columns
+    .map(([column, direction]) => (direction === 'desc' ? `${quote(column)} DESC` : quote(column)))
+    .join(', ')})`
 
 /**
  * The statements that take a database from `before` to `after`, or undefined when they hold the same tables. New
@@ -119,6 +155,8 @@ export const migrationOf = (before: Snapshot, after: Snapshot): MigrationPlan | 
     const table = after[name]!
     citext ||= Object.values(table.columns).some((c) => c.nocase)
     statements.push((dialect) => createTable(name, table, dialect))
+    for (const [index, definition] of Object.entries(table.indexes ?? {}))
+      statements.push(() => createIndex(name, index, definition))
   }
   for (const [name, table] of Object.entries(after)) {
     const old = before[name]
@@ -127,6 +165,22 @@ export const migrationOf = (before: Snapshot, after: Snapshot): MigrationPlan | 
       byHand.push(`${name}: primary key (${old.primaryKey.join(', ')}) became (${table.primaryKey.join(', ')})`)
     const added = Object.keys(table.columns).filter((c) => !old.columns[c])
     const removed = Object.keys(old.columns).filter((c) => !table.columns[c])
+    const written = new Set(Object.keys(old.columns))
+    const oldIndexes = old.indexes ?? {}
+    const indexes = table.indexes ?? {}
+    const changedIndexes = Object.keys(indexes).filter(
+      (index) => oldIndexes[index] && JSON.stringify(oldIndexes[index]) !== JSON.stringify(indexes[index]),
+    )
+    // An index goes before the columns it may use.
+    for (const index of Object.keys(oldIndexes))
+      if (!indexes[index] || changedIndexes.includes(index)) statements.push(() => `DROP INDEX ${quote(index)}`)
+    const oldChecks = old.checks ?? {}
+    const checks = table.checks ?? {}
+    for (const check of new Set([...Object.keys(oldChecks), ...Object.keys(checks)]))
+      if (oldChecks[check] !== checks[check])
+        byHand.push(
+          `${name}.${check}: ${!checks[check] ? 'check removed' : !oldChecks[check] ? 'check added' : 'check changed'}, but SQLite cannot alter a table's checks`,
+        )
     for (const column of added) {
       const c = table.columns[column]!
       if (removed.length) byHand.push(`${name}.${column}: added while ${removed.join(', ')} went, perhaps a rename`)
@@ -136,6 +190,7 @@ export const migrationOf = (before: Snapshot, after: Snapshot): MigrationPlan | 
         byHand.push(`${name}.${column}: added with a default, but SQLite adds a foreign key column only without one`)
       else {
         citext ||= !!c.nocase
+        written.add(column)
         statements.push((dialect) => `ALTER TABLE ${quote(name)} ADD COLUMN ${definition(column, c, dialect, false)}`)
         if (c.unique)
           statements.push(
@@ -149,12 +204,20 @@ export const migrationOf = (before: Snapshot, after: Snapshot): MigrationPlan | 
       // SQLite drops no column that a key, an index or a foreign key uses.
       else if (c.identity || c.unique || c.references || old.primaryKey.includes(column))
         byHand.push(`${name}.${column}: removed, but SQLite cannot drop a key, unique or foreign key column`)
+      else if (Object.values(oldIndexes).some((index) => index.columns.some(([used]) => used === column)))
+        byHand.push(`${name}.${column}: removed, but SQLite cannot drop an indexed column`)
       else statements.push(() => `ALTER TABLE ${quote(name)} DROP COLUMN ${quote(column)}`)
     }
     for (const [column, c] of Object.entries(table.columns)) {
       const was = old.columns[column]
       if (was && !same(was, c))
         byHand.push(`${name}.${column}: changed from ${JSON.stringify(was)} to ${JSON.stringify(c)}`)
+    }
+    for (const [index, definition] of Object.entries(indexes)) {
+      if (oldIndexes[index] && !changedIndexes.includes(index)) continue
+      if (definition.columns.every(([column]) => written.has(column)))
+        statements.push(() => createIndex(name, index, definition))
+      else byHand.push(`${name}.${index}: an index on a column written by hand`)
     }
   }
   for (const name of dropped.reverse()) {

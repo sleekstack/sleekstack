@@ -6,7 +6,7 @@
 **Input**: Roadmap 8.6. Run Conduit background work independently of the built web server.
 **Dependencies**: None. Extends 2.15 using existing Jobs, Schedule and Mail.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Resume welcome Mail after a restart (Priority: P1)
 
@@ -51,7 +51,7 @@ As a local operator, I want the existing Docker start to handle web visits and J
 - With an empty queue, the Worker waits for new work without opening a second website.
 - A temporary Mail failure follows existing retry rules. Restarting must not lose a pending retry or resend an already completed Job.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -65,7 +65,7 @@ As a local operator, I want the existing Docker start to handle web visits and J
 - Job: queued work with a due time and completion state. Welcome Mail belongs to the registered account.
 - Schedule tick: one due occurrence of nightly tag cleanup, shared by all Workers.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 

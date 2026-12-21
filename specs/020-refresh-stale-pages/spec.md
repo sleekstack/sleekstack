@@ -6,7 +6,7 @@
 **Input**: Roadmap 8.3. Let signed-out readers use a bounded older feed while one refresh runs.
 **Dependencies**: None. Extends 2.7.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Read while the feed refreshes (Priority: P1)
 
@@ -53,7 +53,7 @@ As a Conduit reader, I want my account and favorites to stay private when other 
 - Without a prior copy, wait for a current result. With no stale allowance, stop reuse at the fresh limit.
 - A delay on Home must not prevent a tag refresh. An error or a response that sets a cookie cannot replace a public copy.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -69,7 +69,7 @@ As a Conduit reader, I want my account and favorites to stay private when other 
 
 - Stale period: the interval from the fresh deadline up to but excluding hard expiry. Both deadlines refer to the last successful preparation.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 

@@ -6,7 +6,7 @@
 **Input**: Roadmap 9.7. Let an operator assess a deployment outside the current Node and Docker options.
 **Start condition**: A deployment target beyond Node and Docker is requested. No host is selected.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Serve a working Conduit build (Priority: P1)
 
@@ -39,7 +39,7 @@ As an operator, I want to know when to stop serving traffic and whether queued w
 - A missing asset must return a missing-file result rather than the Home page. A rejected oversized Upload must leave the previous avatar intact.
 - A timed-out Health check must report unavailable. If the host buffers the entire feed, record streaming as unsupported rather than passing the check.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -55,7 +55,7 @@ As an operator, I want to know when to stop serving traffic and whether queued w
 - Deployment: the built Conduit app running on the requested target with its runtime limits.
 - Support record: the tested result and any limitation for each host capability.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 

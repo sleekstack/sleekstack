@@ -5,6 +5,7 @@ import { expect, it } from 'vitest'
 import { models } from '../modules/shared/models'
 import { Db } from '../modules/shared/services/db'
 import { articleDatabases, runArticles } from './article-database'
+import { indexNames } from './indexes'
 
 const snapshot = snapshotOf(models)
 
@@ -39,6 +40,29 @@ for (const [name, url] of articleDatabases) {
           const migrated = Object.fromEntries(rows.map((c) => [c.name, c.required ? 'not null' : 'null']))
           expect(migrated, table).toEqual(expected)
         }
+      }),
+    )
+  })
+
+  it.skipIf(!url)(`${name}: the migrated database has every declared index and check`, async () => {
+    await runArticles(url!)(
+      Effect.gen(function* () {
+        const db = yield* Db
+        for (const [table, { indexes }] of Object.entries(snapshot))
+          expect(yield* indexNames(table), table).toEqual(expect.arrayContaining(Object.keys(indexes ?? {})))
+        expect(snapshot.articles?.indexes).toMatchObject({
+          articles_feed: {
+            columns: [
+              ['created_at', 'desc'],
+              ['id', 'desc'],
+            ],
+          },
+          articles_author: { columns: [['author_id', 'asc']] },
+        })
+        // The follow check refuses a self-follow; it runs last, since a failed statement ends a Postgres transaction.
+        yield* db`INSERT INTO users (id, username, email, password_hash) VALUES (91, 'self', 'self@conduit.test', 'x')`
+        const self = yield* Effect.exit(db`INSERT INTO follows (follower_id, followed_id) VALUES (91, 91)`)
+        expect(self._tag).toBe('Failure')
       }),
     )
   })

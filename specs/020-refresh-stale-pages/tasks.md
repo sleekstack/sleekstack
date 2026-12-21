@@ -12,32 +12,32 @@ Paths are repository-relative. [USn] identifies the story. Run [P] tasks in para
 
 ## Phase 1: Setup (Shared Infrastructure)
 
-- [X] T001 [P] Add controlled renders, an Effect test clock and per-variant store call counters to `packages/start/src/__tests__/start.test.ts`.
-- [X] T002 [P] Prepare isolated River and travel data, a delayed feed and a publication helper in `apps/realworld/test/page-cache.test.ts`; avoid real-time sleeps for deadline tests.
+- [x] T001 [P] Add controlled renders, an Effect test clock and per-variant store call counters to `packages/start/src/__tests__/start.test.ts`.
+- [x] T002 [P] Prepare isolated River and travel data, a delayed feed and a publication helper in `apps/realworld/test/page-cache.test.ts`; avoid real-time sleeps for deadline tests.
 
 ## Phase 2: Foundational (Blocking Prerequisites)
 
 ### Shared tests
 
-- [X] T003 Add shared memory and SQLite contract tests for simultaneous claims, renewal, owner loss, old tokens, competing connections, replacement and invalidating absent entries in `packages/cache/src/__tests__/cache.test.ts`.
-- [X] T004 Test `contracts/interface.md` configuration errors, default zero, false freshness, legacy stores, 019 base-only preparation and blocking expiry, rejection of stale opt-in without all three ownership operations, malformed records, deadline arithmetic and isolated fresh, stale and expired reads in `packages/start/src/__tests__/start.test.ts`.
-- [X] T005 Exercise absent copies, the 65/89/90 clock sequence, redirects, cookie writes, missing results, forced preparation, retry and zero writes for incomplete or superseded results using a recording store in `packages/start/src/__tests__/start.test.ts`.
-- [X] T006 Contrast successful empty lists with recovered Loader failures and missing transfer in `packages/router/src/__tests__/stream.test.ts`.
-- [X] T007 Assert zero Session reads, writes and claims, final private headers despite conflicting rules, and absence of visitor credentials during forced and stale refreshes in `packages/start/src/__tests__/start.test.ts`.
+- [x] T003 Add shared memory and SQLite contract tests for simultaneous claims, renewal, owner loss, old tokens, competing connections, replacement and invalidating absent entries in `packages/cache/src/__tests__/cache.test.ts`.
+- [x] T004 Test `contracts/interface.md` configuration errors, default zero, false freshness, legacy stores, 019 base-only preparation and blocking expiry, rejection of stale opt-in without all three ownership operations, malformed records, deadline arithmetic and isolated fresh, stale and expired reads in `packages/start/src/__tests__/start.test.ts`.
+- [x] T005 Exercise absent copies, the 65/89/90 clock sequence, redirects, cookie writes, missing results, forced preparation, retry and zero writes for incomplete or superseded results using a recording store in `packages/start/src/__tests__/start.test.ts`.
+- [x] T006 Contrast successful empty lists with recovered Loader failures and missing transfer in `packages/router/src/__tests__/stream.test.ts`.
+- [x] T007 Assert zero Session reads, writes and claims, final private headers despite conflicting rules, and absence of visitor credentials during forced and stale refreshes in `packages/start/src/__tests__/start.test.ts`.
 
 ### Shared implementation
 
-- [X] T008 Define or extend 019's optional pageVersions capability on CacheStore and PageStore in `packages/cache/src/cache.ts` and `packages/start/src/pageCache.ts`. Forward it through makeCache and type the shared read/commit Effect results and the optional claim/renew/release extension per `data-model.md` (`Revision.global`, `Revision.path`, `Revision.sequence`, `RefreshOwner.token`, `RefreshOwner.variant`, `RefreshOwner.revision`, `RefreshOwner.leaseExpiry`).
-- [X] T009 [P] Implement atomic reads, claims, renewal, conditional writes and tag invalidation in `packages/cache/src/memory.ts` against `data-model.md` (`Revision.global`, `Revision.path`, `Revision.sequence`, `RefreshOwner.token`, `RefreshOwner.leaseExpiry`). Keep counters outside expiring entries.
-- [X] T010 [P] Initialize generation and ownership tables and implement the same operations with short transactions in global, path, variant order in `packages/cache/src/database.ts` per `data-model.md` (`Revision.global`, `Revision.path`, `Revision.sequence`, `RefreshOwner.token`, `RefreshOwner.leaseExpiry`). Keep rendering outside locks and SQL portable across Dialects.
-- [X] T011 Build public keys and locale-neutral tags from resolved routing values in `packages/start/src/pageCache.ts` per `data-model.md` (`Variant.configuredOrigin`, `Variant.resolvedLocale`, `Variant.publicPathname`, `Variant.search`, `Variant.tags`). Reuse 019's encoding if present.
-- [X] T012 Validate optional `pageCache.stale` and store capability, retain blocking legacy operation without opt-in, and add the versioned Effect Schema codec in `packages/start/src/pageCache.ts` per `data-model.md` (`Copy.version`, `Copy.revision`, `Copy.status`, `Copy.headers`, `Copy.body`, `Copy.transfer`).
-- [X] T013 Enforce Session bypass before store resolution and `Cache-Control: private, no-store` after all header merges in `packages/start/src/start.ts` and `packages/start/src/services.ts`. Exclude personalized redirects and cookie-setting rules per `data-model.md` (`Copy.headers`, `Copy.status`).
-- [X] T014 Construct clean GETs for all generation paths in `packages/start/src/pageCache.ts` and `packages/start/src/start.ts` from `data-model.md` (`Variant.configuredOrigin`, `Variant.resolvedLocale`, `Variant.publicPathname`, `Variant.search`), not visitor headers or preference cookies.
-- [X] T015 Reuse or add a server-only typed Loader exit signal before component recovery in `packages/router/src/loader.ts` and `packages/router/src/server.ts` to determine eligibility per `data-model.md` (`Copy.status`, `Copy.transfer`).
-- [X] T016 Implement fresh, stale, miss and forced-read decisions, completion-time arithmetic and remaining store TTL in `packages/start/src/pageCache.ts` per `data-model.md` (`Copy.completedAt`, `Copy.freshUntil`, `Copy.hardUntil`).
-- [X] T017 Join a current owner at hard expiry using local notification or bounded database rereads, then reread or render a current result in `packages/start/src/pageCache.ts` per `data-model.md` (`Copy.hardUntil`, `RefreshOwner.revision`, `RefreshOwner.leaseExpiry`). Skip obsolete owners after invalidation.
-- [X] T018 Build the conditional write gate for ordinary, refresh and forced replacements on complete public success and captured generations in `packages/start/src/pageCache.ts` and `packages/start/src/start.ts` per `data-model.md` (`Copy.headers`, `Copy.body`, `Copy.transfer`, `Revision.global`, `Revision.path`, `Revision.sequence`). Discard failures without deleting newer copies and report only safe categories.
+- [x] T008 Define or extend 019's optional pageVersions capability on CacheStore and PageStore in `packages/cache/src/cache.ts` and `packages/start/src/pageCache.ts`. Forward it through makeCache and type the shared read/commit Effect results and the optional claim/renew/release extension per `data-model.md` (`Revision.global`, `Revision.path`, `Revision.sequence`, `RefreshOwner.token`, `RefreshOwner.variant`, `RefreshOwner.revision`, `RefreshOwner.leaseExpiry`).
+- [x] T009 [P] Implement atomic reads, claims, renewal, conditional writes and tag invalidation in `packages/cache/src/memory.ts` against `data-model.md` (`Revision.global`, `Revision.path`, `Revision.sequence`, `RefreshOwner.token`, `RefreshOwner.leaseExpiry`). Keep counters outside expiring entries.
+- [x] T010 [P] Initialize generation and ownership tables and implement the same operations with short transactions in global, path, variant order in `packages/cache/src/database.ts` per `data-model.md` (`Revision.global`, `Revision.path`, `Revision.sequence`, `RefreshOwner.token`, `RefreshOwner.leaseExpiry`). Keep rendering outside locks and SQL portable across Dialects.
+- [x] T011 Build public keys and locale-neutral tags from resolved routing values in `packages/start/src/pageCache.ts` per `data-model.md` (`Variant.configuredOrigin`, `Variant.resolvedLocale`, `Variant.publicPathname`, `Variant.search`, `Variant.tags`). Reuse 019's encoding if present.
+- [x] T012 Validate optional `pageCache.stale` and store capability, retain blocking legacy operation without opt-in, and add the versioned Effect Schema codec in `packages/start/src/pageCache.ts` per `data-model.md` (`Copy.version`, `Copy.revision`, `Copy.status`, `Copy.headers`, `Copy.body`, `Copy.transfer`).
+- [x] T013 Enforce Session bypass before store resolution and `Cache-Control: private, no-store` after all header merges in `packages/start/src/start.ts` and `packages/start/src/services.ts`. Exclude personalized redirects and cookie-setting rules per `data-model.md` (`Copy.headers`, `Copy.status`).
+- [x] T014 Construct clean GETs for all generation paths in `packages/start/src/pageCache.ts` and `packages/start/src/start.ts` from `data-model.md` (`Variant.configuredOrigin`, `Variant.resolvedLocale`, `Variant.publicPathname`, `Variant.search`), not visitor headers or preference cookies.
+- [x] T015 Reuse or add a server-only typed Loader exit signal before component recovery in `packages/router/src/loader.ts` and `packages/router/src/server.ts` to determine eligibility per `data-model.md` (`Copy.status`, `Copy.transfer`).
+- [x] T016 Implement fresh, stale, miss and forced-read decisions, completion-time arithmetic and remaining store TTL in `packages/start/src/pageCache.ts` per `data-model.md` (`Copy.completedAt`, `Copy.freshUntil`, `Copy.hardUntil`).
+- [x] T017 Join a current owner at hard expiry using local notification or bounded database rereads, then reread or render a current result in `packages/start/src/pageCache.ts` per `data-model.md` (`Copy.hardUntil`, `RefreshOwner.revision`, `RefreshOwner.leaseExpiry`). Skip obsolete owners after invalidation.
+- [x] T018 Build the conditional write gate for ordinary, refresh and forced replacements on complete public success and captured generations in `packages/start/src/pageCache.ts` and `packages/start/src/start.ts` per `data-model.md` (`Copy.headers`, `Copy.body`, `Copy.transfer`, `Revision.global`, `Revision.path`, `Revision.sequence`). Discard failures without deleting newer copies and report only safe categories.
 
 **Checkpoint**: Run T003–T007 against both stores and the isolated replacement gate. Require safe deadlines, complete public success, current revisions and live refresh ownership. Superseded owners cannot release successors. Excluded results and Sessions cause zero writes. Do not connect refresh until these checks pass.
 
@@ -49,12 +49,12 @@ Paths are repository-relative. [USn] identifies the story. Run [P] tasks in para
 
 ### Tests for User Story 1
 
-- [X] T019 [P] [US1] Check concurrent hits and independent tag progress in `packages/start/src/__tests__/start.test.ts`. Add the ten-visit test with a changed River favorite count to `apps/realworld/test/page-cache.test.ts`; compare markup and decoded Loader data after release.
+- [x] T019 [P] [US1] Check concurrent hits and independent tag progress in `packages/start/src/__tests__/start.test.ts`. Add the ten-visit test with a changed River favorite count to `apps/realworld/test/page-cache.test.ts`; compare markup and decoded Loader data after release.
 
 ### Implementation for User Story 1
 
-- [X] T020 [US1] Connect all replacements to T018. Run claimed refreshes in the app lifetime with fresh anonymous request services in `packages/start/src/start.ts`. Renew, interrupt on ownership loss and release on every exit per `data-model.md` (`RefreshOwner.token`, `RefreshOwner.variant`, `RefreshOwner.revision`, `RefreshOwner.leaseExpiry`). Do not await rendering on stale hits.
-- [X] T021 [US1] Enable 30 seconds in `apps/realworld/server.ts` and retain the existing 60-second values in `apps/realworld/app/(home)/page.tsx` and `apps/realworld/app/(home)/tag/[tag]/page.tsx` for the `data-model.md` (`Copy.freshUntil`, `Copy.hardUntil`) acceptance case.
+- [x] T020 [US1] Connect all replacements to T018. Run claimed refreshes in the app lifetime with fresh anonymous request services in `packages/start/src/start.ts`. Renew, interrupt on ownership loss and release on every exit per `data-model.md` (`RefreshOwner.token`, `RefreshOwner.variant`, `RefreshOwner.revision`, `RefreshOwner.leaseExpiry`). Do not await rendering on stale hits.
+- [x] T021 [US1] Enable 30 seconds in `apps/realworld/server.ts` and retain the existing 60-second values in `apps/realworld/app/(home)/page.tsx` and `apps/realworld/app/(home)/tag/[tag]/page.tsx` for the `data-model.md` (`Copy.freshUntil`, `Copy.hardUntil`) acceptance case.
 
 **Checkpoint**: Run T019 with the Phase 2 regressions. Ten stale reads finish before one refresh. Check seconds 59 and 60, independent tag progress and the replacement count (FR-001–002, SC-001).
 
@@ -66,7 +66,7 @@ Paths are repository-relative. [USn] identifies the story. Run [P] tasks in para
 
 ### Tests for User Story 2
 
-- [X] T022 [P] [US2] Repeat the failure and retry clock sequence through the integrated refresh path in `packages/start/src/__tests__/start.test.ts`. Publish Lake via the real article service during a paused refresh in `apps/realworld/test/page-cache.test.ts`; check Home and travel across available origins, languages and queries before and after releasing the old result.
+- [x] T022 [P] [US2] Repeat the failure and retry clock sequence through the integrated refresh path in `packages/start/src/__tests__/start.test.ts`. Publish Lake via the real article service during a paused refresh in `apps/realworld/test/page-cache.test.ts`; check Home and travel across available origins, languages and queries before and after releasing the old result.
 
 The shared safeguards are implemented in Phase 2. Verify them through the integrated path from Phase 3.
 
@@ -80,7 +80,7 @@ The shared safeguards are implemented in Phase 2. Verify them through the integr
 
 ### Tests for User Story 3
 
-- [X] T023 [P] [US3] Run 12 visits per order per language in `apps/realworld/test/page-cache.test.ts`; compare header, encoded viewer, visible and encoded favorite state, Cache-Control and absence of private markers in signed-out responses.
+- [x] T023 [P] [US3] Run 12 visits per order per language in `apps/realworld/test/page-cache.test.ts`; compare header, encoded viewer, visible and encoded favorite state, Cache-Control and absence of private markers in signed-out responses.
 
 The shared safeguards are implemented in Phase 2. Verify them through the integrated path from Phase 3.
 
@@ -88,9 +88,9 @@ The shared safeguards are implemented in Phase 2. Verify them through the integr
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [X] T024 Update Shared page terminology in `CONTEXT.md`, relevant tables in `README.md` and the guide in `apps/docs/content/docs/cache.mdx` with an `<include>` of `apps/realworld/server.ts`. Document legacy store compatibility and add `apps/docs/content/docs/upgrading.mdx` guidance if migration becomes necessary.
-- [X] T025 Run all commands and scenarios in `specs/020-refresh-stale-pages/quickstart.md`, including API generation, package and realworld checks and docs build. Report failures and skips.
-- [X] T026 Only after all checks pass, update 8.3 and the stale-use limitation of 2.7 in `ROADMAP.md`.
+- [x] T024 Update Shared page terminology in `CONTEXT.md`, relevant tables in `README.md` and the guide in `apps/docs/content/docs/cache.mdx` with an `<include>` of `apps/realworld/server.ts`. Document legacy store compatibility and add `apps/docs/content/docs/upgrading.mdx` guidance if migration becomes necessary.
+- [x] T025 Run all commands and scenarios in `specs/020-refresh-stale-pages/quickstart.md`, including API generation, package and realworld checks and docs build. Report failures and skips.
+- [x] T026 Only after all checks pass, update 8.3 and the stale-use limitation of 2.7 in `ROADMAP.md`.
 
 ## Dependencies & Execution Order
 

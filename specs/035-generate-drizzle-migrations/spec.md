@@ -5,7 +5,7 @@
 **Status**: Approved for implementation by explicit maintainer request after the [positive 032 trial](../032-evaluate-drizzle-effect/decision.md).
 **Input**: [Roadmap 10.4](../../ROADMAP.md#phase-10-server-orm-and-client-collections). Turn a change to the article definition into a reviewable Migration for the existing Db runner.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Review a proposed change (Priority: P1)
 
@@ -39,7 +39,7 @@ As an operator, I want the existing upgrade process to keep published work avail
 - A matching initial baseline must not propose recreating existing tables.
 - If the intended change cannot be distinguished from a destructive operation, require review rather than silently applying it.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -53,7 +53,7 @@ As an operator, I want the existing upgrade process to keep published work avail
 - **Article definition**: The expected article fields before and after the reviewed change.
 - **Migration**: An ordered change reviewed before application and tracked by the existing upgrade process.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 

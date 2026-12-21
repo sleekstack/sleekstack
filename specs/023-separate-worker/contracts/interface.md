@@ -2,11 +2,11 @@
 
 Proposed production commands from the built app directory:
 
-| Command | HTTP | Dispatch | Poll and Schedule |
-| --- | --- | --- | --- |
-| `node dist/server/index.js` with flag unset or true | yes | yes | yes, after app initialization |
-| `SLEEK_JOBS_WORKER=false node dist/server/index.js` | yes | yes | no |
-| `node dist/server/worker.js` | no | yes | yes, immediately after Layer acquisition |
+| Command                                             | HTTP | Dispatch | Poll and Schedule                        |
+| --------------------------------------------------- | ---- | -------- | ---------------------------------------- |
+| `node dist/server/index.js` with flag unset or true | yes  | yes      | yes, after app initialization            |
+| `SLEEK_JOBS_WORKER=false node dist/server/index.js` | yes  | yes      | no                                       |
+| `node dist/server/worker.js`                        | no   | yes      | yes, immediately after Layer acquisition |
 
 - `sleekstack build` emits both named entries in one SSR build. Deploy the whole output and production dependencies. No app `worker.ts`, Vite runtime or second HTTP port. `sleekstack jobs:work` remains the development command.
 - Both processes use the same release, persistent `CONDUIT_DB`, `CONDUIT_SECRET`, `PUBLIC_CONDUIT_URL` and Mail settings. Use a shared local file on one host or a shared Postgres database. Never `:memory:` for split operation. Keep secrets server-only. Start web and check `/healthz` before starting Workers on a fresh Db.

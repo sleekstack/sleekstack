@@ -5,7 +5,7 @@
 **Status**: Draft for evaluation
 **Input**: [Roadmap 10.5](../../ROADMAP.md#phase-10-server-orm-and-client-collections) and [TanStack guidance](../../TANSTACK.md#phase-105-client-collections). Decide whether a live collection simplifies My articles without creating a second authority over articles.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - See one consistent article (Priority: P1)
 
@@ -51,7 +51,7 @@ As a maintainer, I want a comparison with the existing My articles behavior befo
 - If a filter hides the restored article, clearing it reveals exactly one copy.
 - Switching accounts must not carry over another author's rows, selection or errors.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -66,7 +66,7 @@ As a maintainer, I want a comparison with the existing My articles behavior befo
 - **Article**: A single identified work shared by the author's table, feed and detail view.
 - **My articles**: The signed-in author's selection of articles, including ordering, filters, selected rows and failed actions.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 

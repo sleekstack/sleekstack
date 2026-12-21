@@ -5,7 +5,7 @@
 **Status**: Approved 2026-12-15 after the positive 032 trial and explicit adoption approval
 **Input**: [Roadmap 10.2](../../ROADMAP.md#phase-10-server-orm-and-client-collections). Keep Conduit article searches and edits accurate as the article service adopts Drizzle.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Browse one author's work (Priority: P1)
 
@@ -40,7 +40,7 @@ As an author, I want to publish, revise and delete my own articles without expos
 - Sorting ties across a page boundary must not depend on the order in which the reader opens pages.
 - A valid update that removes every tag is distinct from a failed tag save.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -54,7 +54,7 @@ As an author, I want to publish, revise and delete my own articles without expos
 - **Article**: A published work with an owner, publication date, text and zero or more tags.
 - **Author selection**: The author, order and requested page that determine a reader's result.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 

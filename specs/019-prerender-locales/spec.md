@@ -6,7 +6,7 @@
 **Input**: Roadmap 8.2. Prepare English and German Conduit feeds before the first visit.
 **Dependencies**: 7.4 (German pages and language choice). Extends 2.12 and 2.7.
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Read a prepared feed in the chosen language (Priority: P1)
 
@@ -52,7 +52,7 @@ As a Conduit reader, I want my account and favorites to stay private when other 
 - A selected tag with no articles shows the empty feed in the requested language.
 - If German preparation fails, report that path. Never substitute an English copy or discard a valid English result.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -67,7 +67,7 @@ As a Conduit reader, I want my account and favorites to stay private when other 
 
 - Localized copy: one public feed and its matching Loader data and Metadata for a resolved language and path.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 

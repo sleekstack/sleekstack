@@ -32,13 +32,13 @@ Export selected public prerenders to a new directory with complete documents and
 
 ## Constitution Check
 
-| Principle | Pre-research | Post-design |
-| --- | --- | --- |
-| I | Pass: host the four Conduit feeds without Node. | Pass: real build, mixed selection and file-only acceptance tests. |
-| II | Pass: CLI owns files; start owns anonymous preparation. | Pass: extend 019, keep filesystem and parsers out of browser imports. Test boundary in architecture and CLI suites. |
-| III | Pass: use typed preparation and release Effects. | Pass: decode command arguments, return discriminated reasons, preserve existing access checks. No new RPC or Controller. |
-| IV | Pass: local build and SQLite. | Pass: no new service; verify shared generations across connections and static host without app. |
-| V | Pass: private output forbidden even for signed-in initiators. | Pass: allowlisted sources, inert public transfer, all-file scan and two-account live and static checks. |
+| Principle | Pre-research                                                  | Post-design                                                                                                              |
+| --------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| I         | Pass: host the four Conduit feeds without Node.               | Pass: real build, mixed selection and file-only acceptance tests.                                                        |
+| II        | Pass: CLI owns files; start owns anonymous preparation.       | Pass: extend 019, keep filesystem and parsers out of browser imports. Test boundary in architecture and CLI suites.      |
+| III       | Pass: use typed preparation and release Effects.              | Pass: decode command arguments, return discriminated reasons, preserve existing access checks. No new RPC or Controller. |
+| IV        | Pass: local build and SQLite.                                 | Pass: no new service; verify shared generations across connections and static host without app.                          |
+| V         | Pass: private output forbidden even for signed-in initiators. | Pass: allowlisted sources, inert public transfer, all-file scan and two-account live and static checks.                  |
 
 ## Project Structure
 
