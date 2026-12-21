@@ -19,6 +19,8 @@ export interface Io {
   readonly err: (s: string) => void
   /** Resolves when the process is asked to stop (Ctrl-C), for `jobs:work`. */
   readonly stopped?: Promise<void>
+  /** What `shell` reads; standard input by default. */
+  readonly input?: NodeJS.ReadableStream
 }
 
 const stdio = (): Io => ({
@@ -45,6 +47,11 @@ export const USAGE = `Make (writes a file; never overwrites one):
   make:mail <module>/<Name>         modules/<module>/services/<name>.tsx
   make:listener <module>/<name> <Event>   modules/<module>/services/<name>.layer.ts
 App (load the app through its Vite config):
+  run <command> [args...]           Runs a command server.ts exports in \`commands\`, in the app's runtime
+  commands                          The commands server.ts exports, with their summaries
+  shell                             A REPL with \`run(effect)\` in the app's runtime and \`load(id)\` for its modules
+  db:export <table>                 Prints the table's rows as a JSON array
+  db:load <table> <file>            Inserts the rows of a JSON array file, all or none
   db:migrate                        Runs the migrations not yet run
   db:status [--db f]                Each migration of <f> (modules/shared/services/db.ts), applied or pending
   db:rollback [--db f]              Runs the last applied migration's \`down\` and marks it pending
@@ -385,6 +392,11 @@ const loadApp = async (cwd: string): Promise<App> => {
 
 /** The app commands' names: `main` takes these. */
 export const APP_COMMANDS = [
+  'run',
+  'commands',
+  'shell',
+  'db:export',
+  'db:load',
   'db:migrate',
   'db:status',
   'db:rollback',
@@ -427,7 +439,121 @@ const runApp = async (command: string, args: readonly string[], io: Io): Promise
       const { migrations, downs } = await app.load(`/${file}`)
       return { migrations: migrations ?? {}, downs: downs ?? {} }
     }
+    const commandsOf = async () => {
+      const { commands } = await app.load('/server.ts')
+      return (commands ?? {}) as Record<
+        string,
+        { readonly summary: string; readonly run: (args: ReadonlyArray<string>) => unknown }
+      >
+    }
+    const message = (error: unknown) => {
+      const text = error instanceof Error ? error.message : String(error)
+      return text.split('\n')[0]!
+    }
+    const table = (name: string | undefined) => (name && /^[a-z_][a-z0-9_]*$/.test(name) ? name : undefined)
     switch (command) {
+      case 'commands': {
+        const commands = await commandsOf()
+        if (!Object.keys(commands).length) io.out('server.ts exports no `commands`')
+        for (const [name, c] of Object.entries(commands)) io.out(`${name}  ${c.summary}`)
+        return 0
+      }
+      case 'run': {
+        const [name, ...rest] = args
+        const commands = await commandsOf()
+        const found = name === undefined ? undefined : commands[name]
+        if (!found) {
+          io.err(
+            `run <command>: one of ${Object.keys(commands).join(', ') || 'none (server.ts exports no `commands`)'}`,
+          )
+          return 2
+        }
+        try {
+          const out = await app.withRuntime((run) => run(found.run(rest)))
+          if (typeof out === 'string') io.out(out)
+          return 0
+        } catch (error) {
+          io.err(`${name}: ${message(error)}`)
+          return 1
+        }
+      }
+      case 'shell': {
+        const repl = await import('node:repl')
+        const { Writable } = await import('node:stream')
+        await app.withRuntime(async (run) => {
+          let line = ''
+          const output = new Writable({
+            write(chunk, _, done) {
+              const lines = (line + String(chunk)).split('\n')
+              line = lines.pop()!
+              for (const text of lines) io.out(text)
+              done()
+            },
+          })
+          const shell = repl.start({ prompt: '> ', input: io.input ?? process.stdin, output, terminal: false })
+          Object.assign(shell.context, { run, load: app.load, Effect })
+          await new Promise<void>((resolve) => shell.once('exit', resolve))
+          if (line) io.out(line)
+        })
+        return 0
+      }
+      case 'db:export': {
+        const name = table(args[0])
+        if (!name) {
+          io.err('db:export <table>')
+          return 2
+        }
+        const { Db } = await db()
+        try {
+          const rows = await app.withRuntime((run) =>
+            run(Effect.flatMap(Db, (sql: any) => sql`SELECT * FROM ${sql(name)}`)),
+          )
+          io.out(JSON.stringify(rows, null, 2))
+          return 0
+        } catch (error) {
+          io.err(`db:export: ${message(error)}`)
+          return 1
+        }
+      }
+      case 'db:load': {
+        const name = table(args[0])
+        const file = args[1]
+        if (!name || !file) {
+          io.err('db:load <table> <file>')
+          return 2
+        }
+        const rows: Array<Record<string, unknown>> = JSON.parse(fs.readFileSync(path.resolve(io.cwd, file), 'utf8'))
+        // JSON columns are bound as text, which SQLite stores and Postgres casts.
+        const values = rows.map((row) =>
+          Object.fromEntries(
+            Object.entries(row).map(([k, v]) => [k, v !== null && typeof v === 'object' ? JSON.stringify(v) : v]),
+          ),
+        )
+        const { Db, isPostgres } = await db()
+        try {
+          await app.withRuntime((run) =>
+            run(
+              Effect.flatMap(Db, (sql: any) =>
+                sql.withTransaction(
+                  Effect.gen(function* () {
+                    for (const row of values) yield* sql`INSERT INTO ${sql(name)} ${sql.insert(row)}`
+                    // Rows keep their ids, so a Postgres identity continues after the largest.
+                    if (isPostgres(sql) && values.some((row) => 'id' in row))
+                      yield* sql.unsafe(
+                        `SELECT setval(pg_get_serial_sequence('"${name}"', 'id'), (SELECT max(id) FROM "${name}"))`,
+                      )
+                  }),
+                ),
+              ),
+            ),
+          )
+          io.out(`loaded ${values.length} rows into ${name}`)
+          return 0
+        } catch (error) {
+          io.err(`db:load: ${message(error)}`)
+          return 1
+        }
+      }
       case 'db:status': {
         const { migrations } = await migrationsOf()
         const { migrationStatus } = await db()

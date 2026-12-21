@@ -36,6 +36,11 @@ These commands load the app as its dev server does, through its own Vite config,
 | Command                         | What it does                                                                              |
 | ------------------------------- | ----------------------------------------------------------------------------------------- |
 | `db:migrate`                    | Runs the migrations not yet run                                                           |
+| `run <command> [args...]`       | Runs a command `server.ts` exports in `commands`, in the app's runtime, and prints what it answers |
+| `commands`                      | The commands `server.ts` exports, with their summaries                                    |
+| `shell`                         | A REPL with `run(effect)` in the app's runtime, `load(id)` for its modules, and `Effect`  |
+| `db:export <table>`             | Prints a table's rows as a JSON array                                                     |
+| `db:load <table> <file>`        | Inserts a JSON array file's rows in one transaction, all or none; on Postgres the `id` identity continues after them |
 | `db:status [--db <file>]`       | Lists each migration as applied or pending, building the database without running any     |
 | `db:rollback [--db <file>]`     | Runs the last applied migration's `down` and marks it pending; refused without a `down`   |
 | `db:seed`                       | Runs the [seeders](/docs/database#seeders) `server.ts` exports as `seeders`, each once    |
@@ -50,3 +55,9 @@ These commands load the app as its dev server does, through its own Vite config,
 The app's test runs them against a database file of its own:
 
 <include>../../../realworld/test/cli.test.ts</include>
+
+An app command is an [`AppCommand`](/docs/api/start#appcommand): a `summary` and a `run(args)` that answers an Effect, run with the app's Layer Files, so it reads Repositories and Services as a Controller does. A failure prints its message and exits 1. Conduit's `moderator <username>` gives an account the moderator [role](/docs/auth#policies), and `--remove` takes it away:
+
+<include>../../../realworld/modules/identity/services/commands.ts</include>
+
+In `shell`, `await run(effect)` answers what the Effect succeeds with: `await run(Effect.flatMap((await load('/modules/articles/services/article-repository.ts')).ArticleRepository, (articles) => articles.get({ slug: 'hello' })))` reads an article through its Repository. `db:export` and `db:load` move a table's rows between databases of one Dialect, as stored: a JSON or datetime column keeps its stored form.

@@ -3,8 +3,9 @@
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
+import { PassThrough } from 'node:stream'
 import { main } from 'sleekstack/src/commands'
-import { afterAll, expect, it } from 'vitest'
+import { afterAll, expect, it, vi } from 'vitest'
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'conduit-cli-'))
 process.env.CONDUIT_DB = path.join(dir, 'conduit.db')
@@ -14,6 +15,22 @@ const cli = async (...argv: string[]) => {
   const out: string[] = []
   const code = await main(argv, { cwd: path.join(__dirname, '..'), out: (s) => out.push(s), err: (s) => out.push(s) })
   return { code, out }
+}
+
+/** `shell` given `line`, ended once its output matches `done`, as a person would type and wait. */
+const shell = async (line: string, done: RegExp) => {
+  const out: string[] = []
+  const input = new PassThrough()
+  const finished = main(['shell'], {
+    cwd: path.join(__dirname, '..'),
+    out: (s) => out.push(s),
+    err: (s) => out.push(s),
+    input,
+  })
+  input.write(`${line}\n`)
+  await vi.waitFor(() => expect(out.join('\n')).toMatch(done), { timeout: 60_000 })
+  input.end()
+  return { code: await finished, out: out.join('\n') }
 }
 
 // Twelve app loads through Vite: about 25 s here, longer on a CI runner busy with the other packages' tests.
@@ -44,4 +61,40 @@ it('migrates, seeds once, starts fresh, and lists the schedules and routes', { t
   ])
   const routes = await cli('routes:list')
   expect(routes.out).toEqual(expect.arrayContaining(['PAGE  /article/:slug', 'GET,PUT,DELETE  /api/articles/:slug']))
+})
+
+it('runs app commands, a shell over the app, and exports and loads rows', { timeout: 400_000 }, async () => {
+  expect(await cli('db:fresh', '--seed')).toMatchObject({ code: 0 })
+  expect((await cli('commands')).out).toEqual([
+    'moderator  moderator <username> [--remove]: gives the account the moderator role, or takes it away',
+  ])
+  expect(await cli('run', 'moderator', 'ada')).toEqual({ code: 0, out: ['ada: moderator'] })
+  expect(await cli('run', 'moderator', 'nobody')).toEqual({ code: 1, out: ['moderator: no account named nobody'] })
+  expect((await cli('run', 'missing')).code).toBe(2)
+
+  // The shell reads an article through its Repository, in the app's runtime.
+  const { code, out } = await shell(
+    "console.log('title: ' + (await run(Effect.flatMap((await load('/modules/articles/services/article-repository.ts')).ArticleRepository, (articles) => articles.get({ authorId: 1 })))).title)",
+    /title: \S+/,
+  )
+  expect(code).toBe(0)
+
+  const exported = await cli('db:export', 'users')
+  const users = JSON.parse(exported.out.join('\n'))
+  expect(users.find((u: { username: string }) => u.username === 'ada').roles).toContain('moderator')
+  const articles = JSON.parse((await cli('db:export', 'articles')).out.join('\n'))
+  const files = { users: path.join(dir, 'users.json'), articles: path.join(dir, 'articles.json') }
+  fs.writeFileSync(files.users, JSON.stringify(users))
+  fs.writeFileSync(files.articles, JSON.stringify(articles))
+  expect((await cli('db:fresh')).code).toBe(0)
+  expect(await cli('db:load', 'users', files.users)).toEqual({
+    code: 0,
+    out: [`loaded ${users.length} rows into users`],
+  })
+  expect((await cli('db:load', 'articles', files.articles)).code).toBe(0)
+  expect(JSON.parse((await cli('db:export', 'articles')).out.join('\n'))).toEqual(articles)
+  // A row that breaks a key loads nothing.
+  expect((await cli('db:load', 'users', files.users)).code).toBe(1)
+  expect(JSON.parse((await cli('db:export', 'users')).out.join('\n'))).toHaveLength(users.length)
+  expect((await cli('db:export', 'drop table')).code).toBe(2)
 })

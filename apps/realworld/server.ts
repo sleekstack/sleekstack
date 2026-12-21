@@ -9,6 +9,8 @@ import { deployment } from './modules/shared/services/config'
 export { SESSION } from './modules/identity/services/session'
 /** The demo data, for `sleekstack db:seed`. */
 export { demoSeeders as seeders } from './modules/articles/services/demo-seed'
+/** The app's commands, for `sleekstack run`. */
+export { accountCommands as commands } from './modules/identity/services/commands'
 
 /**
  * What a page may load in production: the app itself (its fonts included), the RealWorld template's stylesheets and icons, and images (the
