@@ -277,6 +277,14 @@ export type DetailMethods<C extends Def> = (C extends { readonly retrieve: infer
           E<Ret<F>> | SE<C> | RecordE<C> | VE<C, 'update'>,
           R<Ret<F>> | SR<C> | RecordR<C> | VR<C, 'update'>
         >
+        /** The same partial update as `PUT`: only the given fields change. */
+        PATCH(
+          input: Flat<DetailRequest<C, F> & Enveloped<C, 'update'>>,
+        ): Gen<
+          OneAnswer<C>,
+          E<Ret<F>> | SE<C> | RecordE<C> | VE<C, 'update'>,
+          R<Ret<F>> | SR<C> | RecordR<C> | VR<C, 'update'>
+        >
       }
     : {}) &
   (C extends { readonly destroy: infer F }
@@ -284,7 +292,7 @@ export type DetailMethods<C extends Def> = (C extends { readonly retrieve: infer
     : {})
 
 const collectionActions = { GET: 'list', POST: 'create' } as const
-const detailActions = { GET: 'retrieve', PUT: 'update', DELETE: 'destroy' } as const
+const detailActions = { GET: 'retrieve', PUT: 'update', PATCH: 'update', DELETE: 'destroy' } as const
 type Scope = 'collection' | 'detail'
 type HttpMethods<C extends Def, S extends Scope> = S extends 'collection' ? CollectionMethods<C> : DetailMethods<C>
 type Declared<C> = C extends { readonly dependencies: infer D extends Deps } ? D : {}

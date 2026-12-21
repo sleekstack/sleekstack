@@ -32,3 +32,27 @@ export const limitIn =
 /** Counts one hit on `key` in the app's `Cache`; past `limit` in the window it fails with `TooManyRequests`. */
 export const rateLimit = (options: RateLimitOptions): Effect.Effect<void, TooManyRequests, Cache> =>
   Effect.flatMap(Cache, (cache) => limitIn(cache)(options))
+
+/** One action's rate limit for `RateLimits`: `key` names whose hits count, such as the viewer or the client address. */
+export interface ActionRateLimit<E, R> {
+  readonly limit: number
+  readonly window: Duration.Input
+  readonly key: string | Effect.Effect<string, E, R>
+}
+
+/**
+ * A Policy for an Action Set's `policies`: each named action counts one hit on its rate limit, keyed
+ * `<action>:<key>`, before it runs, and fails with `TooManyRequests` (429) past `limit` in the window. List it after
+ * the Policy that signs the viewer in when `key` reads the viewer.
+ */
+export const RateLimits = <E = never, R = never>(limits: Readonly<Record<string, ActionRateLimit<E, R>>>) =>
+  class RateLimitPolicy {
+    authorize(action: string): Effect.Effect<void, E | TooManyRequests, R | Cache> {
+      const options = limits[action]
+      if (!options) return Effect.void
+      const key = typeof options.key === 'string' ? Effect.succeed(options.key) : options.key
+      return Effect.flatMap(key, (key) =>
+        rateLimit({ key: `${action}:${key}`, limit: options.limit, window: options.window }),
+      )
+    }
+  }

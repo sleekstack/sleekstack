@@ -423,6 +423,11 @@ it('serves a Repository through a Serializer alone', async () => {
   expect(await run(SnippetDetail.run('PUT')({ params: { id: 1 }, body: { snippet: { code: 'pass' } } }))).toEqual(
     Exit.succeed({ snippet: { id: 1, title: 'Hi', code: 'pass' } }),
   )
+  // PATCH is the same partial update.
+  expect(await run(SnippetDetail.run('PATCH')({ params: { id: 1 }, body: { snippet: { title: 'Hey' } } }))).toEqual(
+    Exit.succeed({ snippet: { id: 1, title: 'Hey', code: 'pass' } }),
+  )
+  await run(SnippetDetail.run('PATCH')({ params: { id: 1 }, body: { snippet: { title: 'Hi' } } }))
   // The default list is a page, with the count of every row.
   expect(await run(SnippetList.run('GET')({}))).toEqual(
     Exit.succeed({ snippets: [{ id: 1, title: 'Hi', code: 'pass' }], snippetsCount: 1 }),
@@ -439,7 +444,7 @@ it('serves a Repository through a Serializer alone', async () => {
   type List = ControllerMethodsOf<typeof SnippetList>
   type Detail = ControllerMethodsOf<typeof SnippetDetail>
   expectTypeOf<keyof List>().toEqualTypeOf<'GET' | 'POST'>()
-  expectTypeOf<keyof Detail>().toEqualTypeOf<'GET' | 'PUT' | 'DELETE'>()
+  expectTypeOf<keyof Detail>().toEqualTypeOf<'GET' | 'PUT' | 'PATCH' | 'DELETE'>()
   expectTypeOf<Parameters<List['POST']>[0]>().toEqualTypeOf<{
     readonly body: { readonly snippet: { readonly title: string; readonly code: string } }
   }>()

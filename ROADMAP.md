@@ -205,7 +205,7 @@ The [capability map](specs/capability-map.md) holds each item's Conduit acceptan
 | 12.5 | `model-relations` | Declared relations loaded in a fixed number of queries | 12.4 | done: [042](specs/042-model-relations/quickstart.md#verification-record) |
 | 12.6 | `api-pagination` | Offset, page and cursor pages for Collection Controllers. A default `list` is always bounded | 12.4 | done: [043](specs/043-api-pagination/quickstart.md#verification-record) |
 | 12.7 | `api-filters` | Declared filter, search and ordering fields on a Collection Controller | 12.6 | done: [044](specs/044-api-filters/quickstart.md#verification-record) |
-| 12.8 | `api-actions` | `PATCH`, extra actions, one declaration for an Action Set's routes, Rate limits per action | None | planned |
+| 12.8 | `api-actions` | `PATCH`, extra actions, one declaration for an Action Set's routes, Rate limits per action | None | partly done: [045](specs/045-api-actions/quickstart.md#verification-record), `PATCH` and per-action Rate limits; extra actions remain |
 | 12.9 | `nested-writes` | Related rows validated and saved with their parent | 12.5, 12.8 | planned |
 | 12.10 | `api-docs` | Authentication schemes, and sending a request from the reference | None | planned |
 | 12.11 | `auth-accounts` | Account fields, roles with stored grants, opt-in password rules, rehashing | 12.3 | planned |

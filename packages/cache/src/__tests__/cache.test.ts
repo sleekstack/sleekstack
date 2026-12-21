@@ -12,6 +12,7 @@ import {
   databaseStore,
   invalidate,
   memoryCache,
+  RateLimits,
   rateLimit,
   revalidatePath,
 } from '../index'
@@ -289,5 +290,19 @@ describe('rateLimit', () => {
       }).pipe(Effect.provide(Layer.merge(memoryCache, TestClock.layer()))),
     )
     expect(result).toEqual(['ok', 'ok', 45, 'ok'])
+  })
+
+  it('limits only the named actions of a Policy, by action and key', async () => {
+    const Limits = RateLimits({ create: { limit: 1, window: '1 minute', key: Effect.succeed('ann') } })
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const policy = new Limits()
+        const hit = (action: string) => Effect.result(policy.authorize(action))
+        return [yield* hit('create'), yield* hit('list'), yield* hit('list'), yield* hit('create')].map((e) =>
+          e._tag === 'Failure' ? e.failure._tag : 'ok',
+        )
+      }).pipe(Effect.provide(Layer.merge(memoryCache, TestClock.layer()))),
+    )
+    expect(result).toEqual(['ok', 'ok', 'ok', 'TooManyRequests'])
   })
 })

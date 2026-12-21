@@ -1,5 +1,6 @@
 import { publish } from '@sleekstack/events'
 import { authorize } from '@sleekstack/auth'
+import { RateLimits } from '@sleekstack/cache'
 import { type ActionName, ActionSet } from '@sleekstack/start'
 import { Effect, Schema } from 'effect'
 import { Forbidden, NotFound, validateMappedFields } from '../../../errors'
@@ -45,11 +46,16 @@ class CommentOwner {
   }
 }
 
+/** Each reader posts at most 30 comments a minute: past that, 429 with `Retry-After`. */
+const CommentLimits = RateLimits({
+  create: { limit: 30, window: '1 minute', key: Effect.map(requireViewer, (viewer) => `viewer:${viewer.id}`) },
+})
+
 export class Comments extends ActionSet({
   name: ['comment', 'comments'],
   repository: CommentRepository,
   serializer: toComment,
-  policies: [SignedIn, CommentOwner],
+  policies: [SignedIn, CommentOwner, CommentLimits],
 }) {
   /** The comments on the article at `slug`, newest first. */
   *list({ params: { slug } }: { readonly params: Params }) {

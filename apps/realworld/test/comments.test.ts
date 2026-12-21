@@ -29,6 +29,20 @@ function* seeded() {
 }
 
 describe('comments', () => {
+  it('limits each reader to 30 comments a minute, by the declared rate limit', async () => {
+    const results = await run(function* () {
+      const { alice, bob } = yield* seeded()
+      for (let i = 1; i < 30; i++) yield* bob(create({ params, body: { body: `more ${i}` } }))
+      const refused = yield* Effect.flip(bob(create({ params, body: { body: 'one too many' } })))
+      // Another reader has a window of their own, and the window ends.
+      yield* alice(create({ params, body: { body: 'mine' } }))
+      yield* TestClock.adjust('1 minute')
+      yield* bob(create({ params, body: { body: 'later' } }))
+      return refused
+    })
+    expect(results).toMatchObject({ _tag: 'TooManyRequests' })
+  })
+
   it('lists newest first, with following relative to the viewer', async () => {
     const [asAlice, asAnon] = await run(function* () {
       const { alice } = yield* seeded()

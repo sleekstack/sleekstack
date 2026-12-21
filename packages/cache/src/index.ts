@@ -16,4 +16,4 @@ export {
 } from './cache.js'
 export { databaseCache, databaseStore } from './database.js'
 export { memoryCache, memoryStore } from './memory.js'
-export { type RateLimitOptions, rateLimit, TooManyRequests } from './rateLimit.js'
+export { type ActionRateLimit, type RateLimitOptions, RateLimits, rateLimit, TooManyRequests } from './rateLimit.js'

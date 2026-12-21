@@ -84,7 +84,9 @@ For `defineActionSet(options)` and standalone Controllers, a `repository` (a [Re
 
 `ordering: ['createdAt']` declares the fields a list may be ordered by. The query's `ordering` names them, `-createdAt` for descending and several separated by commas; any other field fails the decode at `query.ordering`, so a request cannot order by a column the app did not declare. A `list` hook gets the result as `orderBy`, and the default list orders its page by it. The filters a `list` hook reads are the fields of its `query` type, which the [OpenAPI document](#openapi) lists as parameters. Conduit's `/api/articles` declares its filters that way and orders by `createdAt`:
 
-<include>../../../realworld/app/api/articles/route.ts</include> `DetailController` uses `get` to find the row by the route param named in `lookup` (`id` by default). It returns the router's `NotFound` (404) if the row is missing. It can update the row and read it back, or delete it.
+<include>../../../realworld/app/api/articles/route.ts</include>
+
+`DetailController` uses `get` to find the row by the route param named in `lookup` (`id` by default). It returns the router's `NotFound` (404) if the row is missing. It can update the row and read it back, or delete it. `PATCH` and `PUT` both run `update`, which changes only the given fields.
 
 The Serializer serializes each row and validates each body. A body cannot set the key. Validation issues use `body.<name>.<field>`, the same path as request decode issues. A hook such as `authorize` or `list` replaces its default. Each `validate` hook replaces only its own body check, so a `create` check leaves updates to the Serializer. Conduit's resources keep their rules in Services, so none of these routes uses the table defaults alone.
 

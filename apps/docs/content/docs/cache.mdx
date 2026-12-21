@@ -75,3 +75,7 @@ The app limits login and register per address and per email, in the identity ser
 `TooManyRequests` is a `Schema.TaggedError`, so an RPC method declares it and the browser receives it. The REST API answers it as 429 with `Retry-After`, in its [Defaults](/docs/controllers#defaults):
 
 <include>../../../realworld/app/api/_defaults.ts</include>
+
+`RateLimits(limits)` declares rate limits per action of an [Action Set](/docs/controllers#action-sets-and-controllers): it is a Policy, so it goes in `policies`, after the Policy that signs the viewer in when a `key` reads the viewer. Each named action counts one hit on `<action>:<key>` before it runs, and the others are not limited. Conduit limits each reader to 30 comments a minute:
+
+<include>../../../realworld/modules/comments/services/comments.ts</include>
