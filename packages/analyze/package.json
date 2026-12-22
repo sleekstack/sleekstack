@@ -29,6 +29,9 @@
     "@types/node": "^22.20.1"
   },
   "license": "MPL-2.0",
+  "engines": {
+    "node": ">=22.13"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/sleekstack/sleekstack.git",

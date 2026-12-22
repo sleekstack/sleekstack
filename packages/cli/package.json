@@ -29,6 +29,9 @@
     "vitest": "^4.1.12"
   },
   "license": "MPL-2.0",
+  "engines": {
+    "node": ">=22.13"
+  },
   "publishConfig": {
     "access": "public"
   },

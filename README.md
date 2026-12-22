@@ -4,7 +4,7 @@ Full-stack TypeScript on [Effect](https://effect.website). Components, loaders, 
 
 [`apps/realworld`](apps/realworld/README.md) is the reference app: the [RealWorld](https://github.com/realworld-apps/realworld) "Conduit" spec built on SQLite by default or Postgres. Its [Repositories](apps/docs/content/docs/database.mdx#repositories) run Kysely queries on both Dialects. Authors can [preview a Saved draft](apps/docs/content/docs/forms.mdx#preview-the-last-save) without publishing it.
 
-SleekStack is in beta. Every package is published to npm under the `beta` tag, all on one version, so install them together: `pnpm add @sleekstack/start@beta @sleekstack/ui@beta` and `pnpm add -D sleekstack@beta @sleekstack/ui-vite@beta`. APIs can still change between beta versions; [upgrading](apps/docs/content/docs/upgrading.mdx) lists what an app must change.
+SleekStack is in beta. Every package is published to npm under the `beta` tag, all on one version, so install them together: `pnpm add @sleekstack/start@beta @sleekstack/ui@beta` and `pnpm add -D sleekstack@beta @sleekstack/ui-vite@beta`. The packages need Node 22.13 or later, for its built-in SQLite. APIs can still change between beta versions; [upgrading](apps/docs/content/docs/upgrading.mdx) lists what an app must change.
 
 To work on SleekStack itself:
 

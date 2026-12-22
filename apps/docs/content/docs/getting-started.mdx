@@ -7,7 +7,7 @@ A SleekStack app has a Vite config, a server entry and a browser entry. Everythi
 
 ## Install
 
-The app depends on the packages it imports at runtime, and on the Vite plugin, the CLI and `@sleekstack/testing` for development. `effect` is a peer of every package. During the beta, install each package with the `beta` tag, such as `@sleekstack/start@beta`. All packages share one version, so keep them on the same one. Conduit names them `workspace:*` because it lives in the SleekStack repository.
+The app depends on the packages it imports at runtime, and on the Vite plugin, the CLI and `@sleekstack/testing` for development. `effect` is a peer of every package. During the beta, install each package with the `beta` tag, such as `@sleekstack/start@beta`. All packages share one version, so keep them on the same one. They need Node 22.13 or later, for its built-in SQLite. Conduit names them `workspace:*` because it lives in the SleekStack repository.
 
 <include>../../../realworld/package.json</include>
 
