@@ -1,8 +1,8 @@
 import { Atom } from '@sleekstack/core'
 import { type Context, Effect } from 'effect'
-import type { IntrinsicElementMap } from './jsx-types'
-import { el, type ElementNode, type EventBinding, fragment, type Node, type Ref } from './node'
-import { type ComponentResult, type HostDescriptor, hostBuilder, hostOf, instance } from './reactive'
+import type { IntrinsicElementMap } from './jsx-types.js'
+import { el, type ElementNode, type EventBinding, fragment, type Node, type Ref } from './node.js'
+import { type ComponentResult, type HostDescriptor, hostBuilder, hostOf, instance } from './reactive.js'
 
 /** What a JSX expression may hold between its tags. An atom renders its current value as text and follows it. */
 export type Child =
@@ -203,8 +203,8 @@ export const Fragment = (props: { children?: Child }): Element =>
   Effect.map(renderChildren(props.children), (kids) => fragment(...kids)) as Element
 
 // Not on the direct-call list in `jsx`: `Pending` and `Head` run as instances (id, key, slots).
-export { Pending } from './pending'
-export { Head } from './head'
+export { Pending } from './pending.js'
+export { Head } from './head.js'
 
 /** Types the JSX compiler reads: `Element` is an `Effect<Node>`. */
 export declare namespace JSX {

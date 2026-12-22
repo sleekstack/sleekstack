@@ -1,7 +1,7 @@
 import type { Child, ComponentResult, Node } from '@sleekstack/ui'
 import { Fragment, jsx } from '@sleekstack/ui/jsx-runtime'
 import { Cause, Context, Effect, Option } from 'effect'
-import { controlOf, PageShown } from './resolve'
+import { controlOf, PageShown } from './resolve.js'
 
 /** Shows the current page again with its loaders run fresh. `startRouter` provides it around every page. */
 export class Retry extends Context.Service<Retry, Effect.Effect<void>>()('@sleekstack/router/Retry') {}

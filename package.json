@@ -13,9 +13,12 @@
     "typecheck": "turbo run typecheck",
     "format": "prettier --write \"**/*.{ts,tsx,mjs}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,mjs}\"",
-    "bench": "pnpm --filter @sleekstack/ui --filter realworld bench"
+    "bench": "pnpm --filter @sleekstack/ui --filter realworld bench",
+    "check:packages": "turbo run build --filter=./packages/* && node scripts/check-packages.mjs",
+    "release": "pnpm check:packages && changeset publish"
   },
   "devDependencies": {
+    "@changesets/cli": "^3.2.0",
     "prettier": "^3.9.9",
     "turbo": "^2.5.0",
     "typescript": "^5.8.0"

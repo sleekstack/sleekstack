@@ -5,9 +5,9 @@
  * app code.
  */
 
-import type { AnalyzeCode } from './errorCodes'
+import type { AnalyzeCode } from './errorCodes.js'
 
-export type { AnalyzeCode, ErrorHelp } from './errorCodes'
+export type { AnalyzeCode, ErrorHelp } from './errorCodes.js'
 
 export interface Location {
   /** Path relative to the tsconfig's directory. */

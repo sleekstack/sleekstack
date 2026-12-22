@@ -1,9 +1,9 @@
 import { applyStreamed, hydrateMount, type Mounted, mount, type Node, type Store } from '@sleekstack/ui'
 import { jsx } from '@sleekstack/ui/jsx-runtime'
 import { Cause, Effect, Exit, Fiber, Layer, Option } from 'effect'
-import { type Match, match, routeLayer, type RouteTable } from './index'
-import { type Held, keyOf, Loaders, VisitLoaders, withLoaders } from './loader'
-import { Retry } from './boundary'
+import { type Match, match, routeLayer, type RouteTable } from './index.js'
+import { type Held, keyOf, Loaders, VisitLoaders, withLoaders } from './loader.js'
+import { Retry } from './boundary.js'
 import {
   type AppLayer,
   controlOf,
@@ -18,9 +18,9 @@ import {
   resolve,
   type Router,
   view,
-} from './resolve'
-import { Base, Locale, SiteOrigin, stripBase, withBase } from './base'
-import { slotKey, Slots } from './slots'
+} from './resolve.js'
+import { Base, Locale, SiteOrigin, stripBase, withBase } from './base.js'
+import { slotKey, Slots } from './slots.js'
 
 /** `layer` is the app services for loaders and pages: required when the router's pages need any (`AppLayer`). */
 export type StartOptions<R = never> = AppLayer<R> & {

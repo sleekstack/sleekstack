@@ -9,10 +9,10 @@
 
 import * as path from 'node:path'
 import ts from 'typescript'
-import { analyzeError } from './errorCodes'
-import { libId, programOf, unwrap } from './extract'
-import { readLayerFiles } from './layerFiles'
-import type { AnalyzeCode, AnalyzeError, Location } from './model'
+import { analyzeError } from './errorCodes.js'
+import { libId, programOf, unwrap } from './extract.js'
+import { readLayerFiles } from './layerFiles.js'
+import type { AnalyzeCode, AnalyzeError, Location } from './model.js'
 import {
   appDirsOf,
   generatorTypes,
@@ -23,8 +23,8 @@ import {
   readInherited,
   readSignature,
   sourcesOf,
-} from './serverServices'
-import { declaredErrorsOf, NotSerializable, type TypeSchema, Unreadable } from './typeSchema'
+} from './serverServices.js'
+import { declaredErrorsOf, NotSerializable, type TypeSchema, Unreadable } from './typeSchema.js'
 
 export const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const
 export type ControllerMethodName = (typeof METHODS)[number]

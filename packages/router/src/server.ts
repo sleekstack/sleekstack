@@ -1,9 +1,9 @@
 import { type Node, renderToStream, renderToString, type StreamOptions } from '@sleekstack/ui'
 import { Cause, Context, Effect, Exit, Layer, Option } from 'effect'
-import { Base, Locale, SiteOrigin, stripBase, withBase } from './base'
-import { fill, match, routeLayer, type RouteTable } from './index'
-import { keyOf, Loaders, ServerLoaders, withLoaders } from './loader'
-import { controlOf, isControl, loadPage, NotFound, PageShown, Redirect, resolve, type Router, view } from './resolve'
+import { Base, Locale, SiteOrigin, stripBase, withBase } from './base.js'
+import { fill, match, routeLayer, type RouteTable } from './index.js'
+import { keyOf, Loaders, ServerLoaders, withLoaders } from './loader.js'
+import { controlOf, isControl, loadPage, NotFound, PageShown, Redirect, resolve, type Router, view } from './resolve.js'
 
 /** How `handle` runs a page. */
 export interface HandleOptions {

@@ -1,7 +1,7 @@
 import type { Atom } from '@sleekstack/core'
 import type { Context, Effect, Scope } from 'effect'
-import type { ActionEvent } from './handler'
-import type { RunFrame } from './reactive'
+import type { ActionEvent } from './handler.js'
+import type { RunFrame } from './reactive.js'
 
 /** A run of text. */
 export interface TextNode {

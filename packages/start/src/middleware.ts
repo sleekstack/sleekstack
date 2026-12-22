@@ -1,7 +1,7 @@
 import { match, stripBase } from '@sleekstack/router'
 import { Effect, Option } from 'effect'
-import type { Gen } from './class'
-import { type AsEffect, asEffect } from './gen'
+import type { Gen } from './class.js'
+import { type AsEffect, asEffect } from './gen.js'
 
 /**
  * What middleware decides for a request: a `Response` answers it as is (a redirect, say); otherwise it goes on to the

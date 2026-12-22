@@ -1,6 +1,6 @@
 import { Cause, Context, Effect, Exit, Fiber, Option, Scope } from 'effect'
-import { type Child, Fragment } from './jsx-runtime'
-import type { Node } from './node'
+import { type Child, Fragment } from './jsx-runtime.js'
+import type { Node } from './node.js'
 import {
   Collector,
   Frame,
@@ -15,8 +15,8 @@ import {
   useLocal,
   counted,
   endScope,
-} from './reactive'
-import { Streaming, streamedOf } from './streaming'
+} from './reactive.js'
+import { Streaming, streamedOf } from './streaming.js'
 
 /**
  * Resolved content: moved into the slot by the content fiber, emitted as is by later runs; its node owns the content scope.

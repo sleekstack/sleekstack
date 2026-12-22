@@ -1,9 +1,9 @@
 import { type Child, type Node, Pending, useEffect, useLocal, type Store, type Transfer } from '@sleekstack/ui'
 import { jsx } from '@sleekstack/ui/jsx-runtime'
 import { Cause, Context, Data, Effect, type Layer, Option, Result } from 'effect'
-import { match, type Route, routeLayer, type Match, type RouteTable } from './index'
-import { keyOf, type Loader, Loaders, useLoader } from './loader'
-import type { Intercept } from './slots'
+import { match, type Route, routeLayer, type Match, type RouteTable } from './index.js'
+import { keyOf, type Loader, Loaders, useLoader } from './loader.js'
+import type { Intercept } from './slots.js'
 
 /** Raised by a loader or action: go to `to` instead (R9). Control flow, not a failure. */
 export class Redirect extends Data.TaggedError('Redirect')<{ readonly to: string }> {}

@@ -1,7 +1,6 @@
 {
   "name": "@sleekstack/record",
   "version": "0.0.1",
-  "private": true,
   "type": "module",
   "sideEffects": false,
   "main": "dist/index.js",
@@ -33,5 +32,11 @@
     "@sleekstack/core": "workspace:*",
     "@sleekstack/ui": "workspace:*",
     "jsdom": "^29.1.1"
+  },
+  "license": "MPL-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sleekstack/sleekstack.git",
+    "directory": "packages/record"
   }
 }

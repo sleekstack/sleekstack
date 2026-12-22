@@ -1,8 +1,8 @@
 import type { Atom, Result } from '@sleekstack/core'
 import { type BoundAction, type Store, useAction, useAtomValue, useFormStatus } from '@sleekstack/ui'
 import { Effect, type Schema } from 'effect'
-import { type Draft, useDraft } from './draft'
-import type { DraftSpec } from './draft-spec'
+import { type Draft, useDraft } from './draft.js'
+import type { DraftSpec } from './draft-spec.js'
 
 // One spec per Schema: `useDraft` compares a spec's functions by identity, and a new spec would re-seed the Draft.
 const specs = new WeakMap<object, DraftSpec<any, any, any>>()

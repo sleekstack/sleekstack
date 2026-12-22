@@ -1,1 +1,1 @@
-export { useTable } from './table'
+export { useTable } from './table.js'

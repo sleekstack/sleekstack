@@ -1,6 +1,6 @@
 import { type Atom, type AtomStore, makeAtomStore } from '@sleekstack/core'
 import { Cause, Context, Effect, Exit, Fiber, Layer, Scope } from 'effect'
-import { reportRenderError, runToNode } from './component'
+import { reportRenderError, runToNode } from './component.js'
 import {
   type BindNode,
   type ElementNode,
@@ -8,9 +8,9 @@ import {
   type FragmentNode,
   type Node,
   type ReactiveNode,
-} from './node'
-import { type ActionEvent, handled, submitData } from './handler'
-import { Hydrating, type HydratingCell } from './pending'
+} from './node.js'
+import { type ActionEvent, handled, submitData } from './handler.js'
+import { Hydrating, type HydratingCell } from './pending.js'
 import {
   closeNow,
   holdScope,
@@ -30,9 +30,9 @@ import {
   Store,
   counted,
   endScope,
-} from './reactive'
-import { checkAttr, checkTag } from './string'
-import { documentHead, HeadSink } from './head'
+} from './reactive.js'
+import { checkAttr, checkTag } from './string.js'
+import { documentHead, HeadSink } from './head.js'
 
 /** A mounted tree; `dispose` unmounts it and closes its scope. */
 export interface Mounted {

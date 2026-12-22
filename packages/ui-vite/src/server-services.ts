@@ -47,7 +47,7 @@ const VIRTUAL = [...MODULES, SERVER_APP].join('|')
  * relative imports), so an externalized `start` fails to load rather than missing the discovered app.
  */
 const START_MODULE = /[\\/]start[\\/](?:dist|src)[\\/]start\.[jt]s$/
-const STAND_IN = './discovered'
+const STAND_IN = './discovered.js'
 /** Generated code imports it; ui-vite itself never does. */
 const START_CLIENT = '@sleekstack/start/client'
 const SOURCE = /\.[cm]?[jt]sx?$/
@@ -713,7 +713,7 @@ ${g.declaration}${controllersDeclaration(d.controllers, d.classes, dir)}`
     resolveId: {
       // Before Vite's own resolver, which would find the stand-in's file.
       order: 'pre',
-      filter: { id: new RegExp(`^(${VIRTUAL}|\\./discovered)$`) },
+      filter: { id: new RegExp(`^(${VIRTUAL}|${STAND_IN.replace(/\./g, '\\.')})$`) },
       handler: (id, importer) =>
         id !== STAND_IN ? `\0${id}` : importer && START_MODULE.test(importer) ? `\0${SERVER_APP}` : null,
     },

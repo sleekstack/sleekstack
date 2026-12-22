@@ -2,8 +2,8 @@ import { Atom, type AtomStore } from '@sleekstack/core'
 import { SlotMismatch } from '@sleekstack/ui'
 import { Collector, Frame, missingStore, Store, takeSlot, writeOwn } from '@sleekstack/ui/internal'
 import { Context, Effect, Equal, type Equivalence, Option, Result, Schema } from 'effect'
-import { fieldErrors } from './define-record'
-import type { DraftSpec } from './draft-spec'
+import { fieldErrors } from './define-record.js'
+import type { DraftSpec } from './draft-spec.js'
 
 /** An editable copy of a value, made by `useDraft` from a `DraftSpec`: atoms in the component's Store. */
 export type Draft<D, Dto, E = never, R = never> = {

@@ -1,10 +1,10 @@
 import { Effect, Option } from 'effect'
 import type { Child, JSX } from '@sleekstack/ui/jsx-runtime'
 import { jsx } from '@sleekstack/ui/jsx-runtime'
-import { Base, withBase } from './base'
-import { match, type RouteTable } from './index'
-import { type Loader, prefetchLoader } from './loader'
-import { CurrentRouter, loadPage } from './resolve'
+import { Base, withBase } from './base.js'
+import { match, type RouteTable } from './index.js'
+import { type Loader, prefetchLoader } from './loader.js'
+import { CurrentRouter, loadPage } from './resolve.js'
 
 /** Distributes over a union, so `class` / `className` stay one-of-never-both. */
 type OmitEach<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never

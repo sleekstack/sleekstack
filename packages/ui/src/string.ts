@@ -1,11 +1,11 @@
 import { type Cause, Effect, type Layer, Option } from 'effect'
 import { type AtomStore, makeAtomStore } from '@sleekstack/core'
-import { reportRenderError, type RunOptions, runToNode } from './component'
-import type { HeadTag } from './head'
-import type { ElementNode, Node } from './node'
-import { Frame, makeFrame, Store } from './reactive'
-import { type RenderRegistry, streamedOf } from './streaming'
-import { Transfer } from './transfer'
+import { reportRenderError, type RunOptions, runToNode } from './component.js'
+import type { HeadTag } from './head.js'
+import type { ElementNode, Node } from './node.js'
+import { Frame, makeFrame, Store } from './reactive.js'
+import { type RenderRegistry, streamedOf } from './streaming.js'
+import { Transfer } from './transfer.js'
 
 const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
 export const escape = (s: string): string => s.replace(/[&<>"']/g, (c) => ESCAPES[c]!)

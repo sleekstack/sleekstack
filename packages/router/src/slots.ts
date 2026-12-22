@@ -1,8 +1,8 @@
 import { type ComponentResult, fragment, type Node } from '@sleekstack/ui'
 import { jsx } from '@sleekstack/ui/jsx-runtime'
 import { Context, Effect, Option } from 'effect'
-import { match, Route } from './index'
-import type { Page } from './resolve'
+import { match, Route } from './index.js'
+import type { Page } from './resolve.js'
 
 export const slotKey = (name: string, owner?: string) => (owner === undefined ? name : JSON.stringify([owner, name]))
 

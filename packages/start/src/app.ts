@@ -1,11 +1,11 @@
-import type { Middleware } from './middleware'
+import type { Middleware } from './middleware.js'
 import type { Router } from '@sleekstack/router'
 import type { Effect, Layer, Schema } from 'effect'
-import type { Gen } from './class'
-import type { Method } from './controller'
-import type { FormFeedback } from './client'
-import type { MultipartMethod } from './serverFn'
-import type { ServerServiceEntry } from './service'
+import type { Gen } from './class.js'
+import type { Method } from './controller.js'
+import type { FormFeedback } from './client.js'
+import type { MultipartMethod } from './serverFn.js'
+import type { ServerServiceEntry } from './service.js'
 
 type AnySchema = Schema.Codec<any, any, never>
 

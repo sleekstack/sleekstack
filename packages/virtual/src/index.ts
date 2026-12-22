@@ -1,1 +1,1 @@
-export { useWindowVirtualizer, type WindowVirtualizerOptions } from './virtual'
+export { useWindowVirtualizer, type WindowVirtualizerOptions } from './virtual.js'

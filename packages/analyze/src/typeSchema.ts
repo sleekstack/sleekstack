@@ -9,7 +9,7 @@
 
 import * as path from 'node:path'
 import ts from 'typescript'
-import { libId } from './extract'
+import { libId } from './extract.js'
 
 const TAGGED_ERROR = 'effect/Data#TaggedError'
 const SCHEMA_TAGGED_ERROR = 'effect/Schema#TaggedError'

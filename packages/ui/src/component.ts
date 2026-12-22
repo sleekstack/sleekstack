@@ -1,5 +1,5 @@
 import { Cause, Context, Effect, Exit, Layer, Option, Result } from 'effect'
-import type { Node } from './node'
+import type { Node } from './node.js'
 
 /** A component: props in, an `Effect` of the rendered `Node` out. */
 export type Component<P, E, R> = (props: P) => Effect.Effect<Node, E, R>

@@ -7,7 +7,7 @@
 
 import * as path from 'node:path'
 import ts from 'typescript'
-import type { AnalyzeCode } from './model'
+import type { AnalyzeCode } from './model.js'
 
 /** Which library function a call resolves to, e.g. `effect/Context#GenericTag`. */
 export function libId(sym: ts.Symbol | undefined, checker: ts.TypeChecker): string | undefined {

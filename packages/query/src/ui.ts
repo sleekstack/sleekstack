@@ -16,8 +16,8 @@ import {
   type QueryObserverResult,
 } from '@tanstack/query-core'
 import { Effect, Layer, Scope } from 'effect'
-import { QueryClientLive, QueryClientTag } from './client'
-import { transfer } from './transfer'
+import { QueryClientLive, QueryClientTag } from './client.js'
+import { transfer } from './transfer.js'
 
 type Entry = {
   observer: QueryObserver<any, any, any, any, any>

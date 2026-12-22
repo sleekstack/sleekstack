@@ -1,7 +1,7 @@
 import { Head, type Node } from '@sleekstack/ui'
 import { jsx } from '@sleekstack/ui/jsx-runtime'
 import { Effect } from 'effect'
-import { absoluteUrl } from './base'
+import { absoluteUrl } from './base.js'
 
 /** A page's document metadata: its title, description, canonical URL and Open Graph tags. */
 export interface Metadata {

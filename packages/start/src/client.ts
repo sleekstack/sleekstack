@@ -1,6 +1,6 @@
 import { Context, Data, Effect, Layer, Schema, SchemaGetter } from 'effect'
-import type { ServerServiceEntry, ServerServiceMethodSchemas } from './service'
-import { DecodeError, decodeError, decodeResult, formPrefix, prefix, UploadRefusal } from './wire'
+import type { ServerServiceEntry, ServerServiceMethodSchemas } from './service.js'
+import { DecodeError, decodeError, decodeResult, formPrefix, prefix, UploadRefusal } from './wire.js'
 
 /** Identifies a rejected field by its path and reason, without the submitted value. */
 export interface FormIssue {
@@ -80,9 +80,9 @@ export const readPublicValues = (declarations: PublicDeclarations, payload: stri
   }
 }
 
-export { DecodeError, UploadRefusal } from './wire'
-export { taggedError } from './service'
-export type { ServerServiceEntry, ServerServiceEntryOf, ServerServiceMethodSchemas } from './service'
+export { DecodeError, UploadRefusal } from './wire.js'
+export { taggedError } from './service.js'
+export type { ServerServiceEntry, ServerServiceEntryOf, ServerServiceMethodSchemas } from './service.js'
 
 /** The call got no result: `fetch` failed (`cause`), or the server answered `status` with no envelope. */
 export class NetworkError extends Data.TaggedError('NetworkError')<{

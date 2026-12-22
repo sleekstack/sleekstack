@@ -1,7 +1,7 @@
 import { Atom, type AtomStore, Result } from '@sleekstack/core'
 import { Store } from '@sleekstack/ui/internal'
 import { Deferred, Effect, Option } from 'effect'
-import { type RecordId, type Slot, slotOf } from './registry'
+import { type RecordId, type Slot, slotOf } from './registry.js'
 
 /** Writes `record` into the slot of `type` and `id`, and returns it. */
 export const ingest = <A>(store: AtomStore, type: string, id: RecordId, record: A): A => {

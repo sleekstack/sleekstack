@@ -1,6 +1,6 @@
 import { type Effect, Schema, SchemaIssue, Struct } from 'effect'
-import { type RecordOperations, recordOperations } from './record-adapter'
-import type { RecordId } from './registry'
+import { type RecordOperations, recordOperations } from './record-adapter.js'
+import type { RecordId } from './registry.js'
 
 const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1()
 

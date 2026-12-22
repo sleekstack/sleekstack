@@ -18,12 +18,12 @@ import {
 import { configureRuntime, runEffect } from '@sleekstack/runtime'
 import { Cause, Config, Context, Effect, Exit, Layer, LogLevel, Option, References, Schema } from 'effect'
 import { createHash, randomUUID } from 'node:crypto'
-import { type FormFeedback, PublicOrigin, PublicValues } from './client'
-import type { DiscoveredApp, FormFeedbackRule } from './app'
-import { matchController, NotFoundPage, serveController } from './controller'
-import { type LocaleDomains, localeRedirect, resolveDomains } from './localeDomains'
-import { asEffect } from './gen'
-import { type Middleware, type MiddlewareResult, withHeaders } from './middleware'
+import { type FormFeedback, PublicOrigin, PublicValues } from './client.js'
+import type { DiscoveredApp, FormFeedbackRule } from './app.js'
+import { matchController, NotFoundPage, serveController } from './controller.js'
+import { type LocaleDomains, localeRedirect, resolveDomains } from './localeDomains.js'
+import { asEffect } from './gen.js'
+import { type Middleware, type MiddlewareResult, withHeaders } from './middleware.js'
 import {
   type PageCacheOptions,
   pageKey,
@@ -33,10 +33,10 @@ import {
   sharedPage,
   signedIn,
   validateStore,
-} from './pageCache'
-import { applyRuleHeaders, firstMatch, type HeaderRule, headersFor, type PathRule, type RedirectRule } from './rules'
-import { type MultipartMethod, registry } from './serverFn'
-import type { ServerServiceEntry } from './service'
+} from './pageCache.js'
+import { applyRuleHeaders, firstMatch, type HeaderRule, headersFor, type PathRule, type RedirectRule } from './rules.js'
+import { type MultipartMethod, registry } from './serverFn.js'
+import type { ServerServiceEntry } from './service.js'
 import {
   type CorsOptions,
   corsFor,
@@ -46,9 +46,9 @@ import {
   isPreflight,
   preflight,
   secured,
-} from './security'
-import { type CookieJar, Cookies, requestServices } from './services'
-import { BODY_LIMIT, endpoint, formEndpoint, formPrefix } from './wire'
+} from './security.js'
+import { type CookieJar, Cookies, requestServices } from './services.js'
+import { BODY_LIMIT, endpoint, formEndpoint, formPrefix } from './wire.js'
 
 /** What `start` takes: the page router and the Server Service registry (`virtual:sleek/server-registry`). */
 export interface StartOptions<T extends RouteTable = RouteTable, RP = any> {
@@ -153,7 +153,7 @@ const MISSING_APP =
  * `start` themselves.
  */
 export const discover = (): Promise<DiscoveredApp> =>
-  import('./discovered').then(({ default: app }) => {
+  import('./discovered.js').then(({ default: app }) => {
     if (app) return app
     throw new Error(MISSING_APP)
   })

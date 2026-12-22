@@ -7,10 +7,10 @@
 
 import * as path from 'node:path'
 import ts from 'typescript'
-import { analyzeError } from './errorCodes'
-import { libId, programOf, TEST_FILE } from './extract'
-import type { AnalyzeError, Location } from './model'
-import { genOf, type MethodSchema, methodSchema, NotSerializable, type TypeSchema, Unreadable } from './typeSchema'
+import { analyzeError } from './errorCodes.js'
+import { libId, programOf, TEST_FILE } from './extract.js'
+import type { AnalyzeError, Location } from './model.js'
+import { genOf, type MethodSchema, methodSchema, NotSerializable, type TypeSchema, Unreadable } from './typeSchema.js'
 
 const EFFECT = 'effect/Effect#Effect'
 const LAYER = 'effect/Layer#Layer'

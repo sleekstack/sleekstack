@@ -1,7 +1,7 @@
 import { Atom, type AtomStore, MissingDependency, Result } from '@sleekstack/core'
 import { Cause, Context, Data, Effect, Exit, Fiber, Option, Scope } from 'effect'
-import { type ActionEvent, handled as asEffect } from './handler'
-import type { Node, ReactiveNode, Ref } from './node'
+import { type ActionEvent, handled as asEffect } from './handler.js'
+import type { Node, ReactiveNode, Ref } from './node.js'
 
 /** What a component returns: an Effect, or a generator that `yield*`s Effects and returns the element (run as `Effect.gen`). */
 export type ComponentResult =

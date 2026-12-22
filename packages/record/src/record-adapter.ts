@@ -1,7 +1,7 @@
 import { Context, Effect, Schema } from 'effect'
-import { findOf } from './adapter'
-import { type RecordAccess, recordAccess } from './record'
-import type { RecordId } from './registry'
+import { findOf } from './adapter.js'
+import { type RecordAccess, recordAccess } from './record.js'
+import type { RecordId } from './registry.js'
 
 type Fields = Schema.Struct.Fields
 

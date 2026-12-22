@@ -2,9 +2,9 @@ import type { Atom } from '@sleekstack/core'
 import { useAtomValue } from '@sleekstack/ui'
 import { Store } from '@sleekstack/ui/internal'
 import { Effect, Option, Schema } from 'effect'
-import { ingest } from './adapter'
-import { loadedAt, orderOf, stampLoad, tick } from './order'
-import { idsOf, recordAtom, type RecordId, slotOf } from './registry'
+import { ingest } from './adapter.js'
+import { loadedAt, orderOf, stampLoad, tick } from './order.js'
+import { idsOf, recordAtom, type RecordId, slotOf } from './registry.js'
 
 /** Reactive access to one shared value per id in each Store. */
 export interface RecordAccess<Id extends RecordId, F extends Schema.Struct.Fields> {

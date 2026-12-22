@@ -1,5 +1,5 @@
 import { Effect } from 'effect'
-import type { Call } from './class'
+import type { Call } from './class.js'
 
 /**
  * What a hook the framework runs returns, as the Effect it runs as: an Effect as it is, a `function*`'s generator as

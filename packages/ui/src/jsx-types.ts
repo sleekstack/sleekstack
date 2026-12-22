@@ -1,8 +1,8 @@
 import type { Atom } from '@sleekstack/core'
 import type { Effect } from 'effect'
-import type { ActionEvent } from './handler'
-import type { Child } from './jsx-runtime'
-import type { Ref } from './node'
+import type { ActionEvent } from './handler.js'
+import type { Child } from './jsx-runtime.js'
+import type { Ref } from './node.js'
 
 type Prim = string | number | boolean
 /** An attribute value: a primitive, `null`/`undefined` (attribute removed), or an atom of those (bound attribute). */

@@ -1,10 +1,10 @@
 import { Context, Effect, Layer, Scope } from 'effect'
-import type { RpcWrap } from './app'
-import type { Gen } from './class'
-import { type AsEffect, asEffect } from './gen'
-import type { NetworkError } from './client'
-import { Request, type RequestServices } from './services'
-import type { DecodeError } from './wire'
+import type { RpcWrap } from './app.js'
+import type { Gen } from './class.js'
+import { type AsEffect, asEffect } from './gen.js'
+import type { NetworkError } from './client.js'
+import { Request, type RequestServices } from './services.js'
+import type { DecodeError } from './wire.js'
 
 /** The methods of a generated Server Service as written: at most one input, any services, an Effect or a `function*`. */
 export type GeneratedMethods = {

@@ -1,9 +1,9 @@
 import { NotFound, Redirect } from '@sleekstack/router'
 import { Effect, Schema, SchemaIssue } from 'effect'
-import type { FormFeedback, FormIssue } from './client'
-import { allowedOrigin } from './origin'
-import type { AnySchema, MultipartMethod, ServerFn } from './serverFn'
-import { CheckedUpload, type Cookies } from './services'
+import type { FormFeedback, FormIssue } from './client.js'
+import { allowedOrigin } from './origin.js'
+import type { AnySchema, MultipartMethod, ServerFn } from './serverFn.js'
+import { CheckedUpload, type Cookies } from './services.js'
 
 /** Server Service methods are served at this prefix plus `<Tag id>.<method>`. */
 export const prefix = '/_sleek/fn/'

@@ -6,7 +6,7 @@
 import { match, type RouteTable, withBase } from '@sleekstack/router'
 import { Cookies, type MiddlewareResult, readBody, Request } from '@sleekstack/start'
 import { Effect, Option, Schema } from 'effect'
-import { negotiate, supportedChoice } from './i18n'
+import { negotiate, supportedChoice } from './i18n.js'
 
 /** The languages of a site in Locale segment mode. */
 export interface LanguageOptions<L extends string> {

@@ -1,8 +1,8 @@
 import type { NotFound, Redirect } from '@sleekstack/router'
 import { Effect, type Schema } from 'effect'
-import type { ServerServiceEntry } from './service'
-import type { RequestUpload } from './services'
-import type { UploadRefusal } from './wire'
+import type { ServerServiceEntry } from './service.js'
+import type { RequestUpload } from './services.js'
+import type { UploadRefusal } from './wire.js'
 
 /** File field and request reader shared by a method's RPC and Form fallback. */
 export interface MultipartMethod {

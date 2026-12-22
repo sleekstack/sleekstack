@@ -8,10 +8,10 @@
 
 import * as path from 'node:path'
 import ts from 'typescript'
-import { analyzeError } from './errorCodes'
-import { programOf, TEST_FILE } from './extract'
-import { readLayerFiles } from './layerFiles'
-import type { AnalyzeCode, AnalyzeError, Location } from './model'
+import { analyzeError } from './errorCodes.js'
+import { programOf, TEST_FILE } from './extract.js'
+import { readLayerFiles } from './layerFiles.js'
+import type { AnalyzeCode, AnalyzeError, Location } from './model.js'
 import {
   appDirsOf,
   contextKey,
@@ -20,8 +20,8 @@ import {
   programSourcesOf,
   readSignature,
   sourcesOf,
-} from './serverServices'
-import { genOf, type MethodSchema, NotSerializable, ServerOnlyReference, Unreadable } from './typeSchema'
+} from './serverServices.js'
+import { genOf, type MethodSchema, NotSerializable, ServerOnlyReference, Unreadable } from './typeSchema.js'
 
 const RPC_FILE = /\.rpc\.ts$/
 const OPTIONS: ReadonlySet<string> = new Set(['wrap', 'options'])

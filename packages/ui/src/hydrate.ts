@@ -1,7 +1,7 @@
-import { swapIn } from './stream'
+import { swapIn } from './stream.js'
 import { Cause, Data, Effect, type Layer, Option, type Scope } from 'effect'
 import type { AtomStore } from '@sleekstack/core'
-import { Transfer } from './transfer'
+import { Transfer } from './transfer.js'
 import {
   build,
   mount,
@@ -17,11 +17,11 @@ import {
   owned,
   start,
   watch,
-} from './dom'
-import type { Node } from './node'
-import type { HydratingCell } from './pending'
-import { Store } from './reactive'
-import { checkAttr, checkTag, TEXT_SEPARATOR } from './string'
+} from './dom.js'
+import type { Node } from './node.js'
+import type { HydratingCell } from './pending.js'
+import { Store } from './reactive.js'
+import { checkAttr, checkTag, TEXT_SEPARATOR } from './string.js'
 
 /** Finish swaps before the router selects which server tree to hydrate. */
 export const applyStreamed = (container: Element): void => {

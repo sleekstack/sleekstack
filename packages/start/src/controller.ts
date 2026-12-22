@@ -1,8 +1,8 @@
 import { bind, NotFound, segments } from '@sleekstack/router'
 import { Data, Effect, Schema, SchemaAST, SchemaIssue } from 'effect'
-import type { ControllerEntry, ControllerMethodEntry } from './app'
-import { asEffect } from './gen'
-import { BODY_LIMIT, DecodeError, decodeError, readBody } from './wire'
+import type { ControllerEntry, ControllerMethodEntry } from './app.js'
+import { asEffect } from './gen.js'
+import { BODY_LIMIT, DecodeError, decodeError, readBody } from './wire.js'
 
 /** The HTTP methods in canonical (`Allow`) order. */
 export const methods = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const

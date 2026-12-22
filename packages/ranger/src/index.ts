@@ -1,1 +1,1 @@
-export { useRanger } from './ranger'
+export { useRanger } from './ranger.js'

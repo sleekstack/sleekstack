@@ -1,6 +1,6 @@
 import { Context, Effect, Layer } from 'effect'
-import { type Method, methods as httpMethods } from './controller'
-import type { AsEffect } from './gen'
+import { type Method, methods as httpMethods } from './controller.js'
+import type { AsEffect } from './gen.js'
 
 type Deps = Record<string, Context.Service<any, any>>
 type Provided<D extends Deps> = { readonly [K in keyof D]: D[K]['Service'] }

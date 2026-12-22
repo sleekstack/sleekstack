@@ -73,6 +73,10 @@ jobs:
           CONDUIT_ARTICLE_TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/conduit_articles
           CONDUIT_FIELD_TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/conduit_model_fields
 
+      # Every package's exports are published, built and load in plain Node, as they will from npm.
+      - name: Check published packages
+        run: pnpm check:packages
+
       - name: Verify the populated Model field Migration on both Dialects
         env:
           CONDUIT_FIELD_TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/conduit_model_fields

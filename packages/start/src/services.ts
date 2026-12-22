@@ -1,4 +1,4 @@
-import { FormReturn, type FormFeedback } from './client'
+import { FormReturn, type FormFeedback } from './client.js'
 import { Cause, Context, Data, Effect, Layer, Option } from 'effect'
 
 /** The incoming request, read-only: method, url and headers. Its body belongs to the stage that answers it. */

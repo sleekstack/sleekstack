@@ -1,4 +1,4 @@
-import { PublicValueError } from './publicValues'
+import { PublicValueError } from './publicValues.js'
 
 export type LocaleDomains = Readonly<Record<string, string>>
 

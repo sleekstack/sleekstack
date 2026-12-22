@@ -10,9 +10,9 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import ts from 'typescript'
-import { bodyReturns, libId, programOf, TEST_FILE, unwrap, Unreadable } from './extract'
-import { analyzeError } from './errorCodes'
-import type { AnalyzeError, ComponentReport, ComponentTree, Location, UiNode } from './model'
+import { bodyReturns, libId, programOf, TEST_FILE, unwrap, Unreadable } from './extract.js'
+import { analyzeError } from './errorCodes.js'
+import type { AnalyzeError, ComponentReport, ComponentTree, Location, UiNode } from './model.js'
 
 /** `@sleekstack/ui`'s `Store`, provided by every `mount` (ui/dom.ts) whatever its layer. */
 const UI_STORE = 'Store'

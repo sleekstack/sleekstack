@@ -1,5 +1,5 @@
 import { Config, Data, Effect, Option, Schema } from 'effect'
-import { PublicOrigin, type PublicDeclarations } from './client'
+import { PublicOrigin, type PublicDeclarations } from './client.js'
 
 /** Identifies the rejected configuration key and reason without exposing its value. */
 export class PublicValueError extends Data.TaggedError('PublicValueError')<{

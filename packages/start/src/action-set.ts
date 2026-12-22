@@ -1,10 +1,10 @@
 import { NotFound } from '@sleekstack/router'
 import { type Context, Effect, Schema, SchemaIssue } from 'effect'
-import { Controller, type ControllerMethodShape, type Gen } from './class'
-import type { Method } from './controller'
-import { asEffect, type AsEffect } from './gen'
-import { defaultPage, type Ordering, type Page, type PageOptions, readOrdering, readPage } from './page'
-import { ResponseStatus } from './services'
+import { Controller, type ControllerMethodShape, type Gen } from './class.js'
+import type { Method } from './controller.js'
+import { asEffect, type AsEffect } from './gen.js'
+import { defaultPage, type Ordering, type Page, type PageOptions, readOrdering, readPage } from './page.js'
+import { ResponseStatus } from './services.js'
 
 type Deps = NonNullable<Parameters<typeof Controller>[0]>
 type Provided<D extends Deps> = InstanceType<ReturnType<typeof Controller<D>>>

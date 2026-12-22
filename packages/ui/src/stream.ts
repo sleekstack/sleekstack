@@ -1,12 +1,21 @@
 import { type AtomStore, makeAtomStore } from '@sleekstack/core'
 import { Cause, Context, Effect, Exit, Fiber, type Layer, Option } from 'effect'
-import { nodeOrThrow, type RunOptions } from './component'
-import type { Node } from './node'
-import { keyAttrs } from './head'
-import { Frame, makeFrame, Store } from './reactive'
-import { type Collector, escape, type HeadMark, headHtml, headWinners, payload, serializeAll, tagHtml } from './string'
-import { RenderRegistry, Streaming } from './streaming'
-import { Transfer } from './transfer'
+import { nodeOrThrow, type RunOptions } from './component.js'
+import type { Node } from './node.js'
+import { keyAttrs } from './head.js'
+import { Frame, makeFrame, Store } from './reactive.js'
+import {
+  type Collector,
+  escape,
+  type HeadMark,
+  headHtml,
+  headWinners,
+  payload,
+  serializeAll,
+  tagHtml,
+} from './string.js'
+import { RenderRegistry, Streaming } from './streaming.js'
+import { Transfer } from './transfer.js'
 
 /** Fixed bytes, independent of bundler transformations. Keep in sync with swapIn. */
 export const streamScript = [

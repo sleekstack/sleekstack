@@ -7,8 +7,8 @@
  */
 
 import { Cause, Context, Effect, Equal, Exit, Fiber, Scope } from 'effect'
-import { AtomCycle } from '../errors'
-import type { Atom, BuildContext, Writable, WriteContext } from './Atom'
+import { AtomCycle } from '../errors.js'
+import type { Atom, BuildContext, Writable, WriteContext } from './Atom.js'
 
 /** Options for {@link makeAtomStore}. */
 export interface AtomStoreOptions {

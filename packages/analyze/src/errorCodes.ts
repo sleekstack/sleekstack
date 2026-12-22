@@ -6,7 +6,7 @@
  * `docs` is a path into the docs app's errors page.
  */
 
-import type { AnalyzeError, Location } from './model'
+import type { AnalyzeError, Location } from './model.js'
 
 export type AnalyzeCode =
   | 'MissingDependency'

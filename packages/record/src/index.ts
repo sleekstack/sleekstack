@@ -1,5 +1,5 @@
-export { defineRecord, fieldErrors, type RecordDefinition, type RecordWrites } from './define-record'
-export type { RecordAdapter, RecordOperations } from './record-adapter'
+export { defineRecord, fieldErrors, type RecordDefinition, type RecordWrites } from './define-record.js'
+export type { RecordAdapter, RecordOperations } from './record-adapter.js'
 export {
   defineSerializer,
   nested,
@@ -9,9 +9,9 @@ export {
   type SerializerInput,
   type SerializerModel,
   type SerializerPartial,
-} from './serializer'
-export type { DraftSpec } from './draft-spec'
-export type { Draft } from './draft'
-export { useDraft } from './draft'
-export { stampLoad } from './order'
-export { type Form, useForm } from './form'
+} from './serializer.js'
+export type { DraftSpec } from './draft-spec.js'
+export type { Draft } from './draft.js'
+export { useDraft } from './draft.js'
+export { stampLoad } from './order.js'
+export { type Form, useForm } from './form.js'

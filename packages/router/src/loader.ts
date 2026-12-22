@@ -1,6 +1,6 @@
 import { Transfer, type StateTransfer } from '@sleekstack/ui'
 import { type Cause, Context, Effect, Exit, Fiber, Layer, Option, Schema } from 'effect'
-import { Route, routeLayer, type Match } from './index'
+import { Route, routeLayer, type Match } from './index.js'
 
 /** A route's loader: an Effect run for the matched route, its result read by the page with `useLoader`. */
 export interface Loader<A, I, E = never, R = never> {

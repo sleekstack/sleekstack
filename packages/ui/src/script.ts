@@ -1,7 +1,7 @@
 import { Effect } from 'effect'
-import type { JSX } from './jsx-runtime'
-import { fragment } from './node'
-import { RenderScope } from './reactive'
+import type { JSX } from './jsx-runtime.js'
+import { fragment } from './node.js'
+import { RenderScope } from './reactive.js'
 
 /** `Script` props: a third-party script's URL, and the attributes its `<script>` gets (`integrity`, `crossorigin`, ...). */
 export interface ScriptProps {

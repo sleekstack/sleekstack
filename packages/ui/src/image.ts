@@ -1,4 +1,4 @@
-import { type JSX, jsx } from './jsx-runtime'
+import { type JSX, jsx } from './jsx-runtime.js'
 
 interface Responsive {
   readonly sizes: string

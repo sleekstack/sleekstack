@@ -1,6 +1,6 @@
 import { Context, Fiber } from 'effect'
-import type { HeadMark } from './string'
-import type { Node } from './node'
+import type { HeadMark } from './string.js'
+import type { Node } from './node.js'
 
 /** A streaming render's registry of `Pending` contents sent after the shell; `renderToStream` provides it. */
 export interface StreamRegistry {

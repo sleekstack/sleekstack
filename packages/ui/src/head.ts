@@ -1,9 +1,9 @@
 import { Cause, Context, Effect } from 'effect'
-import { type Child, Fragment } from './jsx-runtime'
-import { fragment, type Node } from './node'
-import { Hydrating } from './pending'
-import { Frame, MountError, useEffect, useRef } from './reactive'
-import { checkAttr, checkTag, headOf } from './string'
+import { type Child, Fragment } from './jsx-runtime.js'
+import { fragment, type Node } from './node.js'
+import { Hydrating } from './pending.js'
+import { Frame, MountError, useEffect, useRef } from './reactive.js'
+import { checkAttr, checkTag, headOf } from './string.js'
 
 /** One `Head` tag, validated; attribute names are lowercase. Tags with the same `key` replace each other; a tag with no key stands alone. */
 export interface HeadTag {

@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, join, resolve, sep } from 'node:path'
 import { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
-import type { Start } from './start'
+import type { Start } from './start.js'
 
 const APP = '<div id="app"></div>'
 // `HEAD_HEADER` of `@sleekstack/router`, not imported: a Vite config loads this module under Node's own resolver,

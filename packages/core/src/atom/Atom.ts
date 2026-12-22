@@ -6,8 +6,8 @@
  */
 
 import { Cause, Effect, Equal, Exit, Hash, Option, Stream } from 'effect'
-import * as Result from './Result'
-import type { MissingDependency } from '../errors'
+import * as Result from './Result.js'
+import type { MissingDependency } from '../errors.js'
 
 /** Tag-lookup failures a scope-bound store adds to Effect and Stream atoms (see `atomStoreFor`). */
 export type ScopeError = MissingDependency

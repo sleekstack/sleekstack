@@ -1,1 +1,1 @@
-export { useDebouncer, useThrottler } from './pacer'
+export { useDebouncer, useThrottler } from './pacer.js'

@@ -1,8 +1,8 @@
 import { Effect, Schema } from 'effect'
-import type { ControllerEntry, ControllerMethodEntry } from './app'
-import type { Method } from './controller'
-import { Dispatch, Request } from './services'
-import { discover } from './start'
+import type { ControllerEntry, ControllerMethodEntry } from './app.js'
+import type { Method } from './controller.js'
+import { Dispatch, Request } from './services.js'
+import { discover } from './start.js'
 
 /** The options of `openApi`. */
 export interface OpenApiOptions {
