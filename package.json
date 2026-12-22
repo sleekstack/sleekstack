@@ -14,7 +14,7 @@
     "format": "prettier --write \"**/*.{ts,tsx,mjs}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,mjs}\"",
     "bench": "pnpm --filter @sleekstack/ui --filter realworld bench",
-    "check:packages": "turbo run build --filter=./packages/* && node scripts/check-packages.mjs",
+    "check:packages": "turbo run build --filter=./packages/* && node scripts/check-packages.mjs < /dev/null",
     "release": "pnpm check:packages && changeset publish"
   },
   "devDependencies": {

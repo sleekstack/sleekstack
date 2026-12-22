@@ -1,5 +1,7 @@
 // Before a release: every published package's export targets are in the files it publishes, and each one loads in
 // plain Node, as an app's server and tools load them from node_modules. Run after `pnpm build`.
+// Run with stdin closed (`pnpm check:packages` does): `@sleekstack/storage/remote-decode` is a child-process program
+// that reads all of stdin on import, so an open stdin, as in the Release job, would hang the check.
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
