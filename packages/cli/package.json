@@ -1,6 +1,6 @@
 {
   "name": "sleekstack",
-  "version": "0.0.1",
+  "version": "0.1.0-beta.0",
   "description": "SleekStack CLI: `sleekstack check` validates the app; `make:*` writes files; `db:*`, `jobs:work`, `schedule:list`, `routes:list` and `prerender` run against it",
   "main": "bin/cli.js",
   "bin": {
