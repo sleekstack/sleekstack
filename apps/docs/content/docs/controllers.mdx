@@ -1,31 +1,140 @@
 ---
 title: Controllers
-description: HTTP handlers from files under server/routes.
+description: HTTP handlers from route.ts files in the app directory.
 ---
 
-A file under `server/routes` named `*.controller.ts` answers HTTP requests at its path. The names follow [Routing](/docs/routing#file-names): `articles/[slug].controller.ts` is `/articles/:slug` and `[...rest].controller.ts` matches the rest. The app serves the RealWorld REST API this way, under `/api/`.
-
-## Function Controllers
-
-Export a function per HTTP method. It takes one object, `{ params, query, body }`, and returns an Effect of the JSON body. The method's input type is the contract: params, query and body are decoded to it, and a request that fails to decode never reaches the method.
-
-<include>../../../realworld/server/routes/api/profiles/[username].controller.ts</include>
-
-<include>../../../realworld/server/routes/api/[...rest].controller.ts</include>
+A `route.ts` in the app directory answers HTTP requests at its folder's path. The folders follow [Routing](/docs/routing#file-names): `app/api/articles/[slug]/route.ts` is `/api/articles/:slug` and `app/api/[...rest]/route.ts` matches the rest. The app serves the RealWorld REST API this way, under `app/api`. A Controller is server code: the browser never imports it (see [Errors](/docs/errors#server-file-errors)).
 
 ## Class Controllers
 
-A class Controller takes its services once, in `Controller({ ... })`, and reads them as `this.<name>`. Its methods are generators, each with a written `Gen<A, E, R>`. `ResponseStatus.set` sets a status other than 200.
+Default-export a class that extends `Controller({ ... })`. Declare its Effect service tags in that object and read their values on `this`. Write a generator method for each HTTP method the Controller serves. `Gen<A, E, R>` names the method's answer, errors, and additional Effect services.
 
-<include>../../../realworld/server/routes/api/tags.controller.ts</include>
+A method takes one input object with any of `params`, `query`, and `body`. The server decodes the request before it calls the method. Return a JSON value, or return a `Response` to set the body and headers directly. `ResponseStatus.set` changes the status of a JSON answer.
 
-<include>../../../realworld/server/routes/api/articles.controller.ts</include>
+<include>../../../realworld/app/api/profiles/[username]/follow/route.ts</include>
+
+<include>../../../realworld/app/uploads/[...key]/route.ts</include>
+
+## Function Controllers
+
+Existing Controllers can still export HTTP methods as named functions instead of a default class. A named method can yield Effects as a `function*` or return an Effect.
+
+
+## Action Sets and Controllers
+
+An Action Set groups the actions for a collection and its records. Extend `ActionSet(options)` from `@sleekstack/start` and put the actions that REST and RPC share on the class. Use `defineActionSet(options)` only for an object definition. Action hooks take one input object with written types. A hook can be a generator or return an Effect:
+
+| Hook               | Serves                                |
+| ------------------ | ------------------------------------- |
+| `list`             | `GET` on the collection               |
+| `create`           | `POST` on the collection: 201         |
+| `retrieve`         | `GET` on one record                   |
+| `update`           | `PUT` on one record                   |
+| `destroy`          | `DELETE` on one record: 204           |
+| `serializer`       | a row callback or a Serializer        |
+| `policies` | ordered action and record checks |
+| `record`           | loads the record for a detail action  |
+| `authorize`       | extra check after the Policies   |
+| `authorizeRecord` | checks the record after lookup        |
+| `validate`         | the body, before `create` or `update` |
+
+`name` gives the envelope: `['comment', 'comments']` produces `{ comment }` and `{ comments }` and reads a request body under `comment`. A `list` that returns `{ rows, count }` produces `{ comments, commentsCount }`. Call `collection()` and `detail()` on the class to get the two Controller bases. Call `actions()` for direct access without HTTP. Object definitions expose `collection`, `detail` and `actions` as properties instead.
+
+Use [`CollectionController(options)`](/docs/api/start#collectioncontroller) or [`DetailController(options)`](/docs/api/start#detailcontroller) to define one Controller. Write `*list` and `*create` on a Collection Controller, or `*retrieve`, `*update` and `*destroy` on a Detail Controller. These methods can yield Effects directly or be methods that return an Effect. The Analyzer infers the return type if you leave it out. A class method replaces the same action from the options or Repository defaults. An override on a Controller changes only that HTTP route. An override on the Action Set changes both REST and RPC.
+
+In an Action Set, read a Service where you need it with `yield*`. For example, Conduit uses `const articles = yield* Articles`. You can also specify a primary `repository` on the class. Its methods read the current Repository through `this.repository`. The class exposes only the actions you define. Adding `repository` does not enable any routes or supply a `record` lookup.
+
+Standalone `CollectionController` and `DetailController` definitions can still declare Service tags in `dependencies` and read their values on `this`. A Layer File or a `wrap` must provide Services unless they are built-in request services.
+
+Conduit's `Comments` Action Set returns joined rows from `list` and `create`. Its `serializer` callback adds the public author profile to each comment.
+
+### Actions with routes of their own
+
+An action that is neither a list nor a record operation, such as favoriting an article, is a method of the Action Set too, served at a route of its own: `ArticleActions.route({ POST: 'favorite', DELETE: 'unfavorite' })` is the base of the route file's class. Each HTTP method runs the named method with the request's `params`, `query` and `body`, after the Policies' `authorize` checks with the method's name, and answers its result in the one-record envelope (`{ article }`). The method's JSDoc is its operation's summary. Conduit's favorite route is one:
+
+<include>../../../realworld/modules/articles/services/article-actions.ts</include>
+
+<include>../../../realworld/app/api/articles/[slug]/favorite/route.ts</include>
+
+### Action Set Policies
+
+`policies` lists classes with no constructor arguments. Each action gets fresh instances. The Action Set runs `authorize(action)` in order before validation or lookup. For a detail action, it then calls `record` and runs `authorizeRecord(action, record)` on the same instances. A record check requires a lookup. It does not filter list results.
+
+Implement either check or both. Return an Effect or use a generator. Succeed with no value to allow access. Fail with an application error to stop the action. In Conduit, `SignedIn` allows public reads and requires a viewer for writes. `CommentOwner` checks the delete policy after lookup.
+
+<include>../../../realworld/modules/comments/services/comments.ts</include>
+
+The RPC File calls `Comments.actions()` directly. For example, `add` passes the comment as `body` and receives a comment without an HTTP envelope.
+
+<include>../../../realworld/server/comments-api.rpc.ts</include>
+
+The Collection Controller calls the same `create` action. It reads `body.comment`, wraps the result in `{ comment }` and sets status 201:
+
+<include>../../../realworld/app/api/articles/[slug]/comments/route.ts</include>
+
+The detail route's folder names the params its hooks read:
+
+<include>../../../realworld/app/api/articles/[slug]/comments/[id]/route.ts</include>
+
+<include>../../../realworld/app/api/articles/route.ts</include>
+
+<include>../../../realworld/app/api/articles/[slug]/route.ts</include>
+
+The tags route uses `CollectionController` with only `list`. The profile route uses `DetailController` with only `retrieve`:
+
+<include>../../../realworld/app/api/tags/route.ts</include>
+
+<include>../../../realworld/app/api/profiles/[username]/route.ts</include>
+
+Routes for signing in, following or favoriting can use `Controller(...)` directly.
+
+For `defineActionSet(options)` and standalone Controllers, a `repository` (a [Repository](/docs/database#repositories)) and a `serializer` (a [Serializer](/docs/records#serializers)) supply default actions. `CollectionController` lists one page of rows with `all({ limit, offset })` and `count()`, and creates a row with `create`. The page is 20 rows unless the query's `limit` asks otherwise, at most 100; `page: { size, max }` changes both, and gives a `list` hook of its own the decoded `page`. A `limit` or `offset` that is not a number fails the decode at `query.limit` or `query.offset`. Conduit's `Articles` reads its page with `pageFields` and `pageOf` from `@sleekstack/start`, for REST and RPC alike.
+
+`ordering: ['createdAt']` declares the fields a list may be ordered by. The query's `ordering` names them, `-createdAt` for descending and several separated by commas; any other field fails the decode at `query.ordering`, so a request cannot order by a column the app did not declare. A `list` hook gets the result as `orderBy`, and the default list orders its page by it. The filters a `list` hook reads are the fields of its `query` type, which the [OpenAPI document](#openapi) lists as parameters. Conduit's `/api/articles` declares its filters that way and orders by `createdAt`:
+
+<include>../../../realworld/app/api/articles/route.ts</include>
+
+`DetailController` uses `get` to find the row by the route param named in `lookup` (`id` by default). It returns the router's `NotFound` (404) if the row is missing. It can update the row and read it back, or delete it. `PATCH` and `PUT` both run `update`, which changes only the given fields.
+
+The Serializer serializes each row and validates each body. A body cannot set the key. Validation issues use `body.<name>.<field>`, the same path as request decode issues. A hook such as `authorize` or `list` replaces its default. Each `validate` hook replaces only its own body check, so a `create` check leaves updates to the Serializer. Conduit's resources keep their rules in Services, so none of these routes uses the table defaults alone.
 
 ## Defaults
 
-A `_defaults.ts` runs its `wrap(next, request)` around every Controller in its folder and below. The app's provides the viewer from the `Authorization` header and maps every failure to a RealWorld error response:
+A `_defaults.ts` in the app directory runs its `wrap(next, request)` around every Controller in its folder and below. The app's provides the viewer from the `Authorization` header and maps every failure to a RealWorld error response:
 
-<include>../../../realworld/server/routes/api/_defaults.ts</include>
+<include>../../../realworld/app/api/_defaults.ts</include>
+
+An error class declares its HTTP status with Effect's `httpApiStatus` annotation, the third argument of `Schema.TaggedError`. `statusOf(error)` from `@sleekstack/start` reads it from an error or its class, and knows `start`'s own routing and body errors. A failure no `wrap` handles answers its status with an empty body, so a Controller outside `/api/` needs no catch for `NotFound` or `Unauthorized`; a failure without a status is still a 500. Conduit's errors declare theirs:
+
+<include>../../../realworld/errors.ts</include>
+
+## OpenAPI
+
+The build already turns each Controller Method's types into Schemas, to decode its input and encode its answer. `openApi(options)` from `@sleekstack/start` turns the same Schemas into an OpenAPI 3.1 document. Each Method is one operation, with its path parameters, query, JSON body and 200 answer, and a Schema named with an `identifier` annotation becomes a shared component. `prefix` keeps the Controllers under one path. `openApiJson` answers the document as JSON, and `openApiViewer` as a page rendered on the server, with no script.
+
+Write the summary in the method's JSDoc description, as the article routes do above. If a Collection Controller or Detail Controller takes the action from its options, put the description on that hook. Both references show it as plain text. Block tags such as `@param` and `@remarks` stay out of the summary. Without a description, the operation still appears.
+
+<include>../../../realworld/app/api/articles/[slug]/favorite/route.ts</include>
+
+By default, the document lists a generic `default` error. To document specific responses, `errorResponse` selects a resolver by folder route and uppercase method. Return `undefined` to keep the default. Conduit documents every operation, taking each status from the error class:
+
+<include>../../../realworld/app/api/_openapi.ts</include>
+
+<include>../../../realworld/app/api/openapi.json/route.ts</include>
+
+<include>../../../realworld/app/api/docs/route.ts</include>
+
+For each `Schema.TaggedError` in the written `Effect` or `Gen` error type, the resolver receives its `identity` (project-relative file plus `#` and class name) and `tag`. Return the public status, description and body Schema that match Defaults, not the internal exception. An unmapped failure adds nothing. If no failures map, the selected operation lists only success. Distinct bodies for one status appear under `anyOf`.
+
+For example, the article's GET lists 404 with the missing resource in `errors`. PUT also lists 422 with messages by field. Correct the named field before retrying.
+
+
+`security: { name, scheme, status }` names how a client authenticates: `scheme` is an OpenAPI security scheme, listed under `components.securitySchemes`, and each operation that documents a `status` (401 by default) among its error responses requires it. The reader shows the scheme, and marks each such operation. Conduit's scheme is its `Authorization: Token <jwt>` header, so publishing an article needs a token and reading the list does not. Each operation in the reader has a form, rendered without script, that sends a request: serve `openApiSend(options)` as the reader's `POST`, and it sends the form's request through the whole app with the `Dispatch` request service, the token in the scheme's header, then shows the reader again with the status and body beside the operation. Conduit's reader, included above, does.
+
+
+## A route only some may see
+
+A Controller that fails with `NotFoundPage` from `@sleekstack/start` answers exactly as a path without a page does: the app's not-found page with 404. A route that only some accounts may use, such as the [admin](/docs/admin), fails with it for everyone else, so they cannot tell it exists.
 
 ## Mounting
 

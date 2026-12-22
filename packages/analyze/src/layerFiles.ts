@@ -7,10 +7,10 @@
 
 import * as path from 'node:path'
 import ts from 'typescript'
-import { analyzeError } from './errorCodes'
-import { programOf } from './extract'
-import type { AnalyzeCode, AnalyzeError, Location } from './model'
-import { contextKey, layerTypes, locationOf, membersOf, programSourcesOf } from './serverServices'
+import { analyzeError } from './errorCodes.js'
+import { programOf } from './extract.js'
+import type { AnalyzeCode, AnalyzeError, Location } from './model.js'
+import { contextKey, layerTypes, locationOf, membersOf, programSourcesOf } from './serverServices.js'
 
 const LAYER_FILE = /\.layer\.ts$/
 

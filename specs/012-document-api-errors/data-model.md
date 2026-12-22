@@ -1,0 +1,8 @@
+# Controller documentation model
+
+- **Operation**: normalized path plus lowercase HTTP method. Retain operationId, params, query, body and success. Optional summary is plain text from the method's own description. Trim and fold whitespace, preserve punctuation and inline content, exclude block tags, private remarks and inherited or adjacent docs. Empty means absent.
+- **Declared failure**: one statically readable tagged Schema member of the written Effect or Gen error type. Resolve aliases and unions; `never`, unknown and unsupported members contribute nothing. Carry identity and tag only in server metadata. Never expose a module path or exception payload in JSON or HTML.
+- **Public response**: status, nonempty public description and JSON-compatible body Schema supplied by the app. Index by operation then decimal status string. Group in stable declaration order, deduplicate equivalent schemas and descriptions, retain all distinct bodies. One body uses a direct schema; multiple use `anyOf`.
+- **Document**: OpenAPI 3.1 paths and shared components. Rewrite local definitions to component references, reuse equivalent definitions and disambiguate conflicting names with corresponding reference rewrites. Verify all references resolve, including alternatives. No persistent state.
+
+A source edit invalidates generated server metadata. Rebuild the document from current declarations on refresh. For operations selected by route and method, removing the last alternative removes its error status without restoring a generic default or changing success. Unselected operations keep their existing responses, including any default. HTML consumes the resulting document, not the source declarations.

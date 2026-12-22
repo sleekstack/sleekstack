@@ -6,7 +6,7 @@ import * as os from 'node:os'
 import * as path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { TaggedErrorSchema, TypeSchema } from '@sleekstack/analyze'
-import { Either, Schema } from 'effect'
+import { Result, Schema, SchemaTransformation } from 'effect'
 import ts from 'typescript'
 import { build, createServer, type InlineConfig, type Plugin, type ViteDevServer } from 'vite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -18,8 +18,8 @@ import { discoverControllers, printSchema, serverServices, type ServerServicesOp
 /** A server-only file (a Layer File) for the boundary tests. */
 const PROFILES = `import { Layer } from 'effect'\n\nexport const ProfilesLive = Layer.empty\nexport default ProfilesLive\n`
 const START_CLIENT = path.resolve(import.meta.dirname, '../../../start/src/client.ts')
-/** `@sleekstack/model` is no dependency of ui-vite; a served record's fixture reaches its source. */
-const MODEL = path.resolve(import.meta.dirname, '../../../model/src/index.ts')
+/** `@sleekstack/record` is no dependency of ui-vite; a served record's fixture reaches its source. */
+const RECORD = path.resolve(import.meta.dirname, '../../../record/src/index.ts')
 const CLIENT = 'virtual:sleek/server'
 const REGISTRY = 'virtual:sleek/server-registry'
 const SERVER_APP = 'virtual:sleek/server-app'
@@ -59,13 +59,14 @@ describe('the printed Schemas over the wire', () => {
   const none = { kind: 'undefined' } as const
   const alias = (_file: string, name: string) => name
   class Invalid extends Schema.TaggedError<Invalid>()('Invalid', {
-    errors: Schema.Record({ key: Schema.String, value: Schema.Array(Schema.String) }),
+    errors: Schema.Record(Schema.String, Schema.Array(Schema.String)),
   }) {}
   const schemaOf = (description: TypeSchema | TaggedErrorSchema) =>
-    new Function('Schema', 'Invalid', `return ${printSchema(description, alias)}`)(Schema, Invalid) as Schema.Schema<
-      any,
-      any
-    >
+    new Function('Schema', 'SchemaTransformation', 'Invalid', `return ${printSchema(description, alias)}`)(
+      Schema,
+      SchemaTransformation,
+      Invalid,
+    ) as Schema.Codec<any, any>
   // Each value goes through the Schema's encode, JSON text and decode, as a call does.
   const roundTrip = (description: TypeSchema | TaggedErrorSchema, value: unknown) => {
     const schema = schemaOf(description)
@@ -131,9 +132,9 @@ describe('the printed Schemas over the wire', () => {
   ])(
     'the %s string codec reads a path or query value from its text, and nothing else',
     (_, description, read, refused) => {
-      const decode = Schema.decodeUnknownEither(schemaOf(description))
-      expect(read.map(([text]) => Either.getOrThrow(decode(text)))).toEqual(read.map(([, value]) => value))
-      expect(refused.filter((text) => Either.isRight(decode(text)))).toEqual([])
+      const decode = Schema.decodeUnknownResult(schemaOf(description))
+      expect(read.map(([text]) => Result.getOrThrow(decode(text)))).toEqual(read.map(([, value]) => value))
+      expect(refused.filter((text) => Result.isSuccess(decode(text)))).toEqual([])
     },
   )
 
@@ -160,7 +161,7 @@ describe('printSchema', () => {
     [{ kind: 'literal', value: 'a' }, 'Schema.Literal("a")'],
     [{ kind: 'literal', value: 1 }, 'Schema.Literal(1)'],
     [{ kind: 'literal', value: true }, 'Schema.Literal(true)'],
-    [{ kind: 'union', members: [str, { kind: 'null' }] }, 'Schema.Union(Schema.String, Schema.Null)'],
+    [{ kind: 'union', members: [str, { kind: 'null' }] }, 'Schema.Union([Schema.String, Schema.Null])'],
     [{ kind: 'array', readonly: true, element: str }, 'Schema.Array(Schema.String)'],
     [{ kind: 'array', readonly: false, element: str }, 'Schema.mutable(Schema.Array(Schema.String))'],
     [{ kind: 'object', properties: [] }, 'Schema.Struct({})'],
@@ -182,7 +183,7 @@ describe('printSchema', () => {
           { name: 'b', optional: false, type: { kind: 'union', members: [str, { kind: 'undefined' }] } },
         ],
       },
-      'Schema.Struct({ "a": Schema.optional(Schema.Undefined), "b": Schema.optional(Schema.Union(Schema.String, Schema.Undefined)) })',
+      'Schema.Struct({ "a": Schema.optional(Schema.Undefined), "b": Schema.optional(Schema.Union([Schema.String, Schema.Undefined])) })',
     ],
     [
       { kind: 'taggedError', name: 'Missing', file: 'src/errors.ts', fields: [] },
@@ -196,14 +197,14 @@ describe('printSchema', () => {
     [{ kind: 'ref', file: 'schemas.ts', name: 'User' }, 'User@schemas.ts'],
     [
       { kind: 'number', codec: 'string' },
-      'Schema.transform(Schema.String.pipe(Schema.pattern(/^-?\\d+(\\.\\d+)?$/)), Schema.Finite, { strict: true, decode: Number, encode: String })',
+      'Schema.String.check(Schema.isPattern(/^-?\\d+(\\.\\d+)?$/)).pipe(Schema.decodeTo(Schema.Finite, SchemaTransformation.numberFromString))',
     ],
-    [{ kind: 'boolean', codec: 'string' }, 'Schema.BooleanFromString'],
-    [{ kind: 'record', readonly: true, value: str }, 'Schema.Record({ key: Schema.String, value: Schema.String })'],
     [
-      { kind: 'record', readonly: false, value: str },
-      'Schema.mutable(Schema.Record({ key: Schema.String, value: Schema.String }))',
+      { kind: 'boolean', codec: 'string' },
+      "Schema.Literals(['true', 'false']).pipe(Schema.decodeTo(Schema.Boolean, SchemaTransformation.transform({ decode: (s) => s === 'true', encode: String })))",
     ],
+    [{ kind: 'record', readonly: true, value: str }, 'Schema.Record(Schema.String, Schema.String)'],
+    [{ kind: 'record', readonly: false, value: str }, 'Schema.mutable(Schema.Record(Schema.String, Schema.String))'],
   ])('%j prints %s', (description, expected) => expect(printSchema(description, alias)).toBe(expected))
 })
 
@@ -236,10 +237,10 @@ const scaffold = (extra: Record<string, string> = {}) => {
         moduleResolution: 'Bundler',
         skipLibCheck: true,
         noEmit: true,
-        paths: { '@sleekstack/start/client': [START_CLIENT], '@sleekstack/model': [MODEL] },
+        paths: { '@sleekstack/start/client': [START_CLIENT], '@sleekstack/record': [RECORD] },
       },
-      // The analyzer reads the Controllers under `server` and `api` (the `controllersDir` test).
-      include: ['src', 'server', 'api'],
+      // The analyzer reads the Controllers under `app` and `lib` (the `appDir` tests).
+      include: ['*.ts', 'src', 'server', 'app', 'lib', 'modules'],
     }),
   )
   return { root, src }
@@ -257,7 +258,7 @@ const config = (root: string, options?: ServerServicesOptions): InlineConfig => 
   configFile: false,
   logLevel: 'silent',
   plugins: [serverServices(options)],
-  resolve: { alias: { '@sleekstack/start/client': START_CLIENT, '@sleekstack/model': MODEL } },
+  resolve: { alias: { '@sleekstack/start/client': START_CLIENT, '@sleekstack/record': RECORD } },
 })
 
 /** A dev server (no file watching: tests emit watcher events) over `scaffold(extra)`. */
@@ -272,16 +273,34 @@ const serve = async (extra: Record<string, string> = {}, plugins: Plugin[] = [se
   })
   await server.pluginContainer.buildStart({})
   const load = async (id: string) => {
-    const code = (await server!.pluginContainer.load(`\0${id}`)) as string
-    return code.replaceAll(root, '<root>')
+    // A string, or since Vite 8.4 the load result `{ code }`.
+    const loaded = (await server!.pluginContainer.load(`\0${id}`)) as string | { code: string }
+    return (typeof loaded === 'string' ? loaded : loaded.code).replaceAll(root, '<root>')
   }
-  return { server, root, src, load, declaration: path.join(src, 'server.gen.d.ts') }
+  return { server, root, src, load, declaration: path.join(root, 'server.gen.d.ts') }
 }
 
 describe('serverServices()', () => {
   it('is in the sleekstack() plugins and exported on its own', () => {
     expect(sleekstack().map((p) => p.name)).toContain('sleekstack:server-services')
     expect(serverServices().name).toBe('sleekstack:server-services')
+  })
+
+  it("fills process.env from the mode's .env files, never over a variable already set", async () => {
+    process.env.SLEEK_ENV_SET = 'from the environment'
+    try {
+      await serve({
+        '../.env': 'SLEEK_ENV_FILE=from .env\nSLEEK_ENV_SET=from .env\nSLEEK_ENV_MODE=from .env\n',
+        '../.env.development': 'SLEEK_ENV_MODE=from .env.development\n',
+      })
+      expect([process.env.SLEEK_ENV_FILE, process.env.SLEEK_ENV_SET, process.env.SLEEK_ENV_MODE]).toEqual([
+        'from .env',
+        'from the environment',
+        'from .env.development',
+      ])
+    } finally {
+      for (const name of ['SLEEK_ENV_FILE', 'SLEEK_ENV_SET', 'SLEEK_ENV_MODE']) delete process.env[name]
+    }
   })
 })
 
@@ -305,6 +324,23 @@ describe('server boundary', () => {
     await expect(client(root)).rejects.toThrow(
       'the server-only "src/profiles.layer.ts" is in the browser build: index.html -> src/main.ts -> src/page.ts -> src/profiles.layer.ts',
     )
+    await expect(ssr(root)).resolves.toBeDefined()
+  })
+
+  it('gives the browser only PUBLIC_ variables, and fails its build on a server one, naming file and line', async () => {
+    const root = app(`export const page = import.meta.env.PUBLIC_SITE\n`)
+    fs.writeFileSync(path.join(root, '.env'), 'PUBLIC_SITE=https://site.test\nSECRET_KEY=s3cret\n')
+    const out = JSON.stringify(await client(root))
+    expect([out.includes('https://site.test'), out.includes('s3cret')]).toEqual([true, false])
+    for (const read of [
+      'import.meta.env.SECRET_KEY',
+      'process.env.SECRET_KEY',
+      'import.meta.env.SLEEK_RUNTIME_PUBLIC',
+      'process.env.PUBLIC_CONDUIT_URL',
+    ]) {
+      fs.writeFileSync(path.join(root, 'src/page.ts'), `// the key\nexport const page = ${read}\n`)
+      await expect(client(root)).rejects.toThrow(`src/page.ts:2 reads ${read} in the browser build`)
+    }
     await expect(ssr(root)).resolves.toBeDefined()
   })
 
@@ -341,44 +377,44 @@ describe('server boundary', () => {
   })
 
   it('fails the client build on a Controller reachable from a browser entry', async () => {
-    const root = app(`import { users } from './users.controller'\nexport const page = users\n`, {
-      'users.controller.ts': 'export const users = 1\n',
+    const root = app(`import { users } from '../app/users/route'\nexport const page = users\n`, {
+      '../app/users/route.ts': 'export const users = 1\n',
     })
     await expect(client(root)).rejects.toThrow(
-      'the server-only "src/users.controller.ts" is in the browser build: index.html -> src/main.ts -> src/page.ts -> src/users.controller.ts',
+      'the server-only "app/users/route.ts" is in the browser build: index.html -> src/main.ts -> src/page.ts -> app/users/route.ts',
     )
   })
 
   it.each([
-    [undefined, 'server', 'lib'],
-    ['lib', 'lib', 'server'],
+    [undefined, 'app', 'lib'],
+    ['lib', 'lib', 'app'],
   ] as const)(
-    'with serverDir %s, fails the dev client load of %s/_defaults.ts and not of %s/_defaults.ts',
-    async (serverDir, inside, outside) => {
+    'with appDir %s, fails the dev client load of %s/_defaults.ts and not of %s/_defaults.ts',
+    async (appDir, inside, outside) => {
       const { server } = await serve(
         {
-          [`../${inside}/routes/_defaults.ts`]: 'export const a = 1\n',
+          [`../${inside}/api/_defaults.ts`]: 'export const a = 1\n',
           [`../${outside}/_defaults.ts`]: 'export const b = 1\n',
         },
-        [serverServices({ serverDir })],
+        [serverServices({ appDir })],
       )
       const env = server.environments.client
-      await expect(env.transformRequest(`/${inside}/routes/_defaults.ts`)).rejects.toThrow(
-        `the server-only "${inside}/routes/_defaults.ts" is in the browser build`,
+      await expect(env.transformRequest(`/${inside}/api/_defaults.ts`)).rejects.toThrow(
+        `the server-only "${inside}/api/_defaults.ts" is in the browser build`,
       )
       await expect(env.transformRequest(`/${outside}/_defaults.ts`)).resolves.toBeTruthy()
     },
   )
 
-  describe('sleekstack({ serverDir: "lib" }), its analyzer included', () => {
+  describe('sleekstack({ appDir: "lib" }), its analyzer included', () => {
     const reaching = (dir: string) => {
       const root = app(`import { a } from '../${dir}/_defaults'\nexport const page = a\n`, {
         [`../${dir}/_defaults.ts`]: 'export const a = 1\n',
       })
-      return build({ ...config(root), plugins: sleekstack({ serverDir: 'lib' }), build: { write: false } })
+      return build({ ...config(root), plugins: sleekstack({ appDir: 'lib' }), build: { write: false } })
     }
 
-    it('builds a client reaching server/_defaults.ts', () => expect(reaching('server')).resolves.toBeDefined())
+    it('builds a client reaching app/_defaults.ts', () => expect(reaching('app')).resolves.toBeDefined())
 
     it('fails a client build reaching lib/_defaults.ts with ServerFileInClientGraph', () =>
       expect(reaching('lib')).rejects.toThrow('the server-only "lib/_defaults.ts" is in the browser build'))
@@ -455,22 +491,24 @@ export const n: number = app
     }
     // Decoded through the number and boolean codecs; encoded through the success Schema, which drops `hidden`.
     expect(await call('/users/7?tags=a&tags=b&full=true')).toEqual([200, '{"id":7,"tags":["a","b"],"full":true}'])
-    // A failed decode reaches the wrap of server/_defaults.ts.
+    // A failed decode reaches the wrap of app/_defaults.ts.
     expect(await call('/users/7.5e1')).toEqual([422, ''])
     expect(await call('/users/7?full=yes')).toEqual([422, ''])
     expect(await call('/users/7', json({ name: 'Ann' }))).toEqual([200, '{"id":7,"name":"Ann"}'])
     // The referenced `Name` is `Schema.NonEmptyString`.
     expect(await call('/users/7', json({ name: '' }))).toEqual([422, ''])
+    // A `function*` Controller method runs as the Effect of its `Gen`.
+    expect(await call('/users/7', { method: 'DELETE' })).toEqual([200, '{"deleted":7}'])
     // The module the entry came from.
     expect(await load(SERVER_APP)).toMatchInlineSnapshot(`
-      "import { Schema } from 'effect'
+      "import { Schema, SchemaTransformation } from 'effect'
       import { bind, segments } from '@sleekstack/router'
-      import * as $0 from "<root>/server/_defaults.ts"
-      import * as $1 from "<root>/server/routes/users/[id].controller.ts"
+      import * as $0 from "<root>/app/_defaults.ts"
+      import * as $1 from "<root>/app/users/[id]/route.ts"
       import { Name as Name_2 } from "<root>/src/schemas.ts"
       const options = (file, m) => ({ file, wrap: m.wrap })
       const controllers = [
-        { route: "users/[id]", pattern: "/users/:id", methods: { GET: { run: $1.GET, params: Schema.Struct({ "id": Schema.transform(Schema.String.pipe(Schema.pattern(/^-?\\d+(\\.\\d+)?$/)), Schema.Finite, { strict: true, decode: Number, encode: String }) }), query: Schema.Struct({ "tags": Schema.optional(Schema.Union(Schema.Undefined, Schema.Array(Schema.String))), "full": Schema.optional(Schema.Union(Schema.Undefined, Schema.BooleanFromString)) }), success: Schema.Struct({ "id": Schema.Number, "tags": Schema.Array(Schema.String), "full": Schema.Boolean }) }, PUT: { run: $1.PUT, params: Schema.Struct({ "id": Schema.transform(Schema.String.pipe(Schema.pattern(/^-?\\d+(\\.\\d+)?$/)), Schema.Finite, { strict: true, decode: Number, encode: String }) }), body: Schema.Struct({ "name": Name_2 }) } }, options: [options("server/_defaults.ts", $0), options("server/routes/users/[id].controller.ts", $1)] },
+        { route: "/users/[id]", pattern: "/users/:id", methods: { GET: { run: $1.GET, params: Schema.Struct({ "id": Schema.String.check(Schema.isPattern(/^-?\\d+(\\.\\d+)?$/)).pipe(Schema.decodeTo(Schema.Finite, SchemaTransformation.numberFromString)) }), query: Schema.Struct({ "tags": Schema.optional(Schema.Union([Schema.Undefined, Schema.Array(Schema.String)])), "full": Schema.optional(Schema.Union([Schema.Undefined, Schema.Literals(['true', 'false']).pipe(Schema.decodeTo(Schema.Boolean, SchemaTransformation.transform({ decode: (s) => s === 'true', encode: String })))])) }), success: Schema.Struct({ "id": Schema.Number, "tags": Schema.Array(Schema.String), "full": Schema.Boolean }) }, PUT: { run: $1.PUT, params: Schema.Struct({ "id": Schema.String.check(Schema.isPattern(/^-?\\d+(\\.\\d+)?$/)).pipe(Schema.decodeTo(Schema.Finite, SchemaTransformation.numberFromString)) }), body: Schema.Struct({ "name": Name_2 }) }, DELETE: { run: $1.DELETE, params: Schema.Struct({ "id": Schema.String.check(Schema.isPattern(/^-?\\d+(\\.\\d+)?$/)).pipe(Schema.decodeTo(Schema.Finite, SchemaTransformation.numberFromString)) }), success: Schema.Struct({ "deleted": Schema.Number }) } }, options: [options("app/_defaults.ts", $0), options("app/users/[id]/route.ts", $1)] },
       ]
       export default {
         controllers,
@@ -520,17 +558,18 @@ export const n: number = app
 
   it('fails the build on an invalid class Controller, also in a later build of the same plugin, and reports it at the dev load', async () => {
     const bad = {
-      '../server/routes/bad.controller.ts': `import { Controller } from '@sleekstack/start'\nexport default class extends Controller() {\n  GET() {}\n}\n`,
+      '../app/bad/route.ts': `import { Controller } from '@sleekstack/start'\nexport default class extends Controller() {\n  GET() {}\n}\n`,
     }
     const { root } = scaffold({ ...serverApp, ...classControllerApp })
     const plugins = [serverServices()]
     const ssr = () => build({ ...config(root), plugins, build: { write: false, ssr: 'src/server.ts' } })
     await ssr()
-    fs.writeFileSync(path.join(root, 'server/routes/bad.controller.ts'), bad['../server/routes/bad.controller.ts'])
-    await expect(ssr()).rejects.toThrow(`${root}/server/routes/bad.controller.ts:3 ControllerMethodShape`)
+    fs.mkdirSync(path.join(root, 'app/bad'))
+    fs.writeFileSync(path.join(root, 'app/bad/route.ts'), bad['../app/bad/route.ts'])
+    await expect(ssr()).rejects.toThrow(`${root}/app/bad/route.ts:3 ControllerMethodShape`)
     fs.rmSync(base, { recursive: true, force: true })
     const { root: devRoot, load } = await serve({ ...serverApp, ...classControllerApp, ...bad })
-    await expect(load(SERVER_APP)).rejects.toThrow(`${devRoot}/server/routes/bad.controller.ts:3 ControllerMethodShape`)
+    await expect(load(SERVER_APP)).rejects.toThrow(`${devRoot}/app/bad/route.ts:3 ControllerMethodShape`)
   })
 
   it('runs a Service file again on a dev reload without a duplicate key', async () => {
@@ -546,19 +585,23 @@ export const n: number = app
   it('writes the committed declaration of the fixture, which types a consumer', async () => {
     const { root, src, declaration } = await serve({ ...serverApp, ...controllerApp })
     expect(fs.readFileSync(declaration, 'utf8')).toBe(
-      fs.readFileSync(path.join(CONTROLLER_APP, 'src/server.gen.d.ts'), 'utf8'),
+      fs.readFileSync(path.join(CONTROLLER_APP, 'server.gen.d.ts'), 'utf8'),
     )
     fs.writeFileSync(
       path.join(src, 'consumer.ts'),
       `import { type ControllerModules, type Controllers, isControllerPath } from '${SERVER_APP}'
-export const pattern: Controllers['users/[id]'] = '/users/:id'
-type Put = Parameters<ControllerModules['users/[id]']['PUT']>[0]
+export const pattern: Controllers['/users/[id]'] = '/users/:id'
+type Put = Parameters<ControllerModules['/users/[id]']['PUT']>[0]
 export const put: Put = { params: { id: 1 }, body: { name: 'a' } }
 // @ts-expect-error the id is a number
 export const text: Put = { params: { id: '1' }, body: { name: 'a' } }
 export const forwards: boolean = isControllerPath('/users/1')
 // @ts-expect-error the Controller exports no POST
-export type Post = ControllerModules['users/[id]']['POST']
+export type Post = ControllerModules['/users/[id]']['POST']
+// A \`function*\` is typed as the Effect it runs.
+export const deleted: import('effect').Effect.Effect<{ readonly deleted: number }> = (
+  null as unknown as ControllerModules['/users/[id]']
+).DELETE({ params: { id: 1 } })
 `,
     )
     expect(typeErrors(root)).toEqual([])
@@ -570,7 +613,7 @@ export type Post = ControllerModules['users/[id]']['POST']
     const { server, src } = await serve(
       {
         ...serverApp,
-        'routes/index.ts': page('discovered'),
+        '../app/page.ts': page('discovered'),
         'explicit.ts': `import { router } from '@sleekstack/router'
 import { start } from '@sleekstack/start'
 import { jsx } from '@sleekstack/ui/jsx-runtime'
@@ -596,7 +639,7 @@ export const app = start({ router: router({ table: { home: '/' }, pages: { home:
     })
     fs.writeFileSync(path.join(root, 'index.html'), '<script type="module" src="/src/main.ts"></script>')
     await expect(build({ ...config(root), build: { write: false } })).rejects.toThrow(
-      /the server-only "server\/.+" is in the browser build: index\.html -> src\/main\.ts -> virtual:sleek\/server-app -> server\//,
+      /the server-only "app\/.+" is in the browser build: index\.html -> src\/main\.ts -> virtual:sleek\/server-app -> app\//,
     )
     const app = await built(root)
     expect(await (await app.fetch(new Request('http://x.test/users/7'))).text()).toBe('{"id":7,"tags":[],"full":false}')
@@ -606,11 +649,12 @@ export const app = start({ router: router({ table: { home: '/' }, pages: { home:
     const { server, src } = await serve({ ...serverApp, ...controllerFiles })
     const accepts = async (pathname: string): Promise<boolean> =>
       (await server.ssrLoadModule(SERVER_APP)).isControllerPath(pathname)
-    const forwarded = ['/', '/files/a/b', '/posts', '/posts/2', '/stats', '/users/', '/users/new', '/users/%E2%9C%93']
+    const forwarded = ['/', '/files/a/b', '/posts/2', '/stats', '/users/', '/users/new', '/users/%E2%9C%93']
     const kept = ['/src/server.ts', '/@vite/client', '/@fs/x.ts', '/node_modules/.vite/deps/effect.js', '/favicon.ico']
-    expect(await Promise.all([...forwarded, ...kept, '/files', '/users/1/edit'].map(accepts))).toEqual([
+    expect(await Promise.all([...forwarded, ...kept, '/files', '/posts', '/users/1/edit'].map(accepts))).toEqual([
       ...forwarded.map(() => true),
       ...kept.map(() => false),
+      false,
       false,
       false,
     ])
@@ -630,62 +674,54 @@ export const app = start({ router: router({ table: { home: '/' }, pages: { home:
 })
 
 describe('Controller discovery', () => {
-  const dirsOf = (root: string) => ({
-    serverDir: `${root}/server`,
-    controllersDir: `${root}/server/routes`,
-    routesDir: `${root}/src/routes`,
-  })
+  const dirsOf = (root: string) => ({ appDir: `${root}/app` })
 
-  it('names each Controller by its path, in match order, with its _defaults.ts files outer first', async () => {
+  it('names each Controller by its folder, in match order, with its _defaults.ts files outer first', async () => {
     const { root } = scaffold(controllerFiles)
     const found = await discoverControllers(dirsOf(root))
     expect(found.map((c) => [c.route, c.pattern, c.defaults.map((d) => path.relative(root, d))])).toEqual([
-      ['index', '/', ['server/_defaults.ts']],
-      ['files/[...path]', '/files/*path', ['server/_defaults.ts']],
-      ['posts/[[page]]', '/posts/:page?', ['server/_defaults.ts']],
-      ['(admin)/stats', '/stats', ['server/_defaults.ts']],
-      ['users/index', '/users', ['server/_defaults.ts', 'server/routes/users/_defaults.ts']],
-      ['users/new', '/users/new', ['server/_defaults.ts', 'server/routes/users/_defaults.ts']],
-      ['users/[id]', '/users/:id', ['server/_defaults.ts', 'server/routes/users/_defaults.ts']],
+      ['/', '/', ['app/_defaults.ts']],
+      ['/files/[...path]', '/files/*path', ['app/_defaults.ts']],
+      ['/posts/[page]', '/posts/:page', ['app/_defaults.ts']],
+      ['/(admin)/stats', '/stats', ['app/_defaults.ts']],
+      ['/users', '/users', ['app/_defaults.ts', 'app/users/_defaults.ts']],
+      ['/users/new', '/users/new', ['app/_defaults.ts', 'app/users/_defaults.ts']],
+      ['/users/[id]', '/users/:id', ['app/_defaults.ts', 'app/users/_defaults.ts']],
     ])
-    for (const c of found) expect(c.file).toBe(`${root}/server/routes/${c.route}.controller.ts`)
+    for (const c of found) expect(c.file).toBe(`${root}/app${c.route === '/' ? '' : c.route}/route.ts`)
   })
 
   it.each<[string, Record<string, string>, (root: string) => readonly string[]]>([
     [
-      'an orphan Controller',
-      { '../server/users.controller.ts': '' },
-      (r) => [`invalid Controller file ${r}/server/users.controller.ts: it is outside the Controllers directory`],
+      'an optional folder',
+      { '../app/docs/[[lang]]/route.ts': '' },
+      (r) => [`invalid Controller file ${r}/app/docs/[[lang]]/route.ts: folder "[[lang]]" is neither a name`],
     ],
     [
       'a splat that is not last',
-      { '../server/routes/[...rest]/x.controller.ts': '' },
-      (r) => [
-        `invalid Controller file ${r}/server/routes/[...rest]/x.controller.ts: an optional or splat segment must be the last one`,
-      ],
+      { '../app/[...rest]/x/route.ts': '' },
+      (r) => [`invalid Controller file ${r}/app/[...rest]/x/route.ts: a [...splat] folder must be the last one`],
     ],
     [
       'a URL under /_sleek/',
-      { '../server/routes/(api)/_sleek/fn.controller.ts': '' },
-      (r) => [
-        `invalid Controller file ${r}/server/routes/(api)/_sleek/fn.controller.ts: its URL would start with /_sleek/`,
-      ],
+      { '../app/(api)/_sleek/fn/route.ts': '' },
+      (r) => [`invalid Controller file ${r}/app/(api)/_sleek/fn/route.ts: its URL would start with /_sleek/`],
     ],
     [
       'two Controllers whose paths differ only in param names',
-      { '../server/routes/users/[id].controller.ts': '', '../server/routes/users/[name].controller.ts': '' },
+      { '../app/users/[id]/route.ts': '', '../app/users/[name]/route.ts': '' },
       (r) => [
         'Controller files ',
-        `${r}/server/routes/users/[id].controller.ts`,
-        `${r}/server/routes/users/[name].controller.ts`,
+        `${r}/app/users/[id]/route.ts`,
+        `${r}/app/users/[name]/route.ts`,
         'both give path /users/:',
       ],
     ],
     [
-      'a Controller and a page route at one path',
-      { '../server/routes/(site)/about/[x].controller.ts': '', 'routes/about/[slug].tsx': 'export default 1\n' },
+      'a Controller and a page at one path',
+      { '../app/(site)/about/[x]/route.ts': '', '../app/about/[slug]/page.tsx': 'export default 1\n' },
       (r) => [
-        `Controller file ${r}/server/routes/(site)/about/[x].controller.ts and route file ${r}/src/routes/about/[slug].tsx both give path /about/:x`,
+        `Controller file ${r}/app/(site)/about/[x]/route.ts and page ${r}/app/about/[slug]/page.tsx both give path /about/:x`,
       ],
     ],
   ])('fails naming the file(s) for %s', async (_, extra, parts) => {
@@ -704,17 +740,15 @@ describe('Controller discovery', () => {
       return { root, built: build({ ...config(root), build: { write: false } }) }
     }
 
-    it('fails on an orphan Controller, naming it', async () => {
-      const { root, built } = client({ '../server/users.controller.ts': '' })
-      await expect(built).rejects.toThrow(
-        `invalid Controller file ${root}/server/users.controller.ts: it is outside the Controllers directory`,
-      )
+    it('fails on an invalid Controller, naming it', async () => {
+      const { root, built } = client({ '../app/docs/[[lang]]/route.ts': '' })
+      await expect(built).rejects.toThrow(`invalid Controller file ${root}/app/docs/[[lang]]/route.ts`)
     })
 
     it('fails on two Controllers at one path, naming both', async () => {
-      const { root, built } = client({ '../server/routes/users/[name].controller.ts': '' })
+      const { root, built } = client({ '../app/users/[name]/route.ts': '' })
       await expect(built).rejects.toThrow(
-        `Controller files ${root}/server/routes/users/[id].controller.ts and ${root}/server/routes/users/[name].controller.ts both give path /users/:`,
+        `Controller files ${root}/app/users/[id]/route.ts and ${root}/app/users/[name]/route.ts both give path /users/:`,
       )
     })
   })
@@ -729,15 +763,58 @@ describe('Controller discovery', () => {
       `import type { DiscoveredApp } from '@sleekstack/start'
 import app, { type Controllers } from '${SERVER_APP}'
 export const a: DiscoveredApp = app
-export const id: Controllers['users/[id]'] = '/users/:id'
-export const names: ReadonlyArray<keyof Controllers> = ['index', '(admin)/stats', 'files/[...path]']
+export const id: Controllers['/users/[id]'] = '/users/:id'
+export const names: ReadonlyArray<keyof Controllers> = ['/', '/(admin)/stats', '/files/[...path]']
 // @ts-expect-error a route name no Controller has
-export const none: Controllers['users/[name]'] = '/users/:name'
+export const none: Controllers['/users/[name]'] = '/users/:name'
 // @ts-expect-error the pattern is a literal
-export const other: Controllers['users/[id]'] = '/users/1'
+export const other: Controllers['/users/[id]'] = '/users/1'
 `,
     )
     expect(typeErrors(root)).toEqual([])
+  })
+
+  it('emits method descriptions as server literals only', async () => {
+    const { server, declaration } = await serve({
+      '../app/named/route.ts': `import { Effect } from 'effect'
+        /** Read "<text>" &
+         * more. @remarks private */
+        export const GET = () => Effect.void`,
+      '../app/class/route.ts': `import { Controller, type Gen } from '@sleekstack/start'
+        export default class extends Controller() {
+          /** Delete <text>. */
+          *DELETE(): Gen<void> {}
+        }`,
+    })
+    const app = (await server.ssrLoadModule(SERVER_APP)).default
+    expect(app.controllers).toMatchObject([
+      { methods: { DELETE: { summary: 'Delete <text>.' } } },
+      { methods: { GET: { summary: 'Read "<text>" & more.' } } },
+    ])
+    expect(fs.readFileSync(declaration, 'utf8')).not.toContain('<text>')
+  })
+
+  it('refreshes server metadata on comment-only edits and removal of the last error', async () => {
+    const source = (doc: string, error = 'Missing') => `import {Effect, Schema} from 'effect'
+      class Missing extends Schema.TaggedError<Missing>()('Missing', {secret: Schema.String}) {}
+      ${doc}
+      export const GET = (): Effect.Effect<void, ${error}> => Effect.void`
+    const { server, root, load, declaration } = await serve({ '../app/info/route.ts': source('/** Original */') })
+    const file = path.join(root, 'app/info/route.ts')
+    const before = fs.readFileSync(declaration, 'utf8')
+    const edit = async (text: string) => {
+      fs.writeFileSync(file, text)
+      server.watcher.emit('change', file)
+      await new Promise((r) => setTimeout(r, 0))
+      return load(SERVER_APP)
+    }
+    expect(await load(SERVER_APP)).toContain('Original')
+    const revised = await edit(source('/** Revised */'))
+    expect(revised).toContain('Revised')
+    expect(revised).toContain('app/info/route.ts#Missing')
+    expect(revised).not.toMatch(/Original|secret/)
+    expect(await edit(source('', 'never'))).not.toMatch(/Revised|declaredErrors/)
+    expect(fs.readFileSync(declaration, 'utf8')).toEqual(before)
   })
 
   it('invalidates the discovered app in every environment on a Controller or _defaults.ts added, removed, renamed or edited', async () => {
@@ -767,17 +844,17 @@ export const other: Controllers['users/[id]'] = '/users/1'
     const once = { invalidated: spies.map(() => [`\0${SERVER_APP}`]), reloaded: true }
     const declared = () => fs.readFileSync(declaration, 'utf8')
 
-    expect(await event('add', 'server/routes/tags.controller.ts')).toEqual(once)
-    expect(declared()).toContain('readonly "tags": "/tags"')
-    expect(await event('change', 'server/routes/tags.controller.ts')).toEqual(once)
-    expect(await event('unlink', 'server/routes/tags.controller.ts')).toEqual(once)
-    expect(await event('add', 'server/routes/labels.controller.ts')).toEqual(once)
-    expect(declared()).toContain('readonly "labels": "/labels"')
-    expect(declared()).not.toContain('"tags"')
-    expect(await event('unlink', 'server/routes/labels.controller.ts')).toEqual(once)
-    expect(declared()).not.toContain('"labels"')
-    expect(await event('change', 'server/routes/users/_defaults.ts')).toEqual(once)
-    expect(await event('add', 'server/routes/(admin)/_defaults.ts')).toEqual(once)
+    expect(await event('add', 'app/tags/route.ts')).toEqual(once)
+    expect(declared()).toContain('readonly "/tags": "/tags"')
+    expect(await event('change', 'app/tags/route.ts')).toEqual(once)
+    expect(await event('unlink', 'app/tags/route.ts')).toEqual(once)
+    expect(await event('add', 'app/labels/route.ts')).toEqual(once)
+    expect(declared()).toContain('readonly "/labels": "/labels"')
+    expect(declared()).not.toContain('"/tags"')
+    expect(await event('unlink', 'app/labels/route.ts')).toEqual(once)
+    expect(declared()).not.toContain('"/labels"')
+    expect(await event('change', 'app/users/_defaults.ts')).toEqual(once)
+    expect(await event('add', 'app/(admin)/_defaults.ts')).toEqual(once)
     // An unrelated source changes nothing.
     expect(await event('add', 'src/other.ts')).toEqual({ invalidated: spies.map(() => []), reloaded: false })
   })
@@ -785,7 +862,7 @@ export const other: Controllers['users/[id]'] = '/users/1'
   it('keeps the previous declaration while a Controller is invalid, and the load reports its path', async () => {
     const { server, root, load, declaration } = await serve(controllerFiles)
     const before = fs.readFileSync(declaration, 'utf8')
-    const invalid = path.join(root, 'server/routes/[...rest]/x.controller.ts')
+    const invalid = path.join(root, 'app/[...rest]/x/route.ts')
     fs.mkdirSync(path.dirname(invalid), { recursive: true })
     fs.writeFileSync(invalid, '')
     server.watcher.emit('add', invalid)
@@ -803,11 +880,11 @@ export const other: Controllers['users/[id]'] = '/users/1'
   it.each([
     ['serverServices', (options: ServerServicesOptions) => [serverServices(options)]],
     ['sleekstack', sleekstack],
-  ])('%s({ controllersDir: "api" }) discovers the Controllers there', async (_, plugins) => {
-    const { root, src } = scaffold({ 'main.ts': 'console.log(1)\n', '../api/users.controller.ts': '' })
+  ])('%s({ appDir: "lib" }) discovers the Controllers there', async (_, plugins) => {
+    const { root, src } = scaffold({ 'main.ts': 'console.log(1)\n', '../lib/users/route.ts': '' })
     fs.writeFileSync(path.join(root, 'index.html'), '<script type="module" src="/src/main.ts"></script>')
-    await build({ ...config(root), plugins: plugins({ controllersDir: 'api' }), build: { write: false } })
-    expect(fs.readFileSync(path.join(src, 'server.gen.d.ts'), 'utf8')).toContain('readonly "users": "/users"')
+    await build({ ...config(root), plugins: plugins({ appDir: 'lib' }), build: { write: false } })
+    expect(fs.readFileSync(path.join(root, 'server.gen.d.ts'), 'utf8')).toContain('readonly "/users": "/users"')
   })
 })
 
@@ -824,13 +901,13 @@ describe('RPC Files', () => {
   it('generate the Tag, the registry entry, the implementation Layer and the client, sharing one Tag object', async () => {
     const { server, src, load } = await serve({ ...serverApp, ...rpcApp })
     expect(await load(RPC)).toBe(
-      `import { Context } from 'effect'\nexport const Comments = Context.GenericTag("Comments")\n`,
+      `import { Context } from 'effect'\nexport const Comments = Context.Service("Comments")\n`,
     )
     expect(await load(REGISTRY)).toMatch(
       /import \{ Comments as (Comments_\d+) \} from "virtual:sleek\/rpc"\n[^]*\{ tag: \1, methods: \{ "add": [^]*"delete": \{ input: Schema\.Number, success: Schema\.Void, error: taggedError\(CommentMissing_\d+, \{ "id": Schema\.Number \}\) \}/,
     )
     expect(await load(SERVER_APP)).toMatch(
-      /layer: serviceLayer\(Comments_\d+, \{ "add": (\$\d+)\.add, "delete": \1\.delete, "list": \1\.list \}, \1\.wrap\) \}/,
+      /layer: serviceLayer\(Comments_\d+, \{ "add": (\$\d+)\.add, "delete": \1\.delete, "list": \1\.list \}, \1\.wrap\), wrap: \1\.wrap, options: \1\.options \}/,
     )
 
     const { Context, Effect, Layer } = await server.ssrLoadModule('effect')
@@ -841,7 +918,7 @@ describe('RPC Files', () => {
     expect(services.map((s: { entry: { tag: unknown } }) => s.entry.tag)).toEqual([Comments])
     expect(services[0].entry.tag).toBe(Comments)
     const client = await Effect.runPromise(Effect.scoped(Layer.build((await server.ssrLoadModule(CLIENT)).default)))
-    expect(Object.keys(Context.unsafeGet(client, Comments)).sort()).toEqual(['add', 'delete', 'list'])
+    expect(Object.keys(Context.getUnsafe(client, Comments)).sort()).toEqual(['add', 'delete', 'list'])
 
     // The wire id is <Service>.<method>; a cross-origin call is refused.
     const { app } = await server.ssrLoadModule(path.join(src, 'server.ts'))
@@ -866,11 +943,25 @@ describe('RPC Files', () => {
     expect(await call('Comments.list', undefined)).toEqual([200, '{"_tag":"Success","value":[{"id":2,"body":"x"}]}'])
   })
 
+  it("run the server directory's _defaults.ts wrap around every RPC method", async () => {
+    const order = `import { Effect } from 'effect'
+const mark = (tag) => (next) => Effect.tap(next, () => Effect.sync(() => (globalThis.wrapped ??= []).push(tag)))
+`
+    const { server, src } = await serve({
+      ...serverApp,
+      ...rpcApp,
+      '../server/_defaults.ts': `${order}export const wrap = mark('defaults')\n`,
+    })
+    const { app } = await server.ssrLoadModule(path.join(src, 'server.ts'))
+    const response: Response = await app.fetch(
+      new Request('http://x.test/_sleek/fn/Comments.list', { method: 'POST', headers: { origin: 'http://x.test' } }),
+    )
+    expect([response.status, (globalThis as { wrapped?: string[] }).wrapped]).toEqual([200, ['defaults']])
+  })
+
   it('write the committed declaration of the fixture, which types `yield* Comments` for a consumer', async () => {
     const { root, src, declaration } = await serve({ ...serverApp, ...rpcApp })
-    expect(fs.readFileSync(declaration, 'utf8')).toBe(
-      fs.readFileSync(path.join(RPC_APP, 'src/server.gen.d.ts'), 'utf8'),
-    )
+    expect(fs.readFileSync(declaration, 'utf8')).toBe(fs.readFileSync(path.join(RPC_APP, 'server.gen.d.ts'), 'utf8'))
     fs.writeFileSync(
       path.join(src, 'consumer.ts'),
       `import type { DecodeError } from '@sleekstack/start'
@@ -960,8 +1051,8 @@ describe('Layer Files', () => {
     const [, greeter, db, config] = code.match(
       /provideMerge\((default_\d+), Layer\.provideMerge\((default_\d+), (default_\d+)\)/,
     )!
-    expect(code).toContain(`import { default as ${config} } from "<root>/server/config.layer.ts"`)
-    expect(code).toContain(`import { default as ${db} } from "<root>/server/db.layer.ts"`)
+    expect(code).toContain(`import { default as ${config} } from "<root>/modules/app/services/config.layer.ts"`)
+    expect(code).toContain(`import { default as ${db} } from "<root>/modules/app/services/db.layer.ts"`)
     expect(code).toContain(`import { default as ${greeter} } from "<root>/src/greeter.layer.ts"`)
     expect(code).not.toContain('src/test/')
     const { app } = await server.ssrLoadModule(path.join(src, 'server.ts'))
@@ -970,9 +1061,7 @@ describe('Layer Files', () => {
 
   it('write the committed declaration of the fixture', async () => {
     const { declaration } = await serve(layerApp)
-    expect(fs.readFileSync(declaration, 'utf8')).toBe(
-      fs.readFileSync(path.join(LAYER_APP, 'src/server.gen.d.ts'), 'utf8'),
-    )
+    expect(fs.readFileSync(declaration, 'utf8')).toBe(fs.readFileSync(path.join(LAYER_APP, 'server.gen.d.ts'), 'utf8'))
   })
 
   it('regenerate in dev on a Layer File added, edited or removed, and not on one under test/', async () => {
@@ -1001,8 +1090,8 @@ describe('Layer Files', () => {
     expect(
       await event(
         'change',
-        'server/db.layer.ts',
-        `${fs.readFileSync(path.join(root, 'server/db.layer.ts'), 'utf8')}\n`,
+        'modules/app/services/db.layer.ts',
+        `${fs.readFileSync(path.join(root, 'modules/app/services/db.layer.ts'), 'utf8')}\n`,
       ),
     ).toEqual(app)
     expect(

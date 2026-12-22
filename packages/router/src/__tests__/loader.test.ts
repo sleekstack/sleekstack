@@ -5,7 +5,8 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { el, Transfer, hydrateMount, type Mounted, Pending, renderToString } from '@sleekstack/ui'
 import { jsx as rawJsx } from '@sleekstack/ui/jsx-runtime'
 import { loader, match, routeLayer, routes, useLoader } from '../index'
-import { withLoaders } from '../loader'
+import { prefetchLoader, withLoaders } from '../loader'
+import { startRouter, router } from '../index'
 
 const LoaderTransferLive = Layer.suspend(() => withLoaders(new Map()))
 
@@ -23,7 +24,7 @@ let calls = 0
 // A Date only survives the transfer through its schema; two Pendings read the one loader.
 const user = loader(
   'user',
-  Schema.Struct({ name: Schema.String, born: Schema.Date }),
+  Schema.Struct({ name: Schema.String, born: Schema.DateFromString }),
   Effect.promise(async () => (calls++, { name: 'Ada', born: new Date('1815-12-10') })),
 )
 const Page = () => Effect.map(useLoader(user), (u) => el('b', {}, `${u.name}:${u.born.getUTCFullYear()}`))
@@ -77,6 +78,48 @@ describe('useLoader', () => {
     expect(calls).toBe(1)
   })
 
+  it('adopts unused prefetch once but never adopts an abandoned read of the same path', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((done) => (release = done))
+    let runs = 0
+    const data = loader(
+      'fresh',
+      Schema.String,
+      Effect.suspend(() =>
+        ++runs === 2
+          ? Effect.uninterruptible(Effect.promise(() => gate.then(() => 'abandoned')))
+          : Effect.succeed(`value ${runs}`),
+      ),
+    )
+    const m = Option.getOrThrow(match(table, '/users/7'))
+    const r = router({
+      table: routes({ ...table, home: '/' }),
+      pages: {
+        home: { render: () => Effect.as(prefetchLoader(data, m), el('p', {}, 'home')) },
+        user: { loaders: [data], render: () => Effect.map(useLoader(data), (value) => el('p', {}, value)) },
+      },
+      notFound: () => Effect.succeed(el('p', {}, 'missing')),
+    })
+    history.replaceState(null, '', '/')
+    const container = document.createElement('div')
+    const nav = await startRouter(r, { container })
+    try {
+      await nav.navigate('/users/7')
+      expect([runs, container.textContent]).toEqual([1, 'value 1'])
+      const abandoned = nav.navigate('/users/7?a')
+      await new Promise<void>((done) => setImmediate(done))
+      expect(container.textContent).toBe('value 1')
+      const fresh = nav.navigate('/users/7?b')
+      await new Promise<void>((done) => setImmediate(done))
+      release()
+      await Promise.all([fresh, abandoned])
+      expect([runs, container.textContent]).toEqual([3, 'value 3'])
+    } finally {
+      release()
+      await nav.dispose()
+    }
+  })
+
   it('a shared load survives the interrupt of one reader and stops with the last', async () => {
     let open!: () => void
     let interrupted = 0
@@ -88,18 +131,20 @@ describe('useLoader', () => {
       Effect.promise(() => gate.then(() => 'ok')).pipe(Effect.onInterrupt(() => Effect.sync(() => interrupted++))),
     )
     const run = Effect.gen(function* () {
-      const first = yield* Effect.fork(useLoader(shared))
-      const second = yield* Effect.fork(useLoader(shared))
-      yield* Effect.yieldNow()
+      const first = yield* Effect.forkChild(useLoader(shared))
+      const second = yield* Effect.forkChild(useLoader(shared))
+      yield* Effect.yieldNow
       yield* Fiber.interrupt(first)
       open()
       const ok = yield* Fiber.join(second)
-      const third = yield* Effect.fork(
+      const third = yield* Effect.forkChild(
         useLoader(
           loader('stuck', Schema.String, Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(() => stopped++)))),
         ),
       )
-      yield* Effect.yieldNow()
+      // Its load is forked in turn: let both start before the interrupt.
+      yield* Effect.yieldNow
+      yield* Effect.yieldNow
       yield* Fiber.interrupt(third)
       return ok
     })

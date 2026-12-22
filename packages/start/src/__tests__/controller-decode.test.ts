@@ -1,5 +1,5 @@
-import { notFound, redirect } from '@sleekstack/router'
-import { Effect, ParseResult, Schema } from 'effect'
+import { absoluteUrl, NotFound as RouteNotFound, notFound, redirect } from '@sleekstack/router'
+import { Effect, Schema, SchemaTransformation } from 'effect'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   type ControllerEntry,
@@ -7,8 +7,12 @@ import {
   type DiscoveredApp,
   ResponseStatus,
   start,
+  statusOf,
   type Wrap,
 } from '../index'
+
+class Gone extends Schema.TaggedError<Gone>()('Gone', {}, { httpApiStatus: 410 }) {}
+class Plain extends Schema.TaggedError<Plain>()('Plain', {}) {}
 
 // One `start` for the file: each call reconfigures the process-wide runtime.
 
@@ -19,12 +23,15 @@ const entry = (
 ): ControllerEntry => ({ route: pattern, pattern, methods, options })
 
 // The string codecs `printSchema` (`@sleekstack/ui-vite`) gives a printed `number` and `boolean` path or query value.
-const NumberCodec = Schema.transform(Schema.String.pipe(Schema.pattern(/^-?\d+(\.\d+)?$/)), Schema.Finite, {
-  strict: true,
-  decode: Number,
-  encode: String,
-})
-const BooleanCodec = Schema.BooleanFromString
+const NumberCodec = Schema.String.check(Schema.isPattern(/^-?\d+(\.\d+)?$/)).pipe(
+  Schema.decodeTo(Schema.Finite, SchemaTransformation.numberFromString),
+)
+const BooleanCodec = Schema.Literals(['true', 'false']).pipe(
+  Schema.decodeTo(
+    Schema.Boolean,
+    SchemaTransformation.transform({ decode: (s) => s === 'true', encode: (b) => (b ? 'true' : 'false') }),
+  ),
+)
 
 const Title = Schema.Struct({ title: Schema.String })
 const echoInput: ControllerMethodEntry['run'] = (input) => Effect.succeed(input)
@@ -44,13 +51,13 @@ const log: string[] = []
 const mark =
   (name: string): Wrap =>
   (next) =>
-    Effect.zipRight(
+    Effect.andThen(
       Effect.sync(() => log.push(name)),
       next,
     )
 // Maps a decode failure to 422; lets every other failure through.
 const unprocessable: Wrap = (next) =>
-  Effect.catchIf(next, ParseResult.isParseError, () => Effect.succeed(new Response(null, { status: 422 })))
+  Effect.catchIf(next, Schema.isSchemaError, () => Effect.succeed(new Response(null, { status: 422 })))
 
 const Tags = Schema.Array(Schema.String)
 class Search extends Schema.Class<Search>('Search')({ tag: Tags }) {}
@@ -87,6 +94,9 @@ const discovered: { app: DiscoveredApp } = {
       entry('/response', {
         GET: { run: () => Effect.as(ResponseStatus.set(201), new Response('raw', { status: 202 })) },
       }),
+      entry('/absolute', { GET: { run: () => absoluteUrl('/sitemap.xml') } }),
+      entry('/gone', { GET: { run: () => Effect.fail(new Gone()) } }),
+      entry('/plain', { GET: { run: () => Effect.fail(new Plain()) } }),
       entry('/bad-encode', {
         GET: { success: Schema.Struct({ n: Schema.Number }), run: () => Effect.succeed({ n: 'not a number' }) },
       }),
@@ -106,24 +116,24 @@ const discovered: { app: DiscoveredApp } = {
         [
           { file: '_defaults.ts', wrap: mark('outer') },
           { file: 'wrapped/_defaults.ts', wrap: unprocessable },
-          { file: 'wrapped/[n].controller.ts', wrap: mark('own') },
+          { file: 'app/wrapped/[n]/route.ts', wrap: mark('own') },
         ],
       ),
       queryEntry('struct', Schema.Struct({ tag: Tags, q: Schema.optional(Schema.String) })),
-      queryEntry('record', Schema.Record({ key: Schema.String, value: Tags })),
+      queryEntry('record', Schema.Record(Schema.String, Tags)),
       queryEntry(
         'union',
-        Schema.Union(
+        Schema.Union([
           Schema.Struct({ kind: Schema.Literal('a'), tag: Tags }),
           Schema.Struct({ kind: Schema.Literal('b') }),
-        ),
+        ]),
       ),
       queryEntry('class', Search),
       queryEntry(
         'suspend',
         Schema.suspend(() => Schema.Struct({ tag: Schema.suspend(() => Tags) })),
       ),
-      queryEntry('filter', Schema.Struct({ tag: Tags }).pipe(Schema.filter((q) => q.tag.length > 0))),
+      queryEntry('filter', Schema.Struct({ tag: Tags }).pipe(Schema.check(Schema.makeFilter((q) => q.tag.length > 0)))),
     ],
   },
 }
@@ -200,8 +210,8 @@ describe('Controller decode', () => {
     ['text/plain', '{"title":"a"}', 415, ''],
     ['application/x-www-form-urlencoded', 'title=a', 415, ''],
     ['application/json', '{not json', 400, issue(['body'], 'is not valid JSON')],
-    ['application/json', '', 400, issue(['body'], 'is missing')],
-    ['application/json', '{}', 400, issue(['body', 'title'], 'is missing')],
+    ['application/json', '', 400, issue(['body'], 'Missing key')],
+    ['application/json', '{}', 400, issue(['body', 'title'], 'Missing key')],
   ])('POST with content type %j and body %j answers %i', async (type, body, status, out) => {
     const res = await json('/echo', body, type ? { 'content-type': type } : {})
     const text = await res.text()
@@ -246,9 +256,28 @@ describe('Controller encode', () => {
     expect(await read(await json('/posts', '{"title":"a"}'))).toEqual([200, '{"title":"a"}'])
   })
 
+  it('a Controller builds absolute URLs on the site origin', async () => {
+    expect(await read(await call('/absolute'))).toEqual([200, '"http://x.test/sitemap.xml"'])
+  })
+
+  it('an unhandled failure answers its declared status, empty; one without a status stays a 500', async () => {
+    expect([await read(await call('/gone')), await read(await call('/plain'))]).toEqual([
+      [410, ''],
+      [500, ''],
+    ])
+    expect([
+      statusOf(new Gone()),
+      statusOf(Gone),
+      statusOf(new RouteNotFound()),
+      statusOf(new Plain()),
+      statusOf('x'),
+      statusOf(null),
+    ]).toEqual([410, 410, 404, undefined, undefined, undefined])
+  })
+
   it('an encode failure is a defect: logged, and an empty 500', async () => {
     expect(await read(await call('/bad-encode'))).toEqual([500, ''])
-    expect(logged.mock.calls.flat().map(String).join()).toContain('not a number')
+    expect(logged.mock.calls.flat().map(String).join()).toContain('Expected number')
   })
 })
 

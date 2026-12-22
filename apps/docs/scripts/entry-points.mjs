@@ -5,7 +5,35 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
-export const PACKAGES = ['core', 'runtime', 'query', 'ui', 'start']
+export const PACKAGES = [
+  'core',
+  'runtime',
+  'record',
+  'query',
+  'ui',
+  'start',
+  'db',
+  'model',
+  'auth',
+  'observability',
+  'cache',
+  'events',
+  'jobs',
+  ,
+  'mail',
+  ,
+  'notifications',
+  ,
+  'storage',
+  ,
+  'realtime',
+  'i18n',
+  'pacer',
+  'virtual',
+  'table',
+  'ranger',
+  'admin',
+]
 
 /** @returns {{ pkg: string, name: string, entry: string, file: string, route: string }[]} */
 export function resolveEntryPoints() {
@@ -14,6 +42,8 @@ export function resolveEntryPoints() {
     const json = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
     const subpaths = json.exports
       ? Object.entries(json.exports)
+          // Node resolves this executable by package name, but it exposes no library symbols.
+          .filter(([key]) => !(pkg === 'storage' && key === './remote-decode'))
           .filter(([key]) => key !== './internal' && key !== './jsx-dev-runtime')
           .map(([key, v]) => [key, typeof v === 'string' ? v : (v.types ?? v.default)])
       : [['.', json.types]]

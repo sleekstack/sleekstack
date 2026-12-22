@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { accessors, Controller, type Gen, Service } from '../index'
 import { Greeter, movedGreeter, rowsAgain } from './fixtures/greeter'
 
-class Db extends Context.Tag('test/Db')<Db, { readonly rows: ReadonlyArray<string> }>() {}
+class Db extends Context.Service<Db, { readonly rows: ReadonlyArray<string> }>()('test/Db') {}
 const db = Layer.succeed(Db, { rows: ['a', 'b'] })
 
 // An intermediate class: `Rows` inherits `first`.
@@ -122,7 +122,7 @@ describe('Service', () => {
   })
 })
 
-class Viewer extends Context.Tag('test/Viewer')<Viewer, { readonly name: string }>() {}
+class Viewer extends Context.Service<Viewer, { readonly name: string }>()('test/Viewer') {}
 
 let built = 0
 
@@ -144,7 +144,7 @@ const viewer = (name: string) => Effect.provideService(Viewer, { name })
 const exec = (effect: Effect.Effect<unknown, unknown, unknown>) =>
   Effect.runPromiseExit(effect as Effect.Effect<unknown>)
 const value = async (effect: Effect.Effect<unknown, unknown, unknown>) =>
-  Exit.getOrElse(await exec(effect), () => undefined)
+  (await exec(effect)).pipe(Exit.match({ onSuccess: (a) => a, onFailure: () => undefined }))
 
 describe('Controller', () => {
   it('builds an instance per request from a Tag the surrounding Effect provides, with this bound', async () => {
@@ -164,7 +164,7 @@ describe('Controller', () => {
 
   it('spans a method by the class name', async () => {
     class Spanned extends Controller() {
-      *GET(): Gen<string, Cause.NoSuchElementException> {
+      *GET(): Gen<string, Cause.NoSuchElementError> {
         return (yield* Effect.currentSpan).name
       }
     }
@@ -182,7 +182,7 @@ describe('Controller', () => {
 
   it('fails the request on a missing declared Tag', async () => {
     const exit = await exec(Hello.run('GET')({ params: { id: '1' } }))
-    expect(Exit.isFailure(exit) && Cause.isDie(exit.cause)).toBe(true)
+    expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(true)
   })
 
   it.each([

@@ -1,7 +1,7 @@
 import { Context, Effect, type Schema } from 'effect'
 import type { User } from './schemas'
 
-class Users extends Context.Tag('Users')<Users, { readonly find: (id: string) => Schema.Schema.Type<typeof User> }>() {}
+class Users extends Context.Service<Users, { readonly find: (id: string) => Schema.Schema.Type<typeof User> }>()('Users') {}
 
 /** A Controller-shaped method: one input object, a required service. */
 export const GET = (input: {

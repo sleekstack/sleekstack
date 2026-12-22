@@ -1,0 +1,154 @@
+---
+title: Records
+description: Define a Record Type's Effect Schemas, Drafts, Records in the Identity Map and optional adapter operations.
+---
+
+A **Record Type** defines the Effect Schemas for one kind of value the browser reads and writes. It also supplies a **Draft** spec for forms, keeps one **Record** per id in the Identity Map, and can delegate operations to a Record Adapter.
+
+Conduit defines `Article`, `CommentRecord`, `AccountRecord` and `ProfileRecord` in each module's `domain/record.ts`. They define public types, validation, Drafts and Records. The browser and server use the same definitions. None of them accesses `Db`: server code reads and writes rows through the [Repositories](/docs/database#models-and-repositories) of its Models.
+
+## Record Type Schemas
+
+Use [`defineRecord`](/docs/api/record#definerecord) from `@sleekstack/record` to derive Effect Schemas. Set `id` to the field that keys the Records. Declare the read fields in `fields`; Conduit takes them from a [Serializer](#serializers). List the fields a caller may write in `writable`. Pass the same Serializer as `serializer` to inherit its Model write checks on matching writable fields. The Serializer does not replace `fields` or `writable`, or change whether a Record Type field can be omitted. `Article` is keyed by `slug` and allows writes to `title`, `description`, `body` and `tagList`. The server supplies the author and slug.
+
+| To do this            | Use            | Article example                                                                            |
+| --------------------- | -------------- | ------------------------------------------------------------------------------------------ |
+| Read one article      | `schema`       | `Article` includes the author's `Profile`.                                                 |
+| Read a list           | `listSchema`   | `ArticleList` wraps the array and adds `articlesCount`.                                    |
+| Save unfinished text  | `draftSchema`  | `ArticleDraft` accepts a blank title.                                                      |
+| Publish a new article | `createSchema` | Title, description and body must not be blank. The title limit is 200 UTF-16 code units. Tags are optional. |
+| Edit an article       | `updateSchema` | Omit the title to keep it, even if an old title fails today's rule. A supplied title must pass validation. |
+| Filter a list         | `querySchema`  | `ArticleQuery` accepts tags, author, date range and paging inputs.                         |
+
+Use `Type` for the decoded value and `Encoded` for its wire representation. In app code, use `Article.schema` for the read Schema and `Article.draft` for the Draft spec. `ArticleSchema` is the read Schema alias for the RPC contract; the exported `Article` type is its decoded value.
+
+<include>../../../realworld/modules/articles/domain/record.ts</include>
+
+### Change the rules for one operation
+
+- `create` replaces individual writable field Schemas, including their inherited checks. By default, updates make all writable fields optional. They keep explicit `create` replacements and use the Serializer's partial write checks for matching fields without a replacement. An `update` override replaces the entire field Schema, so use `Schema.optional` if the field can still be omitted.
+- `draft` starts from the writable **read** fields. `defineRecord` applies Draft overrides, then uses each field's encoded side for `draftSchema`. Conduit can save a blank title as a Saved draft, but publishing checks the supplied fields. `draft.toDto()` uses the create Schema when a caller submits a create form. See [Draft validation](/docs/forms#drafts).
+- `relations` adds read-only fields. Use a nested Schema for one value or `Schema.Array` for many. Declaring the relation does not run a query. Conduit's Serializers declare the author's `Profile` as an `extra` field instead, which is read-only too unless `writable` names it.
+- `filterable` makes selected fields optional filters. By default, `limit` is a positive integer and `offset` is a nonnegative integer. Both are optional. `query` can add or replace fields. Conduit accepts paging values as strings or numbers and checks their numeric range in the service.
+
+### Validate a write
+
+1. The [article editor](/docs/forms#article-editor) saves the unfinished text. It then calls `validateNewArticle` or `validateUpdateArticle`. If validation fails, it shows the errors without sending a publish request.
+2. The server accepts blank strings in the request Schemas, `NewArticle` and `UpdateArticle`. This lets the `Articles` Service return field errors instead of a general decode failure. It runs the same publish checks for direct API calls.
+3. The Service uses the decoded result to map writable values to Model fields. For example, it trims a supplied title. It checks the mapped values with the Model's write Schema before any write. It also checks ownership and controls the [transaction](/docs/database#transactions).
+
+A Record Type override can change what the form accepts. It cannot change what the Model permits the Service to store. If a Record Type field fails to decode, skip its mapping but check the other fields that can be mapped independently. Conduit's `validateMappedFields` combines the Record Type and Model errors and keeps the Record Type message when both reject the same field. A Model rule failure returns a `ValidationError` (REST 422) rather than reaching the Repository as a defect.
+
+`validateFields` asks Effect for all errors. On failure, [`fieldErrors`](/docs/api/record#fielderrors) groups the messages by field path for `ValidationError`. A nested path can include an array index, such as `items.0.name`. The empty path refers to the whole input.
+
+<include>../../../realworld/errors.ts</include>
+
+### Comments and accounts
+
+`CommentRecord` makes only `body` writable. Its Records are keyed by the existing numeric `id`. It has no adapter and no `find`. `NewComment` accepts blank text, but `validateNewComment` rejects it before the server inserts the comment.
+
+<include>../../../realworld/modules/comments/domain/record.ts</include>
+
+`AccountRecord` defines the signed-in user's `email`, `username`, `bio` and `image`. It keys Records by `username` and adds only `find` through its adapter. `accountWire` copies only the Account fields before ingestion. Passwords and tokens stay out of Account Drafts and Records.
+
+The public `Profile` is a read-only projection. Its Serializer takes `username`, `bio` and `image` from `users` and adds `following` for the current viewer. `ProfileRecord` keys it by `username` and has no `writable` fields, so it has no write Schemas or Draft spec.
+
+<include>../../../realworld/modules/identity/domain/record.ts</include>
+
+The tests show which fields survive decoding, how a blank value differs from an omitted one, and how the Record Types use their existing ids:
+
+<include>../../../realworld/test/domain-records.test.ts</include>
+
+## Records
+
+`id` names a required read field that decodes to a string or number. Every Record Type has `atom(id)`, `push(wire)` and `evict(id)` without an adapter. `Article` uses `slug` as its key, so it needs no extra `id` field. Definitions with the same type name share their Records.
+
+Without `writable`, a Record Type is read-only. It has no `createSchema`, `updateSchema`, `draftSchema` or `draft`, and `.withAdapter` exposes no `create` or `update`.
+
+## Record Adapter
+
+Call `.withAdapter({ ... })` on a Record Type. The result shares the same Identity Map and exposes only the operations the adapter supplies. If it supplies `where` and the query has no required fields, the result also exposes `all`. The operations return Effects.
+
+Pass a service Tag instead, as `Article` does with `.withAdapter(ArticleAdapter)`, and each operation forwards to the service its Layer provides. Tests swap that Layer for a fake. The Record Type exposes only the operations the Tag's service type declares.
+
+Each side of the app provides the Tag with its own Layer. In the browser, `ArticleAdapterLive` calls `ArticlesApi`. On the server, a Layer File in the module's `services` runs the same operations in-process through the `Articles` service and its Models. Server code has no Store, so `find` reads the adapter without caching in the Identity Map.
+
+<include>../../../realworld/modules/articles/services/article-adapter.layer.ts</include>
+
+| Method                               | Input and result                                                                                                                                    |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `find(id)`                           | Decodes the adapter's wire result with the read Schema and puts the decoded Record in the live Store.                                               |
+| `where(query)`                       | Validates decoded query input and returns the adapter's result as is, including page totals. The adapter is responsible for validating that result. |
+| `all()`                              | Makes one `where({})` call. The adapter's default page limit still applies.                                                                         |
+| `create(input)`, `update(id, input)` | Validate decoded input before calling the adapter. Decode the returned wire value with the read Schema.                                             |
+| `delete(id)`                         | Runs the adapter's delete Effect. It does not evict the Record.                                                                                     |
+
+Conduit supplies all five adapter operations for `Article`. The Record Type declares the calls in `domain/record.ts`. The adapter Layer forwards them to `ArticlesApi` through RPC. It does not run database queries:
+
+<include>../../../realworld/modules/articles/infrastructure/index.ts</include>
+
+`AccountRecord` and `ProfileRecord` supply only `find`, through `IdentityApi`:
+
+<include>../../../realworld/modules/identity/infrastructure/index.ts</include>
+
+The infinite feed calls `Article.where` for browser loads, then `loadArticles` pushes the eligible Records. The first page can still come from a Loader:
+
+<include>../../../realworld/app/_feed.tsx</include>
+
+## Serializers
+
+A **Serializer** picks what the browser reads of a [Model](/docs/database#models-and-repositories): [`defineSerializer(model, { fields, extra })`](/docs/api/record#defineserializer) inherits each listed field's Schema, or a computed field's (a getter of the Model, with its Schema in the Model's `computed`), then adds the `extra` fields the Model does not compute, such as a nested author or a count. A field it does not list, such as `passwordHash`, never reaches a Record Type.
+
+Conduit passes `Serializer.fields` as the Record Type's `fields`, so a field's type changes in one place. On the server, `serialize(row, extra)` picks the listed read values, runs the getter for each listed Computed Field, drops undefined values and adds `extra`. A joined row can use a separate Serializer for its author. Serialization and the read Schemas do not apply field rules, so a legacy value that fails a new write rule can still be returned. Filters derived from the read fields also skip those rules. The comments and article services call `serialize` for each row they return:
+
+<include>../../../realworld/modules/comments/domain/record.ts</include>
+
+<include>../../../realworld/modules/articles/services/articles.ts</include>
+
+`nested: { tagList: nested(TagModel, 'name') }` adds a list of related rows by one field of their Model: a read answers the field's values, and `input` and `partial` check each value with the related Model's insert Schema, so a refused value fails at its place in the list (`tagList.1`) before anything is saved. Conduit's article Serializer reads and checks its tags this way, and the Repository's [`relate`](/docs/database#relations) saves them with the article.
+
+A Serializer's `input` uses `Model.insert` for a create body. Its `partial` uses `Model.update` for a partial update body. Both apply the Model's field rules to the listed writable Model columns. They exclude the auto-numbered key, `readOnly` fields, Computed Fields and `extra` fields. `input` allows omission where the Model's insert does; `partial` checks only supplied fields. [`validate(body)`](/docs/api/record#defineserializer) and `validatePartial(body)` decode the respective bodies. They drop fields the body may not set and report all issues by field path in a `SchemaError`. A [Collection Controller or Detail Controller](/docs/controllers#action-sets-and-controllers) uses these checks when you give it the Serializer, unless you supply a validation hook for that operation.
+
+## Records and Models
+
+A Record Type is what callers see. A **Model** is how the server stores it: Conduit's [Models](/docs/database#models-and-repositories) declare each table's fields, and their Repositories query them through `Db` in each module's server-only `services`. Neither uses `defineRecord` or the Identity Map; the browser reads a Model only through a Serializer and cannot import a Repository.
+
+Services call Repository operations to read and write rows, then turn the rows into a Record Type's value with its [Serializer](#serializers). Services enforce authorization and business rules and set the [transaction](/docs/database#transactions) scope when operations span Repositories. The editor's `Article.draft` defines form values and validation; `DraftRepository` stores saved revisions and cover references.
+
+## Push and evict
+
+`atom(id)` returns an `Option` atom. Its value is `None` until the Record is present. `push(wire)` is an Effect that decodes an encoded read value and stores it under its decoded id. It does not write to the database. `evict(id)` is an Effect that clears the Record and leaves its atom in place.
+
+The comments module pushes a page's comments once per list and evicts them when the viewer changes:
+
+<include>../../../realworld/modules/comments/application/record.ts</include>
+
+## When a write overtakes a find
+
+`find(id)` requires a live Store. Concurrent calls through the same adapter binding share one request for the same Store, Record Type and id. A successful `push` or an `evict` for that id supersedes the request, even if the evicted slot was empty. The next `find` starts a new request without waiting for the old one.
+
+If the old request succeeds, all callers waiting on it receive an Effect interruption. The Identity Map stays unchanged. A successful response whose **decoded id** differs from the requested id also interrupts the callers and writes neither id. Adapter and Schema failures keep their typed errors. A later call can retry. Disposing the Store interrupts pending requests.
+
+Lists and writes do not change the Identity Map, whether they use a Record Type's operations or call a Server Service directly. After an acknowledged save, push the accepted value in its wire form. If the read Schema transforms values and you have a decoded result, encode it first. If the id changed, evict the old id as well. After an acknowledged delete, evict the deleted id.
+
+## When a write overtakes an article load
+
+Loaders and lists push their own results, so the `find` rule cannot order those writes. Every Record Type orders them on one clock:
+
+- `stampLoad(effect)` from `@sleekstack/record` stamps a Loader's result with the tick its load started at. A result the server sent has none, so it counts as older than any write.
+- `enter(loaded, records)` pushes a loaded result's records once per Store, skipping an id written after the load started. A re-render never puts a record back over a later write or delete.
+- `load(effect, select)` stamps a list's load and enters its selected records when it succeeds.
+- `acknowledge(wire, { previous })` pushes an Acknowledged write. On a rename it retires the previous id at the same tick.
+- `retire(id)` evicts an id after a confirmed delete, so an older load cannot restore it. A later load can reuse the id.
+- `evictAll(keep)` empties every Record of the type but the kept ids, and forgets their writes, for a change of signed-in user.
+- `use(value)` reads the Record of `value`'s id in a Component, falling back to `value` itself.
+
+The [article page](/docs/ui#local-state-and-actions) and [My articles](/docs/table#my-articles) call `Article.delete` and then `Article.retire` for each slug the server confirmed. Pages call these operations on the Record Type itself. The articles module adds only the steps that combine them, a list's load and a page's article:
+
+<include>../../../realworld/modules/articles/application/record.ts</include>
+
+## Modules
+
+Conduit keeps its Record Types and adapter Tags in each module's `domain` folder. Its `index.ts` exports what pages and other modules can use. Adapter Layers go in `infrastructure` when needed. Only server code can import `services`, where the Models live. See [Folder structure](/docs/folder-structure#modules) for the other layers and import rules.
+
+<include>../../../realworld/modules/comments/index.ts</include>

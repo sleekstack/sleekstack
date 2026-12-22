@@ -25,8 +25,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }))
 const tgz: Record<string, string> = {}
 const manifest = (name: string) => JSON.parse(run('tar', ['-xzOf', tgz[name]!, 'package/package.json'], dir))
 
-const APP = `/** @jsxImportSource @sleekstack/ui */
-import { Effect, Layer } from 'effect'
+const APP = `import { Effect, Layer } from 'effect'
 import { mount, renderToString } from '@sleekstack/ui'
 import { UiQueryClientLive, useQuery } from '@sleekstack/query/ui'
 
@@ -100,6 +99,7 @@ describe('tarball consumer (R2, R4)', () => {
           module: 'ESNext',
           moduleResolution: 'Bundler',
           jsx: 'react-jsx',
+          jsxImportSource: '@sleekstack/ui',
           lib: ['ES2022', 'DOM'],
           skipLibCheck: true,
         },

@@ -1,0 +1,34 @@
+---
+title: Notifications
+description: One notification to the user's inbox and by mail, read and unread, with @sleekstack/notifications.
+---
+
+A notification tells one user that something happened to them. `notify(recipient, notice, { mail })` puts it in their inbox, a table in the app's database, and sends the mail as well when one is given; a mail that fails is logged and the inbox keeps the notification. Whenever a recipient's unread count changes, the new count is published on their [realtime](/docs/realtime) channel, `notificationsChannel(recipient)`, so an open page updates its bell.
+
+## The inbox
+
+`notificationsLayer` is the service, over the app's database, its [Mailer](/docs/mail) and its [Realtime](/docs/realtime):
+
+<include>../../../realworld/modules/shared/services/notifications.layer.ts</include>
+
+`inbox(recipient)` lists the newest first, each `read` or not; `unread(recipient)` counts the unread ones; `markAllRead(recipient)` marks them read. The app serves them to the browser from an RPC File, for the viewer's own inbox:
+
+<include>../../../realworld/server/notifications-api.rpc.ts</include>
+
+## Sending one
+
+A notification usually follows a write. The app queues a [job](/docs/jobs) with it, so a slow mail never slows the request and a crash cannot lose it, and the job notifies. `notify(recipient, notice, { key })` names the event: a second notify of the same recipient with the same key adds no entry, publishes no count and sends no mail, so a job retried after a crash delivers once. Conduit keys each comment notification by the comment:
+
+<include>../../../realworld/modules/comments/services/notify-comment.tsx</include>
+
+<include>../../../realworld/modules/comments/services/notify-comment.layer.ts</include>
+
+## The bell
+
+The bell starts with the unread count from the root layout's Loader. The [live stream](/docs/realtime#following-a-channel) reads the count again when the browser connects or reconnects. This restores the correct count even if the browser missed a Notification.
+
+The saved inbox determines the count, not the last message. A Postgres publication times out after two seconds. A failed publication does not repeat the insert or Mail and does not undo a read. The next successful snapshot restores the current count, including zero.
+
+The inbox page lists the Notifications and lets the viewer mark them all as read:
+
+<include>../../../realworld/app/(guarded)/notifications/page.tsx</include>

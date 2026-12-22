@@ -4,14 +4,14 @@ import { jsx } from '@sleekstack/ui/jsx-runtime'
 import { describe, expect, it } from 'vitest'
 import { flush, FlushTimeout, render } from '../index'
 
-class Repo extends Context.Tag('Repo')<
+class Repo extends Context.Service<
   Repo,
   {
     readonly name: () => Effect.Effect<string>
     readonly save: (name: string) => Effect.Effect<void>
     readonly toString: () => string
   }
->() {}
+>()('Repo') {}
 
 const Name = Effect.flatMap(Repo, (repo) => Effect.map(repo.name(), (name) => el('h1', {}, name)))
 
@@ -47,7 +47,7 @@ describe('render', () => {
 })
 
 describe('flush', () => {
-  const after = (ms: number, f: () => void) => Effect.zipRight(Effect.sleep(ms), Effect.sync(f))
+  const after = (ms: number, f: () => void) => Effect.andThen(Effect.sleep(ms), Effect.sync(f))
 
   it('settles re-runs that post-commit effects schedule across macrotasks', async () => {
     const Counter = () =>

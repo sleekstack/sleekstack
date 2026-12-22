@@ -11,6 +11,21 @@ jobs:
   build:
     runs-on: ubuntu-latest
 
+    # The Postgres runs of the db package's and realworld's tests, each on its own database.
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: conduit
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -27,6 +42,10 @@ jobs:
       - name: Install
         run: pnpm install
 
+      # Fails on a published advisory of moderate severity or worse in any dependency, dev tools included.
+      - name: Audit dependencies
+        run: pnpm audit --audit-level moderate
+
       - name: Format
         run: pnpm format:check
 
@@ -36,11 +55,42 @@ jobs:
       - name: Check realworld
         run: pnpm --filter realworld check
 
+      # Fails when a Model changed without its Migration.
+      - name: Check realworld Models against their Migrations
+        run: pnpm --filter realworld exec sleekstack make:migration --check
+
+      # The populated Migration fixture starts at 0007, separate from the already migrated app suites.
+      - name: Create isolated Conduit test databases
+        run: |
+          psql postgres://postgres:postgres@localhost:5432/postgres -c "CREATE DATABASE conduit_articles"
+          psql postgres://postgres:postgres@localhost:5432/postgres -c "CREATE DATABASE conduit_model_fields"
+
       - name: Test
         run: pnpm test
+        env:
+          TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres
+          CONDUIT_TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/conduit
+          CONDUIT_ARTICLE_TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/conduit_articles
+          CONDUIT_FIELD_TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/conduit_model_fields
+
+      # Every package's exports are published, built and load in plain Node, as they will from npm.
+      - name: Check published packages
+        run: pnpm check:packages
+
+      - name: Verify the populated Model field Migration on both Dialects
+        env:
+          CONDUIT_FIELD_TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/conduit_model_fields
+        run: |
+          : "${CONDUIT_FIELD_TEST_POSTGRES_URL:?Set the dedicated Postgres test URL}"
+          pnpm --filter realworld exec vitest run test/model-fields-migration.test.ts --reporter=json --outputFile="${RUNNER_TEMP}/model-fields-results.json"
+          node -e 'const r = require(process.argv[1]); for (const dialect of ["SQLite", "Postgres"]) if (!r.testResults.flatMap(f => f.assertionResults).some(t => t.status === "passed" && t.ancestorTitles.includes(dialect))) process.exitCode = 1; if (r.numPendingTests || r.numTodoTests) process.exitCode = 1' "${RUNNER_TEMP}/model-fields-results.json"
 
       - name: Build realworld
         run: pnpm --filter realworld build
+
+      # Reported, not gated: a runner's timings vary too much for a threshold. The size budget is gated, in realworld's tests.
+      - name: Benchmarks
+        run: pnpm bench
 
       - name: Build docs
         run: pnpm --filter docs build

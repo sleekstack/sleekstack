@@ -1,5 +1,6 @@
 import type { NotFound, Redirect } from '@sleekstack/router'
 import type { Effect } from 'effect'
+import type { Limited } from '../compiled'
 import type { Gone, Invalid, Missing, NameTaken } from '../errors'
 
 interface Named { readonly name: string }
@@ -14,4 +15,5 @@ export declare function nested(input: Tagged): Effect.Effect<{ readonly owner: N
 export declare function voidInput(): Effect.Effect<void>
 export declare function errors(): Effect.Effect<void, NameTaken | Missing | Redirect | NotFound>
 export declare function schemaErrors(): Effect.Effect<void, Invalid | Gone>
+export declare function compiledErrors(): Effect.Effect<void, Limited>
 export declare function records(input: Record<string, ReadonlyArray<string>>): Effect.Effect<{ [key: string]: number }>

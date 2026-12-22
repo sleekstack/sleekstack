@@ -1,0 +1,81 @@
+---
+title: Cache and rate limits
+description: A Cache in memory or the database, with TTL and tags, and rate limits on its store, with @sleekstack/cache.
+---
+
+`@sleekstack/cache` keeps values for a while and counts hits. One `Cache` service does both, over one of two stores:
+
+| Store           | Where it keeps entries                                                                       |
+| --------------- | -------------------------------------------------------------------------------------------- |
+| `memoryCache`   | This process's memory: fast, lost on restart, not shared between processes                   |
+| `databaseCache` | The app's database: entries, tags, generations and refresh ownership are shared by all processes using it |
+
+The app exports its store from a Layer File:
+
+<include>../../../realworld/modules/shared/services/cache.layer.ts</include>
+
+## Caching a value
+
+`cache.cached({ key, ttl, schema, tags })` wraps an Effect: the entry at `key` while it lives, else the Effect's value, stored for `ttl`. The `schema` turns the value into JSON and back, so a `Date` stays a `Date`; an entry that no longer decodes is a miss. `invalidate(tag)` drops every entry with that tag, which is how a write keeps a read fresh.
+
+The app caches the tag list for an hour, and drops it whenever an article is published, retagged or deleted:
+
+<include>../../../realworld/modules/articles/services/articles.ts</include>
+
+A Service takes the `Cache` among its dependencies and calls `this.cache.cached`; elsewhere `cached(options)` and `invalidate(...tags)` read the `Cache` from the context.
+
+## Shared pages
+
+A Page that exports `revalidate` or `staticParams` shares a signed-out render through the `Cache`. Set `pageCache.stale` in `start` to let visitors read the previous copy while the server refreshes it. The default is zero: the first visit after expiry starts a new render. `revalidate = false` keeps the existing one-year limit without extra stale time.
+
+On a direct visit to Home or a tag page with no saved copy, Conduit sends the header and Loading page while the article list loads. Another visitor can start a separate render. Neither visitor can read a partially saved page.
+
+When the stream finishes, `start` saves the initial head, the HTML with its Metadata updates and the matching Loader data together. The next visit replays that response without running the feed Loader again. Freshness starts when the render finishes. Refresh and prerender consume the whole stream even without a visitor.
+
+A disconnect, failed Loader, redirect, missing page or cookie write prevents storage. This includes failures that the Page handles and missing pages that replace the Loading page after the server has sent status 200. If an author publishes an article during a render, the earlier stream can finish for its reader but cannot restore the invalidated copy in either built-in store.
+
+Conduit uses 60 seconds of freshness and 30 seconds of stale time. At second 60, the first signed-out visit starts one refresh. Other visitors can read the previous copy until second 90. At second 90 they wait for a current result or receive an error. A failed refresh does not extend either deadline. A successful refresh starts a new minute when the render finishes.
+
+- A request carrying a session cookie never reads or writes a shared page. It gets its own render, sent with `Cache-Control: private, no-store`.
+- The server renders a clean GET without visitor cookies or credentials. It stores the HTML and matching Loader data together only after a complete public 200 response that sets no cookie.
+- `revalidatePath(...paths)` drops the shared pages at those paths, so the next signed-out visitor gets a fresh render. Every shared page carries the tag `page`, so `invalidate('page')` drops them all.
+
+Both built-in stores use `pageVersions` to coordinate refreshes and prevent an unfinished render from restoring an invalidated copy.
+
+If your custom store has only `get` and `set`, leave `pageCache.stale` unset or set it to `0`. After expiry the server renders again instead of serving the old copy. No migration is required. Versioned preparation needs `pageVersions.read` and `commit`. For a positive `stale` value, also implement `claim`, `renew` and `release`. The server rejects the setting if any of these five operations are missing.
+
+The app shares the home page for a minute:
+
+<include>../../../realworld/app/(home)/page.tsx</include>
+
+## Prerender Home and selected tags
+
+Run `sleekstack prerender` before the first visit. Home supplies one empty parameter set. The tag Page selects popular tags once. With `pageCache.prerenderLocales`, Conduit prepares each path in English and German. For `travel`, the four paths are `/`, `/de`, `/tag/travel` and `/de/tag/travel`. All four use the same 60-second interval as live visits. A Page with only `staticParams` uses the one-year limit of `revalidate = false`.
+
+Without `prerenderLocales`, the command prepares unprefixed paths only. In Locale domain mode, run it once per configured origin. In Locale segment mode, Conduit sets `pageCache.origin` to `PUBLIC_CONDUIT_URL`. A different command origin fails. If the app does not set an origin, pass the public origin to the command.
+
+`app.prerender()` returns only the paths stored. `app.prerenderReport()` returns a `stored` or `failed` result for each path. An empty feed can succeed. If publication invalidates a path during rendering, the result is `failed` with reason `invalidated`. The command keeps successful copies, reports failed paths on stderr and exits nonzero. If `staticParams` fails, discovery fails instead of reporting an empty selection.
+
+<include>../../../realworld/app/(home)/tag/[tag]/page.tsx</include>
+
+<include>../../../realworld/server.ts</include>
+
+Publishing an article revalidates the home page and the article's tag pages, in the `create` method of the articles service above. The test signs in two readers with different favorites beside a signed-out visitor, and checks what each one sees before and after a revalidation:
+
+<include>../../../realworld/test/page-cache.test.ts</include>
+
+## Rate limits
+
+`rateLimit({ key, limit, window })` counts one hit on `key` in a fixed window that its first hit opens. Past `limit` it fails with `TooManyRequests`, whose `retryAfter` is the seconds until the window ends. `clientAddress` from `@sleekstack/start` is the client's address: the last `X-Forwarded-For` entry, the one the closest proxy adds (the dev server adds the socket's).
+
+The app limits login and register per address and per email, in the identity service that both the REST API and the RPC Files call:
+
+<include>../../../realworld/modules/identity/services/identity.ts</include>
+
+`TooManyRequests` is a `Schema.TaggedError`, so an RPC method declares it and the browser receives it. The REST API answers it as 429 with `Retry-After`, in its [Defaults](/docs/controllers#defaults):
+
+<include>../../../realworld/app/api/_defaults.ts</include>
+
+`RateLimits(limits)` declares rate limits per action of an [Action Set](/docs/controllers#action-sets-and-controllers): it is a Policy, so it goes in `policies`, after the Policy that signs the viewer in when a `key` reads the viewer. Each named action counts one hit on `<action>:<key>` before it runs, and the others are not limited. Conduit limits each reader to 30 comments a minute:
+
+<include>../../../realworld/modules/comments/services/comments.ts</include>

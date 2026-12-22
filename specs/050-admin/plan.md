@@ -1,0 +1,3 @@
+# Implementation Plan: Admin
+
+New package `packages/admin` (`admin`, `section`), over `@sleekstack/start` (`NotFoundPage`, `Request`) and `@sleekstack/model` (types and the `contains` condition). Conduit: `app/admin/_admin.ts`, `app/admin/route.ts`, `app/admin/[...path]/route.ts`; `access` grants moderators `admin.use`. Constitution: I. Conduit's moderators; II. one admin, built from the existing Repositories and Model rules; III. refusals are typed; V. admin pages are `private, no-store`, and refused accounts cannot tell the admin exists. Docs: new `admin.mdx`, README rows, `CONTEXT.md` (Admin), API reference entry.

@@ -5,7 +5,7 @@ description: Components as Effects, with JSX.
 
 A component is a function that returns JSX, or a generator (`function*`) that yields Effects and then returns JSX. Whatever a generator yields becomes part of its type: the services it reads and the errors it can fail with. `sleekstack check` reports an error nothing handles and a service nothing provides; see [Errors](/docs/errors#component-errors).
 
-Files that use JSX start with `/** @jsxImportSource @sleekstack/ui */`.
+JSX needs no import. The app's `tsconfig.json` sets `"jsx": "react-jsx"` and `"jsxImportSource": "@sleekstack/ui"` once, under `compilerOptions`; Vite reads it too.
 
 ## Reading services
 
@@ -17,16 +17,29 @@ The JSX is plain HTML: `class`, not `className`, and `onInput` and `onClick` han
 
 The home page shows a plain component, generator components and how each part handles a loader that failed:
 
-<include>../../../realworld/src/routes/_home.tsx</include>
+<include>../../../realworld/app/_home.tsx</include>
 
 ## Local state and actions
 
 `useLocal` keeps state for one component instance; call it at the top of the generator, before any early return. `useAction` wraps an Effect for a form's `action`: it returns the result atom and the action, and `useFormStatus` reads whether it is pending.
 
-<include>../../../realworld/src/routes/article/[slug].tsx</include>
+<include>../../../realworld/app/article/[slug]/page.tsx</include>
 
 ## Optimistic updates
 
 `useOptimistic` shows a value at once while the action that confirms it runs, and `useDerivedAtom` derives an atom from others for this component. The favorite button uses both:
 
-<include>../../../realworld/src/modules/articles/presentation/preview.tsx</include>
+<include>../../../realworld/modules/articles/presentation/preview.tsx</include>
+
+## Images and third-party scripts
+
+`Image` reserves space with `width` and `height`. It loads lazily unless you set `priority`. Choose one way to supply [Image sizes](/docs/storage#images):
+
+- For a fixed display size, `sized` supplies 1x and 2x URLs. Conduit uses this for uploaded avatars.
+- For a variable display size, `responsive` takes `sizes`, a list of positive integer `widths` and a `url` function. Give `Image` the original dimensions after orientation. It limits each target to the original width, removes duplicates and lists the widths in ascending order.
+
+The article Page above offers 400 and 800 pixels. Its `sizes` matches the space between the 16-pixel margins, up to 800 pixels or the original width. The browser selects one AVIF source or uses the WebP `img` if it does not support AVIF. The cover has `priority` and empty `alt` because it decorates the title. Without a cover, the Page reserves no space.
+
+<include>../../../realworld/modules/identity/presentation/avatar.tsx</include>
+
+`Script` adds a third-party script after the page: in the browser once the window has loaded, once per `src`, and never in a server render. It renders nothing, so neither the markup nor hydration waits for it.

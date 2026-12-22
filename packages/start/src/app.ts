@@ -1,9 +1,13 @@
+import type { Middleware } from './middleware.js'
 import type { Router } from '@sleekstack/router'
 import type { Effect, Layer, Schema } from 'effect'
-import type { Method } from './controller'
-import type { ServerServiceEntry } from './service'
+import type { Gen } from './class.js'
+import type { Method } from './controller.js'
+import type { FormFeedback } from './client.js'
+import type { MultipartMethod } from './serverFn.js'
+import type { ServerServiceEntry } from './service.js'
 
-type AnySchema = Schema.Schema<any, any, never>
+type AnySchema = Schema.Codec<any, any, never>
 
 /**
  * One Controller Method as the discovered app carries it: the exported function and the Schemas read from its
@@ -11,8 +15,11 @@ type AnySchema = Schema.Schema<any, any, never>
  * `success` the answer is serialized as it is.
  */
 export interface ControllerMethodEntry {
-  /** The Controller Method: decoded `{ params?, query?, body? }` in, the answer's Effect out. */
-  readonly run: (input: any) => Effect.Effect<unknown, unknown, unknown>
+  readonly summary?: string
+  /** Server-only identities of declared Schema failures, without their fields. */
+  readonly declaredErrors?: readonly { readonly identity: string; readonly tag: string }[]
+  /** The Controller Method: decoded `{ params?, query?, body? }` in, the answer's Effect (or `function*` generator) out. */
+  readonly run: (input: any) => Effect.Effect<unknown, unknown, unknown> | Gen<unknown, unknown, unknown>
   /** Decodes `params` from the path's strings. */
   readonly params?: AnySchema
   /** Decodes `query` from the URL's strings. */
@@ -37,7 +44,7 @@ export interface ControllerMethodEntry {
  * ```ts
  * import { Context, Effect } from 'effect'
  *
- * class Viewer extends Context.Tag('Viewer')<Viewer, { readonly id: string }>() {}
+ * class Viewer extends Context.Service<Viewer, { readonly id: string }>()('Viewer') {}
  * declare const viewerFrom: (request: Request) => { readonly id: string }
  *
  * export const wrap = (
@@ -64,15 +71,36 @@ export interface ControllerOptions {
 
 /** One discovered Controller: where it is served, its methods and the options that apply to it. */
 export interface ControllerEntry {
-  /** The route name: the path under the Controllers directory without `.controller.ts`, such as `articles/[slug]`. */
+  /** The route name: its folder from the app directory, such as `/articles/[slug]`. */
   readonly route: string
   /** The URL pattern in route table syntax, such as `/articles/:slug`. */
   readonly pattern: string
   /** The exported Controller Methods. */
   readonly methods: { readonly [M in Method]?: ControllerMethodEntry }
-  /** The option chain, outermost first: each `_defaults.ts` from the server directory down, then the Controller's own. */
+  /** The option chain, outermost first: each `_defaults.ts` from the app directory down, then the Controller's own. */
   readonly options: ReadonlyArray<ControllerOptions>
 }
+
+/** One method's Form fallback: where a failed post returns with its Form feedback, and where a success goes. */
+export interface FormFeedbackRule {
+  readonly path: string
+  readonly next: string
+  /** The field paths feedback may name. Default each top-level field of the method's input, and its multipart file field. */
+  readonly fields?: readonly (readonly string[])[]
+  /** The feedback a failure shows. */
+  readonly project: (failure: unknown) => FormFeedback
+}
+
+/** One method's entry in an RPC File's `options` export. */
+export interface RpcMethodOptions {
+  /** The method takes a multipart form, read by `read`. The file's `wrap` runs around `read` too. */
+  readonly multipart?: MultipartMethod
+  /** The method's Form fallback with JavaScript off. */
+  readonly formFeedback?: FormFeedbackRule
+}
+
+/** The type of an RPC File's `options` export: each method's options, by method name. */
+export type RpcOptions = Readonly<Record<string, RpcMethodOptions>>
 
 /** One generated Server Service (an RPC File) as the discovered app carries it. */
 export interface DiscoveredService {
@@ -80,6 +108,10 @@ export interface DiscoveredService {
   readonly entry: ServerServiceEntry
   /** The implementation Layer, built over the app's Layer. */
   readonly layer: Layer.Layer<any, unknown, any>
+  /** The RPC File's `wrap` export. */
+  readonly wrap?: RpcWrap
+  /** The RPC File's `options` export. */
+  readonly options?: RpcOptions
 }
 
 /**
@@ -95,4 +127,6 @@ export interface DiscoveredApp {
   readonly layer?: Layer.Layer<any, unknown>
   /** The generated Server Services. */
   readonly services?: ReadonlyArray<DiscoveredService>
+  /** The root `middleware.ts`'s default export. */
+  readonly middleware?: Middleware
 }

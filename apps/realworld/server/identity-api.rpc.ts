@@ -1,72 +1,136 @@
-import { Cookies, type Request, type RpcWrap } from '@sleekstack/start'
-import { Effect, type Schema } from 'effect'
-import type { Forbidden, NotFound, Unauthorized, ValidationError } from '../src/errors'
-import type { Account, LoginUser, NewUser, Profile, UpdateUser, Viewer } from '../src/modules/identity'
-import type { Db } from './db'
-import {
-  currentUser,
-  follow as followUser,
-  login as loginUser,
-  profile as profileOf,
-  register as registerUser,
-  type TokenSecret,
-  unfollow as unfollowUser,
-  updateUser,
-} from './identity'
-import { asViewer, SESSION, signIn } from './session'
+import type { Events } from '@sleekstack/events'
+import type { Jobs } from '@sleekstack/jobs'
+import type { AuthSecret } from '@sleekstack/auth'
+import type { Cache, TooManyRequests } from '@sleekstack/cache'
+import type { Storage } from '@sleekstack/storage'
+import { CheckedUpload, type Cookies, type Request, type RpcOptions, type Gen } from '@sleekstack/start'
+import { Effect } from 'effect'
+import { type Forbidden, type NotFound, type Unauthorized, ValidationError } from '../errors'
+import type { Account, LoginUser, NewUser, Profile, UpdateUser, Viewer } from '../modules/identity'
+import { Identity, registrationFeedback } from '../modules/identity/services/identity'
+import { Recovery } from '../modules/identity/services/recovery'
+import { Avatars } from '../modules/identity/services/avatars.layer'
+import { AVATAR, readSettings } from '../modules/identity/services/avatar'
+import { conduitSession, signIn } from '../modules/identity/services/session'
 
-/**
- * Every method runs as the session cookie's viewer; register and login set the session cookie, logout clears it. A
- * stale session cookie reads as anonymous.
- */
-export const wrap: RpcWrap = asViewer
+/** Settings takes the avatar as a multipart form; both forms return their Form feedback with JavaScript off. */
+export const options: RpcOptions = {
+  settings: {
+    multipart: { field: AVATAR.field, read: readSettings },
+    formFeedback: { path: '/settings', next: '/', project: registrationFeedback },
+  },
+  register: { formFeedback: { path: '/register', next: '/', project: registrationFeedback } },
+}
+
+export const avatarResizeEnabled = (): Effect.Effect<boolean, never, Avatars> =>
+  Effect.map(Avatars, ({ policy }) => policy.enabled)
 
 /** Registers a user and signs them in on this browser. */
-export const register = (
-  input: Schema.Schema.Type<typeof NewUser>,
-): Effect.Effect<Schema.Schema.Type<typeof Account>, ValidationError, Db | TokenSecret | Cookies | Request> =>
-  Effect.flatMap(registerUser(input), signIn)
+export function* register(
+  input: NewUser,
+): Gen<Account, ValidationError | TooManyRequests, Identity | AuthSecret | Cache | Events | Cookies | Request> {
+  return yield* signIn(yield* (yield* Identity).register(input))
+}
 
 /** Signs a user in on this browser; an unknown email and a wrong password fail alike. */
-export const login = (
-  input: Schema.Schema.Type<typeof LoginUser>,
-): Effect.Effect<
-  Schema.Schema.Type<typeof Account>,
-  ValidationError | Forbidden,
-  Db | TokenSecret | Cookies | Request
-> => Effect.flatMap(loginUser(input), signIn)
+export function* login(
+  input: LoginUser,
+): Gen<Account, ValidationError | Forbidden | TooManyRequests, Identity | AuthSecret | Cache | Cookies | Request> {
+  return yield* signIn(yield* (yield* Identity).login(input))
+}
 
-/** Signs this browser out: the session cookie is cleared. */
-export const logout = (): Effect.Effect<void, never, Cookies> =>
-  Effect.flatMap(Cookies, (cookies) => Effect.orDie(cookies.delete(SESSION, { path: '/' })))
+/** Signs out: every session of the viewer ends (their tokens stop working) and this browser's cookie is cleared. */
+export function* logout(): Gen<void, never, Cookies | Identity | Viewer> {
+  yield* (yield* Identity).revokeSessions()
+  yield* conduitSession.end
+}
 
 /** The signed-in user. */
-export const current = (): Effect.Effect<Schema.Schema.Type<typeof Account>, Unauthorized, Db | TokenSecret | Viewer> =>
-  currentUser
+export function* current(): Gen<Account, Unauthorized, Identity | Viewer> {
+  return yield* (yield* Identity).current()
+}
 
-/** Updates the signed-in user's given fields. */
-export const update = (
-  input: Schema.Schema.Type<typeof UpdateUser>,
-): Effect.Effect<Schema.Schema.Type<typeof Account>, ValidationError | Unauthorized, Db | TokenSecret | Viewer> =>
-  updateUser(input)
+export function* weeklyDigest(): Gen<boolean, Unauthorized, Identity | Viewer> {
+  return yield* (yield* Identity).weeklyDigest()
+}
+
+/** Updates the signed-in user's given fields; after a new password, this browser keeps its session with the new token. */
+export function* update(
+  input: UpdateUser,
+): Gen<Account, ValidationError | Unauthorized, Identity | AuthSecret | Viewer | Cookies | Request | Storage> {
+  return yield* (yield* Identity).updateUser(input, undefined, (account) => conduitSession.start(account.token))
+}
+
+export function* settings(input: {
+  readonly username: string
+  readonly email: string
+  readonly password: string
+  readonly bio: string
+  readonly imageUrl?: string
+  readonly weeklyDigestPresent?: '1'
+  readonly weeklyDigest?: 'on'
+}): Gen<Account, ValidationError | Unauthorized, Identity | AuthSecret | Viewer | Cookies | Request | Storage> {
+  const identity = yield* Identity
+  const file = yield* CheckedUpload
+  const current = yield* identity.current()
+  if (input.weeklyDigest !== undefined && input.weeklyDigestPresent === undefined)
+    return yield* new ValidationError({
+      errors: { weeklyDigest: ['requires the digest presence marker'] },
+      reasons: { weeklyDigest: 'invalid' },
+    })
+  const weeklyDigest = input.weeklyDigestPresent === undefined ? undefined : input.weeklyDigest === 'on'
+  const image = input.imageUrl?.trim() || null
+  return yield* identity.updateUser(
+    {
+      username: input.username,
+      email: input.email,
+      password: input.password,
+      bio: input.bio.trim() ? input.bio : null,
+      ...(input.imageUrl !== undefined && image !== current.image && { image }),
+    },
+    file,
+    (account) => conduitSession.start(account.token),
+    weeklyDigest,
+  )
+}
 
 /** `username`'s profile as the viewer sees it. */
-export const profile = (input: {
+export function* profile(input: {
   readonly username: string
-}): Effect.Effect<Schema.Schema.Type<typeof Profile>, Unauthorized | NotFound, Db | TokenSecret | Viewer> =>
-  profileOf(input.username)
+}): Gen<Profile, Unauthorized | NotFound, Identity | Viewer> {
+  return yield* (yield* Identity).profile(input.username)
+}
 
 /** Follows `username`. */
-export const follow = (input: {
+export function* follow(input: {
   readonly username: string
-}): Effect.Effect<
-  Schema.Schema.Type<typeof Profile>,
-  ValidationError | Unauthorized | NotFound,
-  Db | TokenSecret | Viewer
-> => followUser(input.username)
+}): Gen<Profile, ValidationError | Unauthorized | NotFound, Identity | Events | Viewer> {
+  return yield* (yield* Identity).follow(input.username)
+}
 
 /** Unfollows `username`. */
-export const unfollow = (input: {
+export function* unfollow(input: {
   readonly username: string
-}): Effect.Effect<Schema.Schema.Type<typeof Profile>, Unauthorized | NotFound, Db | TokenSecret | Viewer> =>
-  unfollowUser(input.username)
+}): Gen<Profile, Unauthorized | NotFound, Identity | Viewer> {
+  return yield* (yield* Identity).unfollow(input.username)
+}
+
+/** Mails a link to reset the password of the account that uses `email`, if one does: the answer is the same either way. */
+export function* requestPasswordReset(input: {
+  readonly email: string
+}): Gen<void, TooManyRequests, Recovery | Cache | Jobs> {
+  yield* (yield* Recovery).requestPasswordReset(input.email)
+}
+
+/** Sets a new password with the link's token; the link is spent. */
+export function* resetPassword(input: {
+  readonly token: string
+  readonly password: string
+}): Gen<void, ValidationError, Recovery | AuthSecret> {
+  yield* (yield* Recovery).resetPassword(input)
+}
+
+/** Confirms the email the link was sent to; the link is spent. */
+export function* verifyEmail(input: { readonly token: string }): Gen<void, ValidationError, Recovery | AuthSecret> {
+  yield* (yield* Recovery).verifyEmail(input)
+}

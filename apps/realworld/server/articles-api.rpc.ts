@@ -1,99 +1,124 @@
-import type { RpcWrap } from '@sleekstack/start'
-import { Effect, type Schema } from 'effect'
-import type { Forbidden, NotFound, Unauthorized, ValidationError } from '../src/errors'
-import type { Article, ArticleList, ArticleQuery, NewArticle, Page, UpdateArticle } from '../src/modules/articles'
-import type { Viewer } from '../src/modules/identity'
-import { Articles } from './articles'
-import { asViewer } from './session'
+import { after, type FormFeedback, type Gen, type RpcOptions } from '@sleekstack/start'
+import { Effect, Schema } from 'effect'
+import { type Forbidden, type NotFound, Unauthorized, ValidationError } from '../errors'
+import {
+  ArticleDraft,
+  type Article,
+  type ArticleList,
+  type ArticleQuery,
+  type DraftConflict,
+  type DraftRef,
+  type PublishArticle,
+  type Page,
+  type ReadingRequest,
+  type ReadingSnapshot,
+  type UpdateArticle,
+  type ViewIncrement,
+} from '../modules/articles'
+import type { Viewer } from '../modules/identity'
+import { Articles } from '../modules/articles/services/articles'
 
-/**
- * Every method runs as the session cookie's viewer. A stale session cookie reads as anonymous; `Unauthorized` is for
- * one that needs a signed-in viewer.
- */
-export const wrap: RpcWrap = asViewer
+const newArticleFeedback = (error: unknown): FormFeedback => {
+  if (error instanceof ValidationError) {
+    return {
+      issues: Object.keys(error.errors).map((field) => ({
+        path: [field],
+        reason: error.reasons?.[field] === 'blank' ? 'blank' : 'invalid',
+      })),
+    }
+  }
+  return { issues: [], reason: error instanceof Unauthorized ? 'Unauthorized' : 'Failure' }
+}
+
+export const options: RpcOptions = {
+  createFromForm: { formFeedback: { path: '/editor', next: '/', project: newArticleFeedback } },
+}
+
+const readTags = Schema.decodeUnknownEffect(Schema.fromJsonString(ArticleDraft.fields.tagList))
 
 /** The articles `input` filters, newest first. */
-export const list = (
-  input: Schema.Schema.Type<typeof ArticleQuery>,
-): Effect.Effect<Schema.Schema.Type<typeof ArticleList>, ValidationError | Unauthorized, Articles | Viewer> =>
-  Effect.gen(function* () {
-    const articles = yield* Articles
-    return yield* articles.list(input)
-  })
+export function* list(
+  input: typeof ArticleQuery.Type,
+): Gen<typeof ArticleList.Type, ValidationError | Unauthorized, Articles | Viewer> {
+  const articles = yield* Articles
+  return yield* articles.list(input)
+}
 
 /** The articles of the authors the viewer follows, newest first. */
-export const feed = (
-  input: Schema.Schema.Type<typeof Page>,
-): Effect.Effect<Schema.Schema.Type<typeof ArticleList>, ValidationError | Unauthorized, Articles | Viewer> =>
-  Effect.gen(function* () {
-    const articles = yield* Articles
-    return yield* articles.feed(input)
-  })
+export function* feed(input: Page): Gen<typeof ArticleList.Type, ValidationError | Unauthorized, Articles | Viewer> {
+  const articles = yield* Articles
+  return yield* articles.feed(input)
+}
 
-/** The article at `slug`. */
-export const get = (input: {
-  readonly slug: string
-}): Effect.Effect<Schema.Schema.Type<typeof Article>, Unauthorized | NotFound, Articles | Viewer> =>
-  Effect.gen(function* () {
-    const articles = yield* Articles
-    return yield* articles.get(input.slug)
-  })
+/** Read an article for preparation or editing without counting a view. */
+export function* get(input: { readonly slug: string }): Gen<Article, Unauthorized | NotFound, Articles | Viewer> {
+  return yield* (yield* Articles).get(input.slug)
+}
+
+/** A fresh reading snapshot, including the total before this opening. */
+export const readArticle = (
+  input: typeof ReadingRequest.Type,
+): Effect.Effect<typeof ReadingSnapshot.Type, Unauthorized | NotFound, Articles | Viewer> =>
+  Effect.flatMap(Articles, (articles) => articles.readArticle(input.slug))
+
+/** Each valid call schedules one increment. The server cannot verify a browser opening or detect replay. */
+export const recordView = (input: typeof ViewIncrement.Type): Effect.Effect<void, Unauthorized, Articles | Viewer> =>
+  Effect.flatMap(Articles, (articles) => after(articles.recordView(input.id)))
 
 /** Writes the viewer's new article. */
-export const create = (
-  input: Schema.Schema.Type<typeof NewArticle>,
-): Effect.Effect<Schema.Schema.Type<typeof Article>, ValidationError | Unauthorized, Articles | Viewer> =>
-  // The article just written is always found: a `NotFound` here is a defect.
-  Effect.gen(function* () {
-    const articles = yield* Articles
-    return yield* articles.create(input)
-  }).pipe(Effect.catchTag('NotFound', Effect.die))
+export function* create(
+  input: typeof PublishArticle.Type,
+): Gen<Article, ValidationError | Unauthorized | DraftConflict | NotFound, Articles | Viewer> {
+  return yield* (yield* Articles).create(input, input.editor)
+}
+
+/** Publishes from the editor's Form fallback. */
+export function* createFromForm(input: {
+  readonly title: string
+  readonly description: string
+  readonly body: string
+  readonly tagListJson: string
+  readonly editor?: typeof DraftRef.Type
+}): Gen<Article, ValidationError | Unauthorized | DraftConflict | NotFound, Articles | Viewer> {
+  const { tagListJson, editor, ...fields } = input
+  const tagList = yield* readTags(tagListJson).pipe(
+    Effect.mapError(() => new ValidationError({ errors: { tagListJson: ['must be a JSON list of tags'] } })),
+  )
+  return yield* (yield* Articles).create({ ...fields, tagList }, editor)
+}
 
 /** Updates the given fields of the viewer's own article at `slug`. */
-export const update = (input: {
+export function* update(input: {
   readonly slug: string
-  readonly article: Schema.Schema.Type<typeof UpdateArticle>
-}): Effect.Effect<
-  Schema.Schema.Type<typeof Article>,
-  ValidationError | Unauthorized | Forbidden | NotFound,
-  Articles | Viewer
-> =>
-  Effect.gen(function* () {
-    const articles = yield* Articles
-    return yield* articles.update(input.slug, input.article)
-  })
+  readonly article: typeof UpdateArticle.Type
+  readonly editor?: typeof DraftRef.Type
+}): Gen<Article, ValidationError | Unauthorized | Forbidden | NotFound | DraftConflict, Articles | Viewer> {
+  return yield* (yield* Articles).update(input.slug, input.article, input.editor)
+}
 
 /** Deletes the viewer's own article at `slug`. */
-const remove = (input: {
-  readonly slug: string
-}): Effect.Effect<void, Unauthorized | Forbidden | NotFound, Articles | Viewer> =>
-  Effect.gen(function* () {
-    const articles = yield* Articles
-    return yield* articles.delete(input.slug)
-  })
+function* remove(input: { readonly slug: string }): Gen<void, Unauthorized | Forbidden | NotFound, Articles | Viewer> {
+  const articles = yield* Articles
+  return yield* articles.delete(input.slug)
+}
 export { remove as delete }
 
 /** Favorites the article at `slug`. */
-export const favorite = (input: {
-  readonly slug: string
-}): Effect.Effect<Schema.Schema.Type<typeof Article>, Unauthorized | NotFound, Articles | Viewer> =>
-  Effect.gen(function* () {
-    const articles = yield* Articles
-    return yield* articles.favorite(input.slug)
-  })
+export function* favorite(input: { readonly slug: string }): Gen<Article, Unauthorized | NotFound, Articles | Viewer> {
+  const articles = yield* Articles
+  return yield* articles.favorite(input.slug)
+}
 
 /** Unfavorites the article at `slug`. */
-export const unfavorite = (input: {
+export function* unfavorite(input: {
   readonly slug: string
-}): Effect.Effect<Schema.Schema.Type<typeof Article>, Unauthorized | NotFound, Articles | Viewer> =>
-  Effect.gen(function* () {
-    const articles = yield* Articles
-    return yield* articles.unfavorite(input.slug)
-  })
+}): Gen<Article, Unauthorized | NotFound, Articles | Viewer> {
+  const articles = yield* Articles
+  return yield* articles.unfavorite(input.slug)
+}
 
 /** Every tag in use, sorted. */
-export const tags = (): Effect.Effect<ReadonlyArray<string>, Unauthorized, Articles | Viewer> =>
-  Effect.gen(function* () {
-    const articles = yield* Articles
-    return yield* articles.tags()
-  })
+export function* tags(): Gen<ReadonlyArray<string>, Unauthorized, Articles | Viewer> {
+  const articles = yield* Articles
+  return yield* articles.tags()
+}

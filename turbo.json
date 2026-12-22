@@ -2,12 +2,9 @@
   "$schema": "https://turbo.build/schema.json",
   "tasks": {
     "build": {
-      "dependsOn": [
-        "^build"
-      ],
-      "outputs": [
-        "dist/**"
-      ]
+      "dependsOn": ["^build"],
+      "env": ["PUBLIC_CONDUIT_URL"],
+      "outputs": ["dist/**"]
     },
     "dev": {
       "cache": false,
@@ -15,14 +12,16 @@
     },
     "lint": {},
     "test": {
-      "dependsOn": [
-        "^build"
+      "dependsOn": ["^build"],
+      "env": [
+        "TEST_POSTGRES_URL",
+        "CONDUIT_TEST_POSTGRES_URL",
+        "CONDUIT_ARTICLE_TEST_POSTGRES_URL",
+        "CONDUIT_FIELD_TEST_POSTGRES_URL"
       ]
     },
     "typecheck": {
-      "dependsOn": [
-        "^build"
-      ]
+      "dependsOn": ["^build"]
     }
   }
 }

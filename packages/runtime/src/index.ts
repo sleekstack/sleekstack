@@ -8,4 +8,4 @@ export {
   type ErrorSink,
   type RunEffectOptions,
   type RuntimeConfig,
-} from './runtime'
+} from './runtime.js'

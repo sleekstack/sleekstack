@@ -1,28 +1,98 @@
 ---
 title: Forms
-description: Drafts, actions and form errors.
+description: Drafts, actions, form errors, and forms that work with JavaScript off.
 ---
 
 A form edits a Draft and submits it with an action.
 
 ## Drafts
 
-`useDraft(spec, source)` from `@sleekstack/model` keeps a form's values until it is submitted. The spec says how to make the values (`create`), how to check them (`schema`) and how to turn them into what the server takes (`toDto`). `draft.field(name)` is the field's atom, and `draft.toDto()` validates and converts. `draft.reset()` starts over.
+`useDraft(spec, source)` from `@sleekstack/record` creates an editable copy. The source can be a value or an atom. For a blank form, use a spec that accepts `undefined` and supplies the initial values.
 
-The source is an atom the Draft is seeded from, or `undefined` for an empty form. The settings page seeds its Draft from the signed-in user's Account record:
+For a create form, use `draft` from the [Record Type](/docs/records#record-type-schemas) as the spec. Supply the encoded field values as the seed. `draft.create` copies only writable fields. If the form needs extra inputs or a different conversion, supply a custom `DraftSpec`.
 
-<include>../../../realworld/src/routes/(guarded)/settings.tsx</include>
+- `draft.field(name)` gives you the field's writable atom. `draft.dirty` tells you whether the values differ from the seed. `draft.reset()` starts over from the current source.
+- `draft.errors` groups messages by field path. `draft.valid` means the values pass the Draft Schema. It does not guarantee that the server will accept them.
+- `draft.toDto()` checks the Draft and runs the spec's conversion. The Record Type's default spec decodes with `createSchema`. Pass that decoded result to its `create` if the adapter supplies it. For an edit, use a spec that decodes with `updateSchema` before calling `update`.
+
+The [comment form](/docs/records#comments-and-accounts) uses `CommentRecord.draft` with an empty `body`. A blank Draft is valid while typing. On submit, `draft.toDto()` rejects blank text before the form calls the server.
+
+Settings uses a custom Draft seeded from the signed-in user's Account Record. It reuses the username and email Schemas from `AccountRecord`, maps a missing bio or image to an empty string, and always starts with an empty password:
+
+<include>../../../realworld/app/(guarded)/settings/page.tsx</include>
 
 A field is an input bound to a field atom:
 
-<include>../../../realworld/src/pages/field.tsx</include>
+<include>../../../realworld/modules/shared/field.tsx</include>
+
+## Article editor
+
+The editor loads the published Article and the author's Saved draft separately. Each save returns a revision. The editor sends that revision with the next change and waits for pending saves before publication. If another editor changed the draft, reload it before you publish.
+
+The editor uses a custom `EditorDraft` because the `tag` input is local. It reuses `Article.draft.create` to copy only writable article fields. Pressing Enter adds the tag to `tagList`. Until then, the tag stays out of the Saved draft and the publish request.
+
+The editor saves incomplete text before it applies the [publish rules](/docs/records#validate-a-write). If a required field is blank, the author can correct it without losing the other edits. The editor calls `ArticlesApi.create` or `ArticlesApi.update` directly because the publish request must carry the acknowledged revision. The Server Service repeats the checks on every publish request.
+
+<include>../../../realworld/app/(guarded)/editor/_editor.tsx</include>
+
+Text edits preserve a pending [cover](/docs/storage#article-covers). `replaceCover` takes one multipart Upload named `cover`, with the same file types and byte limits as an avatar but a separate upload path. It does not count against the avatar limit. `removeCover` schedules removal at publication. `keepCover` cancels a pending change. `discard` drops the Saved draft without changing the article.
+
+<include>../../../realworld/server/drafts-api.rpc.ts</include>
+
+Only an editor write with the acknowledged revision consumes the Saved draft. A plain REST edit keeps the published cover and moves the draft if the slug changes.
+
+### Preview the last save
+
+In Conduit, select **Preview last save (new tab)**. The editor stays open. If a save is pending, the preview shows the last successful save. If no save exists, wait for autosave and reload the preview. Close the tab to return to the editor.
+
+`/preview` reads your new article. `/preview/<slug>` reads your saved edits to an article you own. The server checks your Session on each request. Copying the address does not give another account access to your text. The preview uses the article Markdown renderer but does not publish, count a view or change the Saved draft.
+
+<include>../../../realworld/app/(guarded)/preview/page.tsx</include>
+
+Only **Publish Article** makes the text public and consumes the matching save. The preview is not a Shared page and cannot be exported.
 
 ## Submitting
 
 `useAction` returns the result atom and an action for the form's `action` attribute. `useFormStatus` reads whether it is pending, to disable the form meanwhile. After a success, `toPage` navigates with `redirect`; after a failure the form stays as it was, and `errorsOf` turns the failure into messages:
 
-<include>../../../realworld/src/pages/form.tsx</include>
+<include>../../../realworld/modules/shared/form.tsx</include>
 
 ## Sign in and sign up
 
-<include>../../../realworld/src/routes/_auth.tsx</include>
+A form the server validates, whose Draft is sent as it is, needs no spec. `useForm(schema, initial, send)` from `@sleekstack/record` gives its Draft, its `submit` action, its `outcome` and whether it is `pending`. An edited Draft keeps its edits when a submit fails.
+
+<include>../../../realworld/app/_auth.tsx</include>
+
+## Without JavaScript
+
+Put `formPost(Service, method)` from `@sleekstack/start/client` on the submit button. It sets `formaction` and `formmethod` so the browser posts the named fields to the Server Service method. Once the script runs, only the form's `action` submits.
+
+The Form fallback reads `comment[body]` as a nested field. It rejects malformed names, prototype keys, repeated fields and conflicts such as `comment` plus `comment[body]` before the method runs. Give each field one name. The hidden `_next` control is not part of the method input.
+
+Values start as strings. A username of `007` stays `007`. For a count, use an input Schema that checks the whole decimal string before `Schema.NumberFromString` and checks the result with `Schema.isInt()`. For a checkbox, decode only `on` as true and declare false as the default for an omitted key with `Schema.withDecodingDefaultTypeKey`. The browser omits unchecked boxes. The Form fallback does not guess defaults or convert a blank value to zero.
+
+By default, success redirects to a local `_next` or back to the form. Failure redirects back with `?error=<tag>`. Sign-in uses `postedErrors` to choose a local message for the tag.
+
+## Private registration errors
+
+An RPC File's `options` export configures each method by name. Conduit gives `register` a `formFeedback` rule: the failure path `/register`, the success path `/` and a projector that maps declared failures to field paths and reasons. The fields it may name default to the input's top-level fields. A Rate limit refusal applies to the whole form.
+
+<include>../../../realworld/server/identity-api.rpc.ts</include>
+
+The redirect carries only an opaque `attempt` id. The first matching GET also needs the browser's HttpOnly cookie. The response is private and bypasses the Shared page cache. `formFeedback(IdentityApi, 'register')` from `@sleekstack/start/client` reads the result for that method during rendering. Conduit links local messages to the inputs with `aria-describedby`, leaves the fields empty and removes the messages when the script takes over.
+
+A copied link or reload shows a clean form. Attempts expire after two minutes. The server keeps at most 1,024 in memory. A restart, eviction or return to a different process can also give a clean form.
+
+The sign-in and sign-up forms above, the comment form and the follow button each carry one. The test submits them as a browser with no script would:
+
+<include>../../../realworld/test/no-script.test.ts</include>
+
+`start` serves these posts at `/_sleek/form/<Tag id>.<method>`, with the same checks as a call from a script: the same origin only, a known method, and the body limit.
+
+## Submit a picture with Settings
+
+The Settings example above uses `multipartPost(IdentityApi, 'settings', event.formData)` with JavaScript. Let `fetch` set the multipart boundary. Without JavaScript the submit button's `formenctype="multipart/form-data"` sends the same named fields to the Form fallback.
+
+Give the method `multipart` and `formFeedback` in its RPC File's `options`. The file's `wrap` runs around the multipart reader too, so both paths authenticate the viewer before reading the body; the file field joins the fields feedback may name. The registered input Schema checks the text fields. The method reads the file from `CheckedUpload`, never from JSON. A blank file picker costs no attempt. A selected file counts even if its signature fails.
+
+The Form fallback returns to `/` on success or `/settings` with only a private attempt id on failure. An image error belongs to the file input. A Rate limit refusal tells the member how long to wait. The [Storage guide](/docs/storage) explains both byte limits and the separate file-only Controller.

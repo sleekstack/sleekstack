@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { dirname, extname, resolve } from 'node:path'
+import { basename, dirname, extname, resolve } from 'node:path'
 import type { Root } from 'mdast'
 import { visit } from 'unist-util-visit'
 import type { VFile } from 'vfile'
@@ -21,6 +21,10 @@ export const remarkInclude = () => (tree: Root, file: VFile) => {
     } catch {
       return file.fail(`include file not found: ${rel}`, node)
     }
-    parent.children[index] = { type: 'code', lang: extname(abs).slice(1) || null, value }
+    parent.children[index] = {
+      type: 'code',
+      lang: basename(abs).startsWith('.env') ? 'dotenv' : extname(abs).slice(1) || null,
+      value,
+    }
   })
 }

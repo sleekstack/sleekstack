@@ -3,55 +3,153 @@ title: Routing
 description: File routes, layouts, loaders, redirects and links.
 ---
 
-Each file under `src/routes` is a route. The `sleekstack:routes` Vite plugin reads the folder and serves it as `virtual:sleekstack/routes`, with `table` (the patterns), `pages` (each route's module, loaded on first use) and `notFound`. `router(...)` builds the router from them; see [Getting started](/docs/getting-started#the-router).
+Routing is `@sleekstack/router`, with the `sleekstack:routes` plugin of `@sleekstack/ui-vite`. The `app` folder at the project root is the app directory: a folder is a URL segment, and the files in it with special names say what it serves. The `sleekstack:routes` Vite plugin reads it and serves `virtual:sleekstack/routes`, with `table` (the patterns), `pages` (each route's module, loaded on first use) and `notFound`. `router(...)` builds the router from them; see [Getting started](/docs/getting-started#the-router).
 
 ## File names
 
-| File                              | Path                                                  |
-| --------------------------------- | ----------------------------------------------------- |
-| `index.tsx`                       | `/`                                                   |
-| `login.tsx`                       | `/login`                                              |
-| `article/[slug].tsx`              | `/article/:slug`                                      |
-| `profile/[username]/index.tsx`    | `/profile/:username`                                  |
-| `(guarded)/settings.tsx`          | `/settings`: a `(group)` adds a layout, not a segment |
-| `_layout.tsx`                     | wraps every route in its folder and below             |
-| `_notFound.tsx`                   | the page for a path no route matches                  |
-| `_home.tsx`, `_links.ts`          | not routes: a leading `_` marks a shared file         |
+| File                                | Serves                                                                  |
+| ----------------------------------- | ----------------------------------------------------------------------- |
+| `page.tsx`                          | `/`                                                                     |
+| `login/page.tsx`                    | `/login`                                                                |
+| `article/[slug]/page.tsx`           | `/article/:slug`                                                        |
+| `(guarded)/settings/page.tsx`       | `/settings`: a `(group)` folder adds a layout, not a segment            |
+| `layout.tsx`                        | wraps every page in its folder and below                                |
+| `loading.tsx`                       | shown inside the layout while a page in its folder or below waits       |
+| `error.tsx`                         | shown inside the layout when a page in its folder or below fails        |
+| `global-error.tsx`                  | shown when anything fails, the root layout included, at the root only   |
+| `docs/[[...slug]]/page.tsx`         | `/docs` and anything below it: an optional catch-all             |
+| `feed/@modal/default.tsx`           | the `modal` prop of `feed/layout.tsx` when nothing fills it      |
+| `feed/@modal/(..)article/[slug]/page.tsx` | `/article/:slug` in the `modal` slot, on a navigation from the feed |
+| `not-found.tsx`                     | the page for a path no route matches, at the root only                  |
+| `api/articles/route.ts`             | the Controller at `/api/articles`; see [Controllers](/docs/controllers) |
+| `_home.tsx`, `profile/_profile.tsx` | nothing: a `_` file or folder is private                                |
 
-`[[name]]` is an optional segment and `[...name]` matches the rest of the path. A route file's default export is its page. `routes.gen.d.ts` is written next to the routes so `table` and `pages` are typed.
+`[...name]` matches the rest of the path and must be the last folder; `[[...name]]` also matches nothing. Any other folder name, such as `[[name]]`, is an error, and so are two `page` files in one folder, a `not-found` or `global-error` below the root, and a page and a Controller at one path. A `page` file's default export is its page, and its route name is its folder: `/article/[slug]`. `routes.gen.d.ts` is written into `app` so `table` and `pages` are typed.
+
+The realworld app enforces the layout in `test/architecture.test.ts`: every file in `app` is a `page`, `layout`, `loading`, `error`, `not-found`, `route` or `_defaults` file or is private, and no page or Controller lives outside it.
 
 ## Loaders
 
-A loader is a named Effect with a Schema for its result. A route file lists the loaders its page reads in `export const loaders`. The server runs them, renders the page, and sends the encoded results with the HTML, so the browser hydrates without calling them again. On a navigation the browser runs the next route's loaders before it shows the page.
+A loader is a named Effect with a Schema for its result. A `page` file lists the loaders its page reads in `export const loaders`. The server runs them, renders the page, and sends the encoded results with the HTML, so the browser hydrates without calling them again. On a navigation the browser runs the next route's loaders before it shows the page.
 
 A page reads a loader with `useLoader`. It fails as the loader fails, so a page can handle the failure where it reads it. `Route` holds the matched path and its params. `notFound` ends in the 404 page, and `redirect` sends the browser to another path.
 
-<include>../../../realworld/src/pages/loaders.ts</include>
+<include>../../../realworld/modules/shared/loaders.ts</include>
 
 `signedIn` reads `viewer` and redirects anyone signed out to `/login`. Loaders that read other loaders run after them, once per page.
 
 ## Layouts
 
-A `_layout.tsx` wraps the pages below it and declares the loaders it reads itself. The root layout reads `viewer` for the header:
+A `layout.tsx` wraps the pages below it and declares the loaders it reads itself. The root layout reads `viewer` for the header:
 
-<include>../../../realworld/src/routes/_layout.tsx</include>
+<include>../../../realworld/app/layout.tsx</include>
 
 The `(guarded)` folder adds a layout whose only job is to declare `signedIn`, so every page inside it needs a signed-in user:
 
-<include>../../../realworld/src/routes/(guarded)/_layout.tsx</include>
+<include>../../../realworld/app/(guarded)/layout.tsx</include>
 
-A route file can be as small as its default export and its loaders:
+A `page` file can be as small as its default export and its loaders:
 
-<include>../../../realworld/src/routes/index.tsx</include>
+<include>../../../realworld/app/(home)/page.tsx</include>
 
 ## Links
 
-`Link` renders an `<a>` the router handles without a reload. Pass the route `table`, and optionally the target's `loaders` and its page `code`: on hover or focus the link prefetches both, so the navigation shows at once.
-
-<include>../../../realworld/src/routes/_links.ts</include>
+`Link` renders an `<a>` the router handles without a reload, like the root layout's navigation above. On hover or focus it finds its `href` in the routes, loads that page's code and prefetches the page's loaders (its layouts' included), so the navigation shows at once. A loader whose load must not run on a hover names what to warm instead: `reading` above counts a view, so it is declared with `{ prefetch: article }`; `{ prefetch: false }` warms nothing. Under a [locale segment](/docs/i18n#locale-segments) a `Link` puts its local `href` under the segment; a plain `<a>` with `hreflang` loads its document instead.
 
 ## The 404 page
 
-`_notFound.tsx` is shown for any path no route matches, and when a loader fails with `notFound`.
+`not-found.tsx` is shown for any path no route matches, and when a loader fails with `notFound`.
 
-<include>../../../realworld/src/routes/_notFound.tsx</include>
+<include>../../../realworld/app/not-found.tsx</include>
+
+## Loading and error pages
+
+A folder's `loading.tsx` is shown inside its layout while a page below it waits on data its route did not load first. It also makes the pages below it stream: their own loaders are deferred. The server sends the layout and this file first, then the page in place when its loaders resolve, then the hydration payload. A deferred loader's error renders the error page in place. A redirect after the shell sends the browser to the destination.
+
+During browser navigation, the nearest Loading page replaces the waiting content. Shared layouts stay interactive. If the reader leaves before the data arrives, the late result cannot replace the new page. Without a Loading page, the previous page stays visible until the destination is ready.
+
+The home and tag pages sit in a `(home)` group. On a cold visit, the browser gets the header and a loading line before the feed resolves. A [Shared page](/docs/cache#shared-pages) replays the completed response with its matching Loader data. An interrupted or failed stream never replaces a saved copy.
+
+<include>../../../realworld/app/(home)/loading.tsx</include>
+
+`/article/:slug` sends the article, its Metadata and the comment form in the first document, even without JavaScript. Visit `/article/:slug/stream` to receive the Loading page first. If the server knows the article is missing before it sends the shell, it returns 404. If `notFound` arrives later, the response keeps its 200 status. The missing page replaces the entire layout at the same URL, without a second request.
+
+<include>../../../realworld/app/article/[slug]/stream/loading.tsx</include>
+
+A folder's `error.tsx` is shown inside its layout when a page below it fails, a loader's failure included. It gets the `error` and a `retry` Effect that loads the page again with its loaders run fresh. Before the shell is sent, a server render keeps the loader error's status and reports a server error to `onError`. A redirect or a `notFound` is not an error: it goes where it always does. The article page reads its article with no fallback of its own, so a failed load shows this page.
+
+<include>../../../realworld/app/article/[slug]/error.tsx</include>
+
+Home and tag feeds share an Error page. Try again repeats the failed visit without adding a history entry. A failed request for the next batch of articles keeps the existing feed visible.
+
+<include>../../../realworld/app/(home)/error.tsx</include>
+
+## Metadata
+
+A layout or page exports `metadata`: a title, description, canonical URL and Open Graph tags. The server writes them into the document head, and the browser keeps them up to date on navigation. A page's tags replace its layouts' tags of the same name, and Open Graph's title and description default to the page's own. The root layout sets the site's title and description; see [Layouts](#layouts).
+
+`metadata` can also be an Effect, or a `function*` that yields Effects, that reads loaders. The article page takes its title and description from its article. It is read beside the page, so a failed load renders the error page. On the streamed route, the shell contains the layout's title and description. When the article arrives, the stream script applies its title, description, canonical URL and Open Graph tags before hydration. Hydration reuses these tags and the article Loader result.
+
+<include>../../../realworld/app/article/[slug]/_metadata.ts</include>
+
+Write `canonical`, `openGraph.url` and `openGraph.image` as local paths. The router makes them absolute with the site's origin and the page's Base, and `openGraph.url` defaults to the canonical URL. The origin is `start`'s `origin` option on the server and `startRouter`'s in the browser, else the request's or page's own; with locale domains each page uses its own domain. A page reads it as `SiteOrigin`, and `absoluteUrl(path)` builds the same URL for anything else; Controllers import it from `@sleekstack/start`, as Conduit's sitemap does. Conduit sets the origin once on the server and in `pageLanguage`:
+
+<include>../../../realworld/modules/shared/site.ts</include>
+
+<include>../../../realworld/app/sitemap.xml/route.ts</include>
+
+## Site files
+
+The files crawlers and browsers ask a site for are Controllers at their own names: a folder named `sitemap.xml`, `robots.txt` or `manifest.webmanifest` with a `route.ts`. `sitemap(entries)`, `sitemapIndex(sitemaps)`, `robots({ rules, sitemap })` and `manifest(members)` from `@sleekstack/start` write each answer with its content type. The app's `sitemap.xml` is an index of sitemap files, one per hundred articles, so every article is listed however many there are. It also keeps crawlers off a viewer's own pages and names its icon, a file in `public/`:
+
+<include>../../../realworld/app/sitemap.xml/route.ts</include>
+
+<include>../../../realworld/app/sitemap/[file]/route.ts</include>
+
+<include>../../../realworld/app/robots.txt/route.ts</include>
+
+<include>../../../realworld/app/manifest.webmanifest/route.ts</include>
+
+A feed reader follows the site through an Atom feed: `atomFeed({ url, title, page, entries })` answers `application/atom+xml`, each entry with its URL as its id, its title, its dates, and optionally its author and summary, and the feed's `updated` from its newest entry. Conduit's `/feed.xml` lists the 20 newest articles, and `/feed.xml?author=<username>` one author's:
+
+<include>../../../realworld/app/feed.xml/route.ts</include>
+
+The manifest and favicon both use `/icon.svg`. The [Vite plugin](/docs/vite#touch-icons) makes 152 and 180 pixel PNGs from that file for home screen shortcuts. These files need no Controller.
+
+<include>../../../realworld/index.html</include>
+
+An Open Graph card is an image Controller too. Each article's is at `opengraph-image.png` under its page, drawn by `renderOgPng` from `@sleekstack/ui-vite/og`, the renderer of these docs' own cards, and named in the article's [metadata](#metadata):
+
+<include>../../../realworld/modules/articles/services/og-image.ts</include>
+
+<include>../../../realworld/app/article/[slug]/opengraph-image.png/route.ts</include>
+
+<include>../../../realworld/test/site-files.test.ts</include>
+
+## Shared pages
+
+A page that exports `revalidate`, or `staticParams` to render ahead of time, is shared between signed-out visitors through the cache. See [Shared pages](/docs/cache#shared-pages).
+
+## Slots and intercepting routes
+
+A `@name` folder beside a layout supplies its `name` prop. Conduit's home layout uses `@sidebar` for a searchable tag list. On a tag page, the sidebar also shows the selected tag, even when the feed is empty.
+
+<include>../../../realworld/app/(home)/layout.tsx</include>
+
+<include>../../../realworld/app/(home)/@sidebar/default.tsx</include>
+
+<include>../../../realworld/app/(home)/@sidebar/tag/[tag]/page.tsx</include>
+
+The router matches the path relative to the layout, without the Locale segment or query. Static paths take priority over parameters, then splats. The Slot Page reads its own parameters and the main Page's search. It shares layout data and does not define a separate URL, Loader or Metadata. If nothing matches, the layout shows `default.tsx` or nothing.
+
+An intercept takes priority in its own Slot. An intercepting page's first folder starts with `(.)` (this level), `(..)` (one level up) or `(...)` (the root), then names the route it takes over. On a navigation in the browser from a page under the slot's layout, that route's URL keeps the page shown and renders the intercepting page in the slot. A reload, or a link from anywhere else, shows the route's own page. The app passes the routes module's `intercepts` to `router()`.
+
+In the realworld app, an article opened from Your Feed shows over the feed. Back closes it, and "Open the full page" is a full load, which the router leaves to the browser because the link has a `target`.
+
+<include>../../../realworld/app/(guarded)/feed/layout.tsx</include>
+
+<include>../../../realworld/app/(guarded)/feed/@modal/default.tsx</include>
+
+<include>../../../realworld/app/(guarded)/feed/@modal/(..)article/[slug]/page.tsx</include>
+
+<include>../../../realworld/app.tsx</include>

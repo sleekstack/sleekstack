@@ -1,0 +1,56 @@
+---
+title: Jobs
+description: A durable job queue in the app's database, with a worker, retries with backoff, delays and unique jobs, in @sleekstack/jobs.
+---
+
+A job is work that runs after the request that asked for it: it may be slow, may fail and be retried, and survives a restart. `@sleekstack/jobs` keeps the queue in the app's database, so it needs nothing else to run.
+
+## The queue
+
+`jobsLayer()` is the queue, with a worker in the same process. The app exports it from a Layer File:
+
+<include>../../../realworld/modules/shared/services/jobs.layer.ts</include>
+
+By default, `node dist/server/index.js` starts the Worker when the app initializes. To [deploy separately](/docs/deploy#separate-worker), run `SLEEK_JOBS_WORKER=false node dist/server/index.js` for web and `node dist/server/worker.js` for Jobs and Schedules. Both must use the same persistent database. Use `sleekstack jobs:work` in development.
+
+The dedicated entry sets `SLEEK_JOBS_WORKER=true` before it loads the app, even if it inherited `false`. An explicit `jobsLayer({ worker: false })` overrides that setting. It allows dispatch but disables polling and Schedules.
+
+Each Worker reserves one due job at a time. An idle Worker checks every second (`pollInterval`). If a reservation expires (`timeout`, five minutes by default), another Worker can retry the job. Stop between completed attempts. A restart preserves pending retries, but a crash after SMTP accepts Mail and before the Worker records success can cause a duplicate.
+
+## Declaring a job
+
+A job is a `Schema.TaggedClass`: its fields are its input, stored as JSON and decoded back when it runs. This one prunes the tags no article uses:
+
+<include>../../../realworld/modules/articles/services/prune-tags.ts</include>
+
+`handle(Job, handler, { attempts, backoff })` is a Layer, so a handler is a Layer File, built with the app's services. The handler returns an Effect or is a `function*`:
+
+<include>../../../realworld/modules/articles/services/prune-tags.layer.ts</include>
+
+A handler that fails runs again after `backoff` (10 seconds), doubled after each failure, `attempts` (3) times in all. After its last attempt the job moves to the `sleek_failed_jobs` table with its error.
+
+## Dispatching
+
+`dispatch(job, { delay, unique })` queues a job; a Service takes `Jobs` among its dependencies and calls `this.jobs.dispatch`. `delay` holds it back; `unique` queues it only when the same job is not waiting already, so many writes share one run. The app queues a prune whenever an article is deleted or retagged:
+
+<include>../../../realworld/modules/articles/services/articles.ts</include>
+
+`runPending` runs every due job at once and answers how many ran: tests call it instead of waiting for the worker.
+
+### Work that must survive a crash
+
+A job is in the queue's table once `dispatch` returns, and a Worker that starts again runs it; `after` work and an in-process listener are gone with the process. For work the request must not lose, dispatch the job in the same [transaction](/docs/database#transactions) as the write it follows: then a saved write always has its job before the response, and a job that cannot be queued rolls the write back, so the request fails instead of answering success. A retry runs the whole job again, so its effect must be idempotent: a [keyed notification](/docs/notifications#sending-one) delivers once however often it runs. A job out of attempts moves to `sleek_failed_jobs`. Conduit queues the author's comment notification with the comment:
+
+<include>../../../realworld/modules/comments/services/comments.ts</include>
+
+## Schedules
+
+`schedule(expression, job, { tz })` queues a job at every tick of a cron expression, read in UTC unless `tz` names a zone. It is a Layer File too. Every worker runs the schedule, and the first to claim a tick (in the `sleek_schedule_ticks` table) queues it, so overlapping Workers queue the job once. Workers do not replay ticks missed while all Workers were stopped. `sleekstack schedule:list` prints each schedule and its next run. The app prunes the tags every night as well:
+
+<include>../../../realworld/modules/articles/services/prune-tags-nightly.layer.ts</include>
+
+A malformed expression fails the Layer, so the app does not boot with a schedule that never runs.
+
+## Queued listeners
+
+A [listener](/docs/events) that is slow or must not be lost dispatches a job, and the job does the work: `listen(UserRegistered, (e) => dispatch(new SendWelcome({ userId: e.userId })))`.

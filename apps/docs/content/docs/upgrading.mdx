@@ -1,0 +1,214 @@
+---
+title: Upgrading
+description: What an app changes for each breaking change, newest first.
+---
+
+This guide lists breaking changes and how to handle them, newest first.
+
+## Page a Repository's default list
+
+A Collection Controller's default list, from a `repository` without a `list` hook, now answers one page with the count of every row: `{ snippets, snippetsCount }`, 20 rows unless the query's `limit` asks for up to 100, after `offset`. A client that read every row from one answer follows `offset` until it has `snippetsCount` rows, or the Controller sets `page: { size, max }`. A Repository that is not one of `@sleekstack/model/server` adds `all({ limit, offset })` and `count()`.
+
+## Read Services in Action Set methods
+
+Remove `dependencies` from `ActionSet` and `defineActionSet`. Read each Service with `yield*` inside the action that needs it. On a class, you can set `repository: CommentRepository` and replace `this.comments` with `this.repository`.
+
+A class no longer adds actions or a `record` lookup from `repository`. Define the methods you need, or use `defineActionSet(options)` for Repository defaults. Standalone Collection and Detail Controllers still accept `dependencies`.
+
+## Use record names in detail actions
+
+Rename `authorizeObject` to `authorizeRecord` on Policies and inline hooks. Rename the `object` lookup to `record`. In `retrieve`, `update` and `destroy`, read `record` instead of `object` from the action input. REST and RPC payloads do not change.
+
+## Rename Action Set Policies
+
+Replace `permission_classes` with `policies` and `ActionPermission` with `ActionPolicy`. Rename class methods `hasPermission` and `hasObjectPermission` to `authorize` and `authorizeRecord`. Use the same names for the inline `permission` and `objectPermission` hooks. Start rejects the old options rather than skipping their checks.
+
+## Use Action Set classes directly
+
+Replace the `serialize` option with `serializer` in Action Sets, Collection Controllers and Detail Controllers. Pass a row callback or a Serializer. The Serializer's own `serialize` method has not changed.
+
+Remove `defineActionSet(Comments)` and export the `Comments` class instead. Extend `Comments.collection()` or `Comments.detail()` in route files. Call `Comments.actions()` in RPC Files and tests. Keep `defineActionSet(options)` for object definitions.
+
+## Rename Action Set and Controller imports
+
+Replace the removed imports from `@sleekstack/start`:
+
+| Old name | New name |
+| --- | --- |
+| `viewSet` | `defineActionSet` |
+| `CollectionView` | `CollectionController` |
+| `DetailView` | `DetailController` |
+| `ViewSet` | `ActionSet` |
+| `ViewSetOptions` | `ActionSetOptions` |
+| `ResolvedView` | `ResolvedActionSet` |
+| `ViewAction` | `ActionName` |
+| `ViewActions` | `ActionHandlers` |
+| `ViewClass` | `ActionControllerClass` |
+| `ViewPage` | `ActionListPage` |
+| `ViewRepository` | `ActionRepository` |
+| `ViewSerializer` | `ActionSerializer` |
+
+The definition, `collection`, `detail`, and `actions` properties, and HTTP behavior stay the same. No database Migration is needed. See [Action Sets and Controllers](/docs/controllers#action-sets-and-controllers).
+
+## Set the JSX source in tsconfig.json
+
+Set `"jsxImportSource": "@sleekstack/ui"` beside `"jsx": "react-jsx"` in the app's `tsconfig.json`, then delete the `/** @jsxImportSource @sleekstack/ui */` line at the top of each file. Files that keep the line still work, but the files `make:page` and `make:mail` write no longer have it, so they need the setting.
+
+## Replace Drizzle statements with Models and Repositories
+
+`@sleekstack/db` no longer builds queries: `sqliteBuilder`, `pgBuilder` and `drizzleStatement` are removed. Each table is a Model of `@sleekstack/model`, and its Repository runs Kysely queries through `Db`. No database Schema or Migration change is required.
+
+1. Declare each table once, for both Dialects, as a class, `class X extends Model<X>()(table, fields)` from `@sleekstack/model`: camelCase fields from `field.id()`, `field.text()`, `field.integer()`, `field.choice(values)` and `field.foreignKey(model)`, each column named in snake_case. Export them as `models` from `modules/shared/models.ts`, and type the Repositories with `Database<typeof models>`.
+2. Replace each set of Drizzle query functions with a Repository, `class Xs extends Repository<Xs, Tables>()(X)` from `@sleekstack/model/server`, and export `Xs.Default` from a Layer File. Use the default `all`, `filter`, `get`, `create`, `update` and `delete` where an equality filter is enough; they return Model instances. Write the other queries as methods: build them with `this.query`, by field names, and run them with `this.run(query)`, which runs the SQL through `Db` in the current transaction. Rows have camelCase keys, so `row.created_at` becomes `row.createdAt`. Check `this.dialect` only where the SQL differs. Get a Repository with `yield* Xs`, or declare it as a service's dependency, and name it instead of `Db` in written requirements.
+3. Remove the Drizzle table definitions, `drizzle-orm` and `drizzle-kit`. Run `sleekstack make:migration baseline` once: beside existing Migrations it records the Models in `migrations/models.json` and writes no Migration. From then on, `make:migration` writes the DDL of each Model change.
+
+Conduit replaced `article-schema.ts` and `comment-schema.ts` with `modules/shared/models.ts` and removed `db:generate` and the `drizzle/` folder. `test/models.test.ts` checks the Models against the snapshot and the migrated database. See [Models and Repositories](/docs/database#models-and-repositories).
+
+## Rename shared Models to Record Types
+
+"Model" now names a table's declaration in `@sleekstack/model` (see above). The definition the browser and server share is a Record Type, in `@sleekstack/record`. No database Schema or Migration change is required.
+
+1. Replace the `@sleekstack/model` imports of `defineModel(name, definition)` and its types with `@sleekstack/record`.
+2. Replace `defineModel(name, definition)` with `defineRecord(type, definition)`. `id` is now required: name the field that keys the Records. The result's `name` is now `type`.
+3. Replace `defineRecord(type, { fields, adapter: Tag })` with `defineRecord(type, { id: 'id', fields }).withAdapter(Tag)`. The key no longer has to be a string field named `id`: key by an existing field, such as `id: 'username'`, and drop a copied `id` field. Conduit's `ProfileRecord` dropped `profileWire` this way.
+4. A Record Type without `writable` is read-only. It has no `createSchema`, `updateSchema`, `draftSchema` or `draft`, and `.withAdapter` exposes no `create` or `update`.
+5. `RecordAdapter` is now the operations contract that `ModelAdapter` was: `RecordAdapter<Id, Wire, Create, Update, Query>`. Declare an adapter Tag's service with only the operations it supplies, for example `{ readonly find: (id: string) => Effect.Effect<Wire, E> }`. `ModelAdapter`, `ModelRecords`, `ModelDefinition`, `AdapterTag`, `FindError`, `AdaptedRecord` and `RecordFields` are removed.
+
+Conduit renamed `CommentModel` to `CommentRecord`, `AccountModel` to `AccountRecord` and each module's `domain/model.ts` to `domain/record.ts`, and `make:module` now writes `domain/record.ts`. See [Records](/docs/records).
+
+## Run a Migration, Seeder or Metadata that may be a `function*`
+
+Controllers, RPC methods, Middleware, `metadata`, Migrations, Seeders, job handlers, listeners and `testRunner` now also take a `function*` that yields Effects, so most `Effect.gen` wrappers can go. Two things can break:
+
+1. The `Migration`, `Seeder` and `MetadataExport` types now include a `function*`, so code that runs one directly with `yield* migration` stops compiling. Run it as `Effect.isEffect(m) ? m : Effect.gen(m)`.
+2. `middleware`, `handle`, `listen` and `seed` read their services from the function or record you pass, not from a type parameter. Remove explicit type arguments such as `handle<Job, Db>(...)`.
+
+## Adopt the unified Model
+
+The names in this section have changed since: `defineModel` is now `defineRecord`. If you upgrade past both, follow [Rename shared Models to Record Types](#rename-shared-models-to-record-types) instead.
+
+This change is optional. No database Schema or Migration change is required. `defineRecord` still works, including for a standalone Record Type such as Conduit's `ProfileRecord`.
+
+1. Set `id` in `defineModel` to the existing required string or number field. Use the Model's `atom`, `push` and `evict` instead of a separate Record Type. For example, Conduit keys `Article` by slug and `CommentModel` by its numeric id. Neither needs a synthetic string id.
+2. If you need operations such as `find`, use `.withAdapter` and supply only the operations you implement. Use `.schema` when a caller expects an Effect Schema. In Conduit, `ArticleSchema` is the alias for the RPC contract, not the Model to use in pages.
+3. Keep explicit Record changes after acknowledged writes. A successful `create`, `update` or `delete` does not push or evict a Record. Continue to [guard late Loader and list pushes](/docs/records#when-a-write-overtakes-an-article-load).
+
+See [Record Adapter](/docs/records#record-adapter) for input validation, adapter results and paging.
+
+## Handle interrupted record finds
+
+Do not assume that a successful Record Adapter response always returns a record to `find(id)` callers. A `push` or `evict` for that id supersedes a pending find, even when the slot was empty. A late success now interrupts all waiting callers instead of overwriting the map. A different decoded id also causes interruption. Make each adapter return the requested id. Keep interruption separate from typed adapter and Schema failures.
+
+Read `Record.atom(id)` for the current value or start a new `find` if you need a fresh read. After a confirmed rename, evict the old id and push the accepted record. After a confirmed delete, evict that id. If you also push Loader or list results, [guard those pushes separately](/docs/records#when-a-write-overtakes-an-article-load).
+
+## Handle file and request limits separately
+
+Replace checks for `UploadError.reason` equal to `too-large` with checks for `file-limit` and `body-limit`. Handle `duplicate`, `empty` and `malformed` separately. Use `readMultipart` instead of `readUpload` when a file arrives with text fields. For a registered multipart method, send `FormData` with `multipartPost` or set the native submit button's `formenctype` to `multipart/form-data`. JSON calls to that method return 415.
+
+## Check Form fallback field names
+
+Give each submitted value a distinct name. Duplicate names and conflicting paths such as `user` and `user[email]` now fail before the method runs. For numeric inputs, use a Schema that decodes text. Keep identifiers such as `007` as strings.
+
+## Upgrade Conduit article storage
+
+Run the Conduit database migrations before serving the new editor. `0006_article_covers` adds cover ownership and draft state. `0007_cover_dimensions` records image dimensions. Existing articles without covers need no image.
+
+## Update pinned streaming script hashes
+
+The stream script now applies late Metadata and replaces missing pages before hydration. If you pin a script hash in your Content Security Policy, allow the new `streamScriptHash` from `@sleekstack/ui` in `script-src`. Keep the old hash until older documents expire. The default policy updates automatically.
+
+## Conduit article reads no longer count views
+
+Remove the `view` flag from `ArticlesApi.get`. Keep `get({ slug })` for previews and editing. For a reading Page, call `readArticle({ slug })` in a separate Loader. Render the returned `article` and `views` together. Register `recordView({ id })` with `onPageShown` in the Component, not in the Loader. Use the ID from that same result. Existing totals and the REST response stay unchanged. See [After the response](/docs/server#after-the-response).
+
+## Check each plural form in translated Catalogs
+
+`messages` now checks the plural categories and the variables in each form against the source Catalog. Add missing forms, remove extra forms and keep the same variable names in each corresponding form. For example, if the source uses `{count}` in `one`, keep `{count}` in the translated `one` too. A mismatch stops the module from loading.
+
+## Conduit Mail links use the build origin by default
+
+Previously, changing `PUBLIC_CONDUIT_URL` at runtime changed Mail links alone. To keep a runtime override, set `SLEEK_RUNTIME_PUBLIC=PUBLIC_CONDUIT_URL` and supply the origin on web and Worker. For a single origin, update the Docker `SLEEK_PUBLIC_ORIGIN` pin to match, or clear it for direct HTTP. If you switch to [Locale domains](/docs/deploy#locale-domains), clear the pin and preserve the public `Host` header. Existing `/de` links redirect to the German host. Readers sign in separately on each host. Restart both processes. Without selection, Mail and article Metadata use the build origin.
+
+## Effect 4
+
+Every package now needs `effect` 4.2.1 or later. `@effect/platform`, `@effect/sql` and `@effect/experimental` are part of `effect` now (`effect/http`, `effect/sql`, `effect/reactivity`), and `@sleekstack/observability` exports traces with `effect/observability`, so it no longer depends on `@effect/opentelemetry`. `@sleekstack/db`'s Postgres driver is `@effect/sql-pg` 4.2.1.
+
+Raise `effect` in the app's `package.json` to `^4.2.1`, drop `@effect/platform`, `@effect/sql` and `@effect/experimental`, and raise `@effect/sql-pg` to `^4.2.1` if the app depends on it. Then follow Effect's own migration guide for the app's code. What changes where the app meets SleekStack:
+
+- A service is a `Context.Service` (`Context.Tag` and `Effect.Tag` are gone), and `Context.Reference` is a function. Read a service's shape as `typeof X['Service']`. `ResponseStatus.set(201)` works as before.
+- `Either` is `Result`: `Effect.result` instead of `Effect.either`, tags `Success` and `Failure`, fields `success` and `failure`.
+- A decode failure is a `SchemaError` (it was `ParseError`), so a `wrap` that switches on `_tag` matches `'SchemaError'`. Its messages are Effect's: a missing field is "Missing key" (was "is missing"), a wrong type "Expected number". A test or client that matches the old text needs the new one.
+- `Schema.NumberFromString` decodes any string, a non-number to `NaN`; use `Schema.FiniteFromString` to refuse one. `Schema.Date` is the `Date` instance; the ISO string form is `Schema.DateFromString`.
+- `SqlError` classifies its failure: read `error.reason._tag` (`UniqueViolation`, `ConstraintError`, ...) and `error.reason.cause` for what the driver threw, where the app read `error.cause`.
+- A job's or an event's class is found by its `identifier`, which a `Schema.TaggedClass` sets to its tag. Give a job or event class no other identifier.
+- `testRunner` provides `TestClock` from `effect/testing`; `TestContext` is gone.
+- A logger reaches only what it is provided to: provide `Logger.layer([...])` to the whole Effect, not into one Layer. The default logger prints `[time] INFO (#fiber) annotations:` and the message on the next line. `LOG_LEVEL` takes the same names as before.
+- `Effect.tap` takes a function that returns an Effect; wrap a plain callback in `Effect.sync`. `Effect.partition` answers `[passes, fails]`, the other way round from before.
+- Effect 4 resumes fibers on the macrotask queue. A test that waits for a Pending or a router load with one `setTimeout(0)` may need to wait longer.
+- In the OpenAPI document `Schema.optional(x)` reads as `x` or `null`; write `Schema.optionalKey(x)` for a property that is only optional.
+
+## App Directory
+
+Pages and Controllers now share one App Directory, `app/` at the project root by default. In your Vite config, replace `routesDir` and `controllersDir` with `appDir`. Omit it to use `app/`. If you configure the plugins separately, pass the same `appDir` to `routes()` and `serverServices()`; with `sleekstack()`, set it once.
+
+### Move Pages and Controllers
+
+| Before | After | URL or purpose |
+| --- | --- | --- |
+| `src/routes/index.tsx` | `app/page.tsx` | `/` |
+| `src/routes/login.tsx` | `app/login/page.tsx` | `/login` |
+| `src/routes/article/[slug].tsx` | `app/article/[slug]/page.tsx` | `/article/:slug` |
+| `src/routes/profile/[username]/index.tsx` | `app/profile/[username]/page.tsx` | `/profile/:username` |
+| `src/routes/(guarded)/settings.tsx` | `app/(guarded)/settings/page.tsx` | `/settings`; a `(group)` adds no URL segment |
+| `src/routes/_layout.tsx` or a nested `_layout.tsx` | `app/layout.tsx` or `layout.tsx` in the matching folder | Wraps Pages in that folder and below |
+| `src/routes/_notFound.tsx` | `app/not-found.tsx` | Root 404 Page |
+| `server/routes/api/index.controller.ts` | `app/api/route.ts` | Controller at `/api` |
+| `server/routes/api/articles/[slug].controller.ts` | `app/api/articles/[slug]/route.ts` | Controller at `/api/articles/:slug` |
+| `server/routes/api/_defaults.ts` | `app/api/_defaults.ts` | Wraps Controllers in that folder and below |
+
+A Page still exports its component as default and can export `loaders`. Controller method exports stay the same. Keep shared files or folders in the App Directory private with a leading `_`. Controller files and `_defaults.ts` are server-only. Put only RPC Files (`*.rpc.ts`) in `server/`; move entries such as `server/app.ts` to the project root (Realworld uses `server.ts`) and other server code to the relevant module's `services/` folder. Update entry paths and imports after the moves. A Page and a Controller cannot serve the same path.
+
+### Replace optional segments
+
+- Replace `[[name]]` with two files: one at the parent path and one under `[name]`. For example, `src/routes/search/[[term]].tsx` becomes `app/search/page.tsx` and `app/search/[term]/page.tsx`. Share the component, and handle the missing parameter on the parent Page. For a Controller, use the same split with `route.ts`.
+- Move a catch-all such as `[...rest].controller.ts` to `[...rest]/route.ts`, or `[...rest].tsx` to `[...rest]/page.tsx`. Keep the catch-all as the last URL segment. For a Page that must also match the parent path, use `[[...rest]]/page.tsx`. Controllers do not support the optional catch-all; use a parent `route.ts` and a `[...rest]/route.ts` instead.
+
+### Update imports and regenerate types
+
+Check imports and any route names used to index `pages` or the route `table`. A route name comes from the Page's folder, such as `/article/[slug]`, not from `page.tsx`. If your `tsconfig.json` lists source folders explicitly, include the new App Directory and any entries moved to the root. Start Vite to regenerate `routes.gen.d.ts` in the App Directory and `server.gen.d.ts` at the configured location. Remove the obsolete declarations from their old locations, then run `sleekstack check`.
+
+See [Routing](/docs/routing#file-names) for the full file conventions, including `loading.tsx`, `error.tsx`, root-only `global-error.tsx`, and `default.tsx` for a Slot. See [Folder structure](/docs/folder-structure) for the module layout and server-only import rules.
+
+## Effect 3.22
+
+Every package now needs `effect` 3.22.6 or later, and the Effect packages that `@sleekstack/db` and `@sleekstack/observability` use moved with it: `@effect/platform` 0.97, `@effect/sql` 0.52, `@effect/sql-pg` 0.53, `@effect/experimental` 0.61 and `@effect/opentelemetry` 0.64.
+
+Raise `effect` in the app's `package.json` to `^3.22.6`, and any of those Effect packages the app depends on itself to the same versions. Nothing in the app's code changes.
+
+## Vite 8.1
+
+`@sleekstack/ui-vite` needs `vite` 8.1.6 or later, the first without its published advisories. Raise `vite` in the app's `package.json`.
+
+## Cross-site writes on a CORS path
+
+A [CORS path](/docs/security) used to skip the cross-site write check for every origin. Now only a write from an origin its options allow skips it; a cross-site write from any other origin is refused with 403, as on every other path. With `origin: '*'` nothing changes.
+
+An app whose CORS path lists its origins changes nothing, unless another origin's browser pages wrote to it: add that origin to `origin`.
+
+## Public variables
+
+The browser build gets only variables named `PUBLIC_` (Vite's own default was `VITE_`), and an app file in the browser build that reads any other variable fails the build with its file and line. See [Public variables](/docs/config#public-variables).
+
+Rename each variable the browser reads to start with `PUBLIC_`, in the `.env` files and where it is read, and keep everything else on the server. An app that wants another prefix sets `envPrefix` in its Vite config.
+
+## A route match carries the query string
+
+A route `Match` has a `search` field, the query string with its `?`. Code that only reads matches changes nothing; code that builds a `Match` object itself adds `search: ''`.
+
+## The router reports what it cannot show
+
+Without an `onError`, `startRouter` used to drop an error it could not show. It now hands it to the browser's `reportError`, so it reaches the console and the [error overlay](/docs/vite#errors-in-the-browser). Pass `onError` to `startRouter` to keep the old behavior or to send it elsewhere. A test environment without `reportError` (jsdom) needs a stub when such an error is expected.
+
+## Realworld: tokens name a session
+
+This change is the realworld app's, not a package's. Its tokens now name a session epoch ([Users and tokens](/docs/auth#users-and-tokens)), so a token signed before it is refused once. After deploying it, every user signs in again, and REST clients fetch a new token.

@@ -1,5 +1,5 @@
 import { Atom } from '@sleekstack/core'
-import { type DraftSpec, useDraft } from '@sleekstack/model'
+import { type DraftSpec, useDraft } from '@sleekstack/record'
 import { Effect, Layer, Schema } from 'effect'
 import { useDraft as useOtherDraft } from './other/draft'
 import { el, mount, useDerivedAtom, useEffect, useLocal, useRef } from '@sleekstack/ui'

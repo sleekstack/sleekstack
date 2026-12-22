@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-/** @jsxImportSource @sleekstack/ui */
 import { flush, render } from '@sleekstack/testing'
 import { within } from '@testing-library/dom'
 import userEvent from '@testing-library/user-event'

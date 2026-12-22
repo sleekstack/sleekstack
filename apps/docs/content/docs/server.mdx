@@ -3,33 +3,79 @@ title: Server
 description: RPC Files the browser calls, and Layer Files that provide the server's services.
 ---
 
-`serverServices()` reads `server/` at build time. Two kinds of file live there next to the [Controllers](/docs/controllers): RPC Files and Layer Files. Neither is listed anywhere; the file name says what it is.
+`serverServices()` finds two kinds of server file at build time: RPC Files, which live in `server/` and are all it holds, and Layer Files, which live with the services they provide in each module's `services/` folder. Neither is listed anywhere; the file name says what it is. The [Controllers](/docs/controllers) live in the `app` directory. Every request runs on the Effect runtime of `@sleekstack/runtime`, which `start` configures; an app does not import it.
 
 ## RPC Files
 
-A file named `*.rpc.ts` is a service the browser calls. Each exported function is a method: it takes one input and returns an Effect. The service is named after the file, so `comments-api.rpc.ts` is `CommentsApi`.
+A file named `*.rpc.ts` is a service the browser calls. Each exported function is a method: it takes one input and returns an Effect, or it is a `function*` that yields Effects. The service is named after the file, so `comments-api.rpc.ts` is `CommentsApi`. Write the input's type; the return type may be left to inference, as in the comments file, since the same Schema encodes the result on the server and decodes it in the browser. Write it out when it is a contract you want to hold still, as the articles file does. A Schema's type can be written as `typeof X.Type`, or as a module's alias of it, such as `Article`.
 
 <include>../../../realworld/server/comments-api.rpc.ts</include>
 
-The browser imports the service Tag from `virtual:sleek/rpc` and calls it like any service. The call is a `fetch` to the server, where the method runs. Its input, result and errors cross as JSON, so they must be JSON-shaped, and its errors must be tagged error classes from a file the browser may import (`src/errors.ts` here):
+The browser imports the service Tag from `virtual:sleek/rpc` and calls it like any service. The call is a `fetch` to the server, where the method runs. Its input, result and errors cross as JSON, so they must be JSON-shaped, and its errors must be tagged error classes from a file the browser may import (`errors.ts` here):
 
-<include>../../../realworld/src/errors.ts</include>
+<include>../../../realworld/errors.ts</include>
 
-`export const wrap` runs around every method of the file. Here it reads the session cookie and provides the viewer:
+`export const wrap` runs around every method of the file. A `wrap` in `server/_defaults.ts` runs around every method of every RPC File, outside the file's own. Here it reads the session cookie and provides the viewer:
 
-<include>../../../realworld/server/session.ts</include>
+<include>../../../realworld/server/_defaults.ts</include>
+
+<include>../../../realworld/modules/identity/services/session.ts</include>
 
 <include>../../../realworld/server/identity-api.rpc.ts</include>
 
 ## Layer Files
 
-A file named `*.layer.ts` has a Layer as its default export. The Layer Files are composed into one Layer for the server, in the order their requirements need, so `server/app.ts` lists none:
+A file named `*.layer.ts` has a Layer as its default export. The Layer Files are composed into one Layer for the server, in the order their requirements need, so the server entry, `server.ts`, lists none:
 
-<include>../../../realworld/server/db.layer.ts</include>
+<include>../../../realworld/modules/shared/services/db.layer.ts</include>
 
-<include>../../../realworld/server/token-secret.layer.ts</include>
+<include>../../../realworld/modules/identity/services/auth-secret.layer.ts</include>
 
-<include>../../../realworld/server/articles.layer.ts</include>
+<include>../../../realworld/modules/articles/services/articles.layer.ts</include>
+
+## Middleware
+
+By default, the root `middleware.ts` runs before HTTP routing, inside the request's scope, so it can read cookies and the session through the app's services. Its default export returns a `Response` to answer the request itself, a `rewrite` path to route another path instead, `headers` to add to whatever answers, or nothing. `start` picks it up from the discovered app; the `middleware` option replaces it.
+
+`middleware(run)` takes a function that returns an Effect, or a `function*`. Use `middleware(run, { paths })` to limit a check to router patterns. Omit `paths` to match all requests or pass `[]` to match none. A configured redirect stops the request. After a configured rewrite, the check matches the routed pathname without its Locale segment or query. Overlapping patterns run the check once. The handler receives the full routed Request and its base. Forward both when composing checks. A rewrite returned by Middleware does not run Middleware again.
+
+The realworld app handles language on every path but checks login only for the generated guarded paths. It sends a signed-out request for a page under `app/(guarded)` to `/login` before any page runs. The `(guarded)` layout keeps its `signedIn` loader, because a navigation in the browser never reaches the server's middleware.
+
+<include>../../../realworld/middleware.ts</include>
+
+## Redirects, rewrites and headers
+
+`start` matches each rule against the original request. `source` uses router patterns (`:name`, `*rest`). Optional `host` matches the entire URL hostname without the port. Hostnames and header names ignore case. Each field in `requestHeaders` must be present and match its complete Fetch value exactly. A missing field does not match an empty string.
+
+The first matching redirect wins (`308` for `permanent`, otherwise `307`). If none matches, the first matching rewrite routes another path on the same origin. Both keep the query string. A rewrite keeps the browser address and passes the routed Request to Middleware. Rules do not run again on the target.
+
+All matching `headers` rules apply to the individual answer, including redirects and Shared pages. Later rules replace earlier values by name. Security and Session controls take precedence.
+
+Conduit now redirects `/articles/:slug` only on `legacy.example`. Requests to `/article/:slug` with `X-Edition: partner` get `X-Conduit-Edition: partner`. On `read.example` that same request header selects the article for `/read/:slug`. Other alias requests show Home. The alias does not get the article header because its original path is `/read/:slug`.
+
+<include>../../../realworld/server.ts</include>
+
+## After the response
+
+`after(work)` runs `work` once the request's response is ready: the answer never waits for it, and its failure is logged, never sent. It keeps the services it was called with. It suits cheap bookkeeping that may be lost in a crash; work that must survive one is a [job](/docs/jobs), which `work` may queue. A Controller answers a streamed body the same way: a `Response` whose body is a stream goes out chunk by chunk, as [Server-Sent Events](/docs/realtime) do.
+
+Conduit separates reading from counting. Previews and the editor call `ArticlesApi.get`. The full article and the Your Feed modal call `readArticle` once per opening. One query returns the article, its ID and its current view count. The Page shows that count, including zero.
+
+<include>../../../realworld/server/articles-api.rpc.ts</include>
+
+The Component registers `recordView` with `onPageShown`. The router runs the last registration for each key after a successful nonstreamed GET or when the browser shows the destination. Hover, hydration, a favorite change and closing the modal do not count. A reload or a new opening gets a new registration.
+
+<include>../../../realworld/app/_article-views.tsx</include>
+
+`recordView` uses `after` to add one by ID. If an author changes the slug, the write still targets the article the reader saw. If that article is gone, nothing changes.
+
+<include>../../../realworld/modules/shared/services/migrations/0003_article_views.ts</include>
+
+The total counts successful writes, not unique readers or verified human visits. Anyone can call the public RPC independently or replay a valid request. Each call can add one. Conduit stores no reader identity for this count. A failed dispatch or write is logged and not retried. The article stays readable.
+
+The test checks the stored total without opening the Page again:
+
+<include>../../../realworld/test/views.test.ts</include>
 
 ## Keeping server code out of the browser
 

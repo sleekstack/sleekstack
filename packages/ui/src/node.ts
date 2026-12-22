@@ -1,7 +1,7 @@
 import type { Atom } from '@sleekstack/core'
 import type { Context, Effect, Scope } from 'effect'
-import type { ActionEvent } from './handler'
-import type { RunFrame } from './reactive'
+import type { ActionEvent } from './handler.js'
+import type { RunFrame } from './reactive.js'
 
 /** A run of text. */
 export interface TextNode {
@@ -47,7 +47,7 @@ export interface ReactiveNode {
   /** @internal The values `atoms` had when read, in order; a change before subscribing re-runs. */
   readonly seen?: ReadonlyArray<unknown>
   /** @internal This run's `RenderScope` child; closed by the renderer when the run's DOM is replaced or dropped. */
-  readonly scope?: Scope.CloseableScope
+  readonly scope?: Scope.Closeable
   readonly key?: string
   /** @internal This run's frame; the renderer commits or drops its pending child slots, and a kill disposes its slots. */
   readonly frame?: RunFrame

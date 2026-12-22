@@ -46,7 +46,7 @@ describe('component pass', () => {
     expect(sorted(located(name))).toEqual(want)
   })
 
-  it('ui-router-file-routes: a tsconfig files list reaches every route module, _notFound included, through the declaration', () => {
+  it('ui-router-file-routes: a tsconfig files list reaches every page module, not-found included, through the declaration', () => {
     const r = analyzeComponents({ project: path.join(dir('ui-router-file-routes'), 'tsconfig.files.json') })
     expect(sorted(r.errors.map(({ code, file, line }) => ({ code, file, line })))).toEqual(
       expected('ui-router-file-routes'),
@@ -57,22 +57,22 @@ describe('component pass', () => {
       if ('children' in n) n.children.forEach(walk)
     }
     r.trees.forEach((t) => walk(t.root))
-    expect(notFound).toEqual(['routes/_notFound.tsx:3', 'routes/_notFound.tsx:3'])
+    expect(notFound).toEqual(['routes/not-found.tsx:3', 'routes/not-found.tsx:3'])
   })
 
   it("ui-router-file-routes: a page's layout chain the declaration gets wrong is reported, not skipped", () => {
     const file = path.join(dir('ui-router-file-routes'), 'routes', 'routes.gen.d.ts')
     const written = fs.readFileSync(file, 'utf8')
     const stale = written.replace(
-      'Page<typeof import("./about.tsx"), [typeof import("./_layout.tsx")]>',
-      'Page<typeof import("./about.tsx")>',
+      'Page<typeof import("./about/page.tsx"), [typeof import("./layout.tsx")]>',
+      'Page<typeof import("./about/page.tsx")>',
     )
     expect(stale).not.toBe(written)
     fs.writeFileSync(file, stale)
     try {
       const messages = run('ui-router-file-routes').errors.map((e) => e.message)
       expect(messages).toContainEqual(
-        expect.stringContaining('routes/about.tsx has layouts [] where the files give [routes/_layout.tsx]'),
+        expect.stringContaining('routes/about/page.tsx has layouts [] where the files give [routes/layout.tsx]'),
       )
     } finally {
       fs.writeFileSync(file, written)

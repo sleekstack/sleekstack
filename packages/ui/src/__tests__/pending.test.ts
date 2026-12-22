@@ -57,7 +57,7 @@ describe('Pending', () => {
     const Fallback = () => Effect.as(onClose(fallbackScope), el('i', {}, 'loading'))
     const Slow = () =>
       Effect.as(
-        Effect.zipRight(
+        Effect.andThen(
           onClose(contentScope),
           Effect.promise(() => g.promise),
         ),
@@ -104,7 +104,7 @@ describe('Pending', () => {
             jsx(Pending, {
               fallback: 'loading',
               children: Effect.suspend(() =>
-                Effect.zipRight(
+                Effect.andThen(
                   Effect.promise(() => gates[forks++]!.promise),
                   jsx(Counter, {}),
                 ),
@@ -134,7 +134,7 @@ describe('Pending', () => {
     const g = gate()
     const inner = jsx(Pending, {
       fallback: 'inner-loading',
-      children: Effect.zipRight(
+      children: Effect.andThen(
         Effect.promise(() => g.promise),
         Effect.succeed(el('b', {}, 'deep')),
       ),
@@ -179,8 +179,8 @@ describe('Pending', () => {
     const scopes = [{ closed: false }, { closed: false }]
     const content = Effect.suspend(() => {
       const n = forks++
-      return Effect.zipRight(
-        Effect.zipRight(
+      return Effect.andThen(
+        Effect.andThen(
           onClose(scopes[n]!),
           Effect.promise(() => gates[n]!.promise),
         ),

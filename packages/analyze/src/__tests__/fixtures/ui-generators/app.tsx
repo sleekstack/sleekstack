@@ -1,8 +1,8 @@
 import { Context, Data, Effect, Layer } from 'effect'
 import { mount, useLocal } from '@sleekstack/ui'
 
-class Repo extends Context.Tag('Repo')<Repo, string>() {}
-class Clock extends Context.Tag('Clock')<Clock, number>() {}
+class Repo extends Context.Service<Repo, string>()('Repo') {}
+class Clock extends Context.Service<Clock, number>()('Clock') {}
 class Boom extends Data.TaggedError('Boom')<{}> {}
 
 // A `function*` component: `yield*` reads its services, it returns the element.

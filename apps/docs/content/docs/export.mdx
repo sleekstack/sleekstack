@@ -1,0 +1,32 @@
+---
+title: Export public pages
+description: Build a read-only Conduit snapshot and serve it without Node or a database.
+---
+
+A **snapshot** is a fixed set of public Pages and their local assets. Every visitor sees the signed-out feed, even if the browser sends a Session cookie. The files do not run the app or make RPC calls.
+
+## Build and select Pages
+
+From `apps/realworld`, run `pnpm build` with the public origin for this deployment. Keep the matching `dist/client` and `dist/server` together. Use the same production settings, including `CONDUIT_SECRET`, `CONDUIT_DB`, uploads and any [runtime public values](/docs/config#public-variables), for export. The command starts neither a listener nor a Worker.
+
+If `https://conduit.example` is your configured origin and `travel` is a popular tag, run `pnpm export --origin https://conduit.example --out dist/snapshot-a / /de /tag/travel /de/tag/travel`. The output directory must not exist. Use one release per origin. With Locale domains, export `/` and `/tag/travel` separately for each host, without `/de`.
+
+Conduit selects tag paths with `staticParams`:
+
+<include>../../../realworld/app/(home)/tag/[tag]/page.tsx</include>
+
+## Check the report before switching hosts
+
+The command writes one JSON object to stdout. Its `results` array follows input order. Keep the report outside the public directory.
+
+- Exit `0`: every `path` is `complete`. Each result lists its `file` and required `assets`.
+- Exit `1`: check `reason` for each omission. `unsupported` means a guarded Page, a route pattern, an unknown or unprepared path, or a query. `incomplete` means the render, privacy, asset, generation or write check failed. Only complete Pages have files. For example, selecting `/`, `/settings` and `/article/river` exports Home but reports `guarded` and `unprepared` for the other two.
+- Exit `2`: check the arguments, production build and configuration. Diagnostics go to stderr.
+
+Export renders fresh copies. Use the same database as live writers so publication can detect invalidation. With a memory store, stop changes to the source during export. If a generation changes, affected Pages report `invalidated` and the rest of the staged batch reports `batch-aborted`. Nothing is released. Retry with fresh data.
+
+## Serve the files
+
+Serve the new directory as the site root with directory indexes and no catch-all fallback. `/` reads `index.html`; `/de/tag/travel/` reads `de/tag/travel/index.html`. Check all selected paths and their assets before switching the host to the new directory. Never merge releases. Invalidation cannot change files already distributed.
+
+Home, tag and language links work when their destinations are included. **Unselected articles, account access, favorites and publishing require live Conduit.** External stylesheets and remote images still need network access. The exporter does not mirror them.

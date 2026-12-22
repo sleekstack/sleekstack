@@ -1,0 +1,31 @@
+---
+title: Virtual
+description: Long lists that render only the rows near the window, with TanStack Virtual bound to @sleekstack/ui by @sleekstack/virtual.
+---
+
+`@sleekstack/virtual` binds [TanStack Virtual](https://tanstack.com/virtual) to `@sleekstack/ui` components, the way `@sleekstack/pacer` binds Pacer. `useWindowVirtualizer` keeps one `Virtualizer` per component instance over the window's scroll, and re-runs the component when a scroll or resize changes the rows it should render.
+
+| Export                                | What it does                                                                                             |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `useWindowVirtualizer(options, list)` | `getVirtualItems()` are the rows to render; `list` is the list's element, whose `[data-index]` rows it measures |
+| `WindowVirtualizerOptions`            | TanStack's options, without the scroll element's                                                         |
+
+Until the component is mounted, the virtualizer lays out `options.initialRect`. The server renders that many rows and the first browser run renders the same ones, so hydration matches; the window's real size takes over once the list is in the page. After each commit the rows are measured, and the list's distance from the top of the page becomes the `scrollMargin`.
+
+## An infinite feed
+
+The home page's Global Feed has no page links. The server renders the first page from the route's loader. When the last article comes into view, the browser fetches the next page and appends it, and only the previews near the window are in the page. Spacers above and below the rows keep the scrollbar the length of the whole list:
+
+<include>../../../realworld/app/_feed.tsx</include>
+
+Your Feed, a tag's list and a profile's lists keep their page links.
+
+## Testing
+
+jsdom lays nothing out, so the page tests give each row a height and the window room for all of them:
+
+<include>../../../realworld/test/layout.ts</include>
+
+With every row in view, the feed test reads every article and counts one list call per page after the first:
+
+<include>../../../realworld/test/feed.test.ts</include>

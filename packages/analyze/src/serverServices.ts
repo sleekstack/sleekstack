@@ -7,10 +7,10 @@
 
 import * as path from 'node:path'
 import ts from 'typescript'
-import { analyzeError } from './errorCodes'
-import { libId, programOf, TEST_FILE } from './extract'
-import type { AnalyzeError, Location } from './model'
-import { genOf, type MethodSchema, methodSchema, NotSerializable, type TypeSchema, Unreadable } from './typeSchema'
+import { analyzeError } from './errorCodes.js'
+import { libId, programOf, TEST_FILE } from './extract.js'
+import type { AnalyzeError, Location } from './model.js'
+import { genOf, type MethodSchema, methodSchema, NotSerializable, type TypeSchema, Unreadable } from './typeSchema.js'
 
 const EFFECT = 'effect/Effect#Effect'
 const LAYER = 'effect/Layer#Layer'
@@ -19,21 +19,47 @@ const CLIENT_MODULES: ReadonlySet<string> = new Set(['virtual:sleek/server', 'vi
 
 /**
  * The server-only files: none may be reachable from a browser entry. A file is server-only by its kind, the suffix
- * before its extension (`*.controller.ts`, `*.rpc.ts`, `*.layer.ts`), anywhere; or by the reserved name `_defaults.ts`
- * under the server directory. `sleekstack check` and the Vite plugin both read this one list, through `isServerOnly`.
+ * before its extension (`*.rpc.ts`, `*.layer.ts`), anywhere; by a reserved name under the app directory: a
+ * Controller (`route.ts`) or a `_defaults.ts`; or by its folder: anything in a module's `services/`
+ * (`<modulesDir>/<name>/services/`). `sleekstack check` and the Vite plugin both read this one list, through
+ * `isServerOnly`.
  */
-export const SERVER_ONLY: { readonly kinds: readonly string[]; readonly reserved: readonly string[] } = {
-  kinds: ['controller', 'rpc', 'layer'],
-  reserved: ['_defaults'],
+export const SERVER_ONLY: {
+  readonly kinds: readonly string[]
+  readonly reserved: readonly string[]
+  readonly folder: string
+} = {
+  kinds: ['rpc', 'layer'],
+  reserved: ['route', '_defaults'],
+  folder: 'services',
 }
 
-/** Whether `file` is server-only (`SERVER_ONLY`) in an app whose server directory is `serverDir`; both absolute. */
-export const isServerOnly = (file: string, serverDir: string): boolean => {
+/** An app's directories, absolute: the app directory and the modules directory. */
+export interface AppDirs {
+  readonly appDir: string
+  readonly modulesDir: string
+}
+
+/** The `AppDirs` of the app at `root` from options relative to it (defaults `app` and `modules`). */
+export const appDirsOf = (root: string, opts: { readonly appDir?: string; readonly modulesDir?: string }): AppDirs => ({
+  appDir: path.resolve(root, opts.appDir ?? 'app'),
+  modulesDir: path.resolve(root, opts.modulesDir ?? 'modules'),
+})
+
+/** `file`'s path segments under `dir`, or undefined when it is outside. */
+const segmentsUnder = (dir: string, file: string) => {
+  const under = path.relative(dir, file)
+  const parts = under.split(/[\\/]/)
+  return path.isAbsolute(under) || parts[0] === '..' ? undefined : parts
+}
+
+/** Whether `file` (absolute) is server-only (`SERVER_ONLY`) in the app with these directories. */
+export const isServerOnly = (file: string, { appDir, modulesDir }: AppDirs): boolean => {
   const stem = /^(.+?)\.[cm]?[jt]sx?$/.exec(path.basename(file))?.[1]
   if (!stem) return false
   if (SERVER_ONLY.kinds.some((kind) => stem.endsWith(`.${kind}`))) return true
-  const under = path.relative(serverDir, file)
-  return SERVER_ONLY.reserved.includes(stem) && !path.isAbsolute(under) && under.split(/[\\/]/)[0] !== '..'
+  if (SERVER_ONLY.reserved.includes(stem) && segmentsUnder(appDir, file)) return true
+  return segmentsUnder(modulesDir, file)?.[1] === SERVER_ONLY.folder
 }
 
 /** A method's written signature `(input) => Effect.Effect<A, E, R>`: its types and their Schema description. */
@@ -46,18 +72,19 @@ export interface MethodSignature<Success extends TypeSchema | undefined = TypeSc
   readonly schema: MethodSchema<Success>
 }
 
-/** The program a signature is read in; `serverDir` (absolute) scopes the server-only modules. */
-export interface SignatureContext {
+/** The program a signature is read in; `appDir` and `modulesDir` (absolute) scope the server-only modules. */
+export interface SignatureContext extends AppDirs {
   readonly program: ts.Program
   readonly checker: ts.TypeChecker
   readonly root: string
-  readonly serverDir: string
 }
 
 /** What a caller accepts beyond the shared rules. */
 interface Accept {
   /** Refuses a parameter type, returning why. */
   readonly input?: (type: ts.Type) => string | undefined
+  /** Accept a success type without generating a wire Schema. */
+  readonly skipSuccess?: (type: ts.Type) => boolean
   /** `'any'`: `E` may be any type and is not read (a Controller's never crosses the wire). Default: tagged errors. */
   readonly errors?: 'any'
 }
@@ -68,12 +95,44 @@ const writesAny = (sig: ts.SignatureDeclaration) =>
   [...(sig.typeParameters ?? []), ...sig.parameters.map((p) => p.type), sig.type].some((n) => n && hasAny(n))
 const isAny = (t: ts.Type) => !!(t.flags & ts.TypeFlags.Any)
 
+// shortcut: `getUnionType` is the checker's internal API (there since TypeScript 2); replace it if a release drops it.
+const unionOf = (checker: ts.TypeChecker, types: readonly ts.Type[]): ts.Type =>
+  (checker as unknown as { getUnionType(types: readonly ts.Type[]): ts.Type }).getUnionType(types)
+
+/**
+ * `A`, `E` and `R` of an inferred `function*` return type `Generator<Y, A, N>`: `E` and `R` are the unions of each
+ * yielded Effect's, as `Effect.gen` reads them. Undefined when it is not a `Generator` or yields a non-Effect.
+ */
+export const generatorTypes = (t: ts.Type, checker: ts.TypeChecker): readonly ts.Type[] | undefined => {
+  if (t.getSymbol()?.getName() !== 'Generator') return undefined
+  const [yielded, success] = checker.getTypeArguments(t as ts.TypeReference)
+  if (!yielded || !success) return undefined
+  const effects = membersOf(yielded).map((m) =>
+    libId(m.aliasSymbol ?? m.getSymbol(), checker) === EFFECT ? checker.getTypeArguments(m as ts.TypeReference) : [],
+  )
+  if (effects.some((args) => args.length < 3)) return undefined
+  return [
+    success,
+    unionOf(
+      checker,
+      effects.map((a) => a[1]!),
+    ),
+    unionOf(
+      checker,
+      effects.map((a) => a[2]!),
+    ),
+  ]
+}
+
 /**
  * The signature reader Controller and RPC methods share: `sig` as written, one parameter or none,
- * no `any`, returning a written `Effect.Effect<A, E, R>`, or, for a generator method of a class, a written `Gen<A, E, R>`
- * (`E` and `R` default to `never`). With `returns: 'optional'` an Effect return type may be left out: the inferred one
- * must still be an Effect, and there is no success Schema. A refusal is `Unreadable` (the method's shape) or
- * `NotSerializable`.
+ * no `any`, returning a written `Effect.Effect<A, E, R>`, or, for a generator (a class's generator method or a
+ * `function*`), a written `Gen<A, E, R>` (`E` and `R` default to `never`). With `returns: 'optional'` the return type
+ * of a function or a `function*` may be left out: the inferred one must still be an Effect, or a `Generator` of Effects
+ * (`E` and `R` read from what it yields, as `Effect.gen` reads them), and there is no success Schema. With
+ * `returns: 'inferred'` the success Schema is read from the inferred `A` instead: the same Schema encodes it on the
+ * server and decodes it in the client, so its structural type is the wire's. A class's generator method writes its
+ * `Gen` either way. A refusal is `Unreadable` (the method's shape) or `NotSerializable`.
  */
 export function readSignature(
   ctx: SignatureContext,
@@ -83,16 +142,21 @@ export function readSignature(
 export function readSignature(
   ctx: SignatureContext,
   sig: ts.SignatureDeclaration,
+  accept: Accept & { readonly returns: 'inferred' },
+): MethodSignature | Unreadable | NotSerializable
+export function readSignature(
+  ctx: SignatureContext,
+  sig: ts.SignatureDeclaration,
   accept: Accept,
 ): MethodSignature | Unreadable | NotSerializable
 export function readSignature(
   ctx: SignatureContext,
   sig: ts.SignatureDeclaration,
-  accept: Accept & { readonly returns?: 'optional' },
+  accept: Accept & { readonly returns?: 'optional' | 'inferred' },
 ): MethodSignature<TypeSchema | undefined> | Unreadable | NotSerializable {
   const { checker } = ctx
   const effect = 'does not return an `Effect.Effect<A, E>`'
-  if (!sig.type && accept.returns !== 'optional')
+  if (!sig.type && !accept.returns)
     return new Unreadable(sig, 'needs an explicit function type `(input) => Effect.Effect<A, E>`')
   if (writesAny(sig)) return new Unreadable(sig, 'is typed with `any`; write out the types')
   if (sig.parameters.length > 1)
@@ -101,14 +165,20 @@ export function readSignature(
   const input = param ? checker.getTypeAtLocation(param) : undefined
   const at = sig.type ?? sig
   let types: readonly (ts.Type | undefined)[]
-  if (ts.isMethodDeclaration(sig) && sig.asteriskToken) {
-    // A generator method's `Gen<A, E, R>` is read from its written type arguments: the type it names is a `Generator`.
+  const generator =
+    (ts.isMethodDeclaration(sig) || ts.isFunctionDeclaration(sig) || ts.isFunctionExpression(sig)) &&
+    !!sig.asteriskToken
+  const writeGen =
+    'does not return a written `Gen<A, E, R>`; write the return type `Gen<A, E, R>` imported from `@sleekstack/start`'
+  if (generator && !sig.type && !ts.isMethodDeclaration(sig)) {
+    const inferred = checker.getSignatureFromDeclaration(sig)
+    const read = inferred && generatorTypes(checker.getReturnTypeOfSignature(inferred), checker)
+    if (!read) return new Unreadable(at, 'yields something other than an Effect')
+    types = read
+  } else if (generator) {
+    // A generator's `Gen<A, E, R>` is read from its written type arguments: the type it names is a `Generator`.
     const gen = sig.type && genOf(sig.type, checker)
-    if (!gen)
-      return new Unreadable(
-        at,
-        'does not return a written `Gen<A, E, R>`; write the return type `Gen<A, E, R>` imported from `@sleekstack/start`',
-      )
+    if (!gen) return new Unreadable(at, writeGen)
     const [a, e, r] = gen.typeArguments ?? []
     types = [a, e, r].map((n) => (n ? checker.getTypeFromTypeNode(n) : checker.getNeverType()))
   } else {
@@ -126,12 +196,49 @@ export function readSignature(
   const refused = param && input && accept.input?.(input)
   if (refused) return new Unreadable(param, refused)
   const schema = methodSchema(
-    { ...ctx, serverOnly: (file) => isServerOnly(file, ctx.serverDir) },
-    { input, success, error: accept.errors === 'any' ? undefined : error, written: sig },
+    { ...ctx, serverOnly: (file) => isServerOnly(file, ctx) },
+    {
+      input,
+      success: accept.skipSuccess?.(success) ? undefined : success,
+      error: accept.errors === 'any' ? undefined : error,
+      written: sig,
+      inferSuccess: accept.returns === 'inferred',
+    },
   )
   return schema instanceof NotSerializable || schema instanceof Unreadable
     ? schema
     : { input, success, error, requires, schema }
+}
+
+/**
+ * The types of a method inherited from a Collection or Detail Controller, read as `readSignature` reads a written one:
+ * its one input and its `Gen<A, E, R>`. `cls` is the inheriting class, where a refusal points.
+ */
+export function readInherited(
+  ctx: SignatureContext,
+  cls: ts.ClassLikeDeclaration,
+  method: ts.Signature,
+  accept: Accept,
+): MethodSignature | Unreadable | NotSerializable {
+  const { checker } = ctx
+  const [param, extra] = method.parameters
+  if (extra) return new Unreadable(cls, 'inherits a method that takes more than one parameter')
+  const input = param ? checker.getTypeOfSymbol(param) : undefined
+  const types = generatorTypes(checker.getReturnTypeOfSignature(method), checker)
+  if (!types) return new Unreadable(cls, 'inherits a method that does not return a `Gen<A, E, R>`')
+  const [success, error, requires] = types as [ts.Type, ts.Type, ts.Type]
+  if ([input, success, error, requires].some((t) => t && isAny(t)))
+    return new Unreadable(cls, 'inherits a method typed with `any`; write out the types of its definition')
+  const refused = input && accept.input?.(input)
+  if (refused) return new Unreadable(cls, refused)
+  const schema = methodSchema(
+    { ...ctx, serverOnly: (file) => isServerOnly(file, ctx) },
+    { input, success, error: accept.errors === 'any' ? undefined : error, written: cls },
+  )
+  // With no written signature, the success Schema is always read.
+  return schema instanceof NotSerializable || schema instanceof Unreadable
+    ? schema
+    : { input, success, error, requires, schema: schema as MethodSchema<TypeSchema> }
 }
 
 /** `n`'s location, its file relative to `root`. */
@@ -193,18 +300,25 @@ export const layerTypes = (
 /** A union's members; none for `never`. */
 export const membersOf = (t: ts.Type): ts.Type[] => (t.flags & ts.TypeFlags.Never ? [] : t.isUnion() ? t.types : [t])
 
-/** `serverDir`: the server directory, relative to the tsconfig directory (default `server`); it scopes `_defaults.ts`. */
-export function analyzeServerFiles(opts: { readonly project: string; readonly serverDir?: string }): {
+/**
+ * `appDir` (default `app`) scopes `route.ts` and `_defaults.ts`, and `modulesDir` (default `modules`) the modules'
+ * `services/`; both relative to the tsconfig directory.
+ */
+export function analyzeServerFiles(opts: {
+  readonly project: string
+  readonly appDir?: string
+  readonly modulesDir?: string
+}): {
   readonly errors: readonly AnalyzeError[]
 } {
   const { root, program } = programOf(opts.project)
-  const serverDir = path.resolve(root, opts.serverDir ?? 'server')
+  const dirs = appDirsOf(root, opts)
   const errors: AnalyzeError[] = []
   serverFilesInClientGraph(
     program,
     sourcesOf(program, root),
     (n, message) => errors.push(analyzeError('ServerFileInClientGraph', message, locationOf(root, n))),
-    { root, serverDir },
+    { root, dirs },
   )
   return { errors }
 }
@@ -245,7 +359,7 @@ const serverFilesInClientGraph = (
   program: ts.Program,
   sources: readonly ts.SourceFile[],
   report: (at: ts.Node, message: string) => void,
-  { root, serverDir }: { readonly root: string; readonly serverDir: string },
+  { root, dirs }: { readonly root: string; readonly dirs: AppDirs },
 ) => {
   const resolve = (spec: string, from: ts.SourceFile) => {
     const file = ts.resolveModuleName(spec, from.fileName, program.getCompilerOptions(), ts.sys).resolvedModule
@@ -265,7 +379,7 @@ const serverFilesInClientGraph = (
       const chain = [...chains.get(from)!, rel(to)]
       chains.set(to, chain)
       // Not walked further: what a server file imports is server code.
-      if (isServerOnly(to.fileName, serverDir))
+      if (isServerOnly(to.fileName, dirs))
         report(at, `The server-only "${rel(to)}" is reachable from the browser: ${chain.join(' -> ')}`)
       else queue.push(to)
     }

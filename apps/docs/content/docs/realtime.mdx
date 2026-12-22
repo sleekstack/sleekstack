@@ -1,0 +1,44 @@
+---
+title: Realtime
+description: Send live updates over Server-Sent Events and share Channels across processes with Postgres.
+---
+
+Conduit updates the notification bell over Server-Sent Events (SSE). When a Job adds a Notification to the inbox, the Worker publishes the unread count on the recipient's Channel, such as `notifications:42`. The web server then reads the current count and sends it to the browser.
+
+## Share Channels across processes
+
+Conduit uses `memoryRealtime` by default. Only subscribers in the same process receive publications. For a [separate Worker](/docs/deploy#separate-worker) or multiple web servers, set `CONDUIT_REALTIME_POSTGRES_URL` on all processes to the same Postgres database. Setting `CONDUIT_DB` alone does not enable shared Channels.
+
+The Layer File loads `postgresRealtime` from `@sleekstack/realtime/postgres` when the setting is present. Use a direct connection or a pool that preserves sessions because `LISTEN` needs a persistent session. If the URL is invalid or the startup connection fails, the app does not fall back to memory.
+
+<include>../../../realworld/modules/shared/services/realtime.layer.ts</include>
+
+## Publishing
+
+`publish(channel, data)` sends JSON to current subscribers. Neither driver replays missed messages. Store durable data in the database. For Postgres, keep the entire encoded message, including the Channel name and JSON wrapper, below 8,000 UTF-8 bytes. The driver logs a warning and drops oversized messages.
+
+## Following a channel
+
+By default, `sse(channel)` forwards each message as a `data:` event. The `heartbeat` option controls how often the server sends a comment to keep the stream open. The default is 15 seconds.
+
+For the [notification bell](/docs/notifications#the-bell), the Controller selects the Channel from the Session and returns 401 if the viewer is signed out. Its `snapshot` Effect reads the viewer's unread count instead of forwarding the published value:
+
+<include>../../../realworld/app/live/notifications/route.ts</include>
+
+The server reads the count on each new connection, when Postgres confirms the subscription, and when a message arrives. It also checks every 30 seconds by default (`refreshInterval`) to recover missed updates. It sends the first count and then only changes. A delayed message cannot overwrite the bell with an old count.
+
+If a listener disconnects, the server releases its connection and retries after one second. Each failed attempt doubles the delay up to 30 seconds. After `LISTEN` succeeds, each active bell reads its inbox again, even if nobody publishes. A failed inbox read closes the stream so the browser can reconnect with a fresh Session check.
+
+Configure proxies to forward each chunk without buffering.
+
+## In the browser
+
+`follow(url, schema)` opens an `EventSource` and returns a Stream. It drops messages that fail Schema decoding. The browser reconnects after a dropped connection. On the server, the Stream is empty.
+
+`LiveUnread` decodes counts with `Schema.Natural`. When the viewer changes, it closes the old stream and discards its last count. Even if the same user signs back in, the bell ignores late messages from the previous sign-in:
+
+<include>../../../realworld/modules/shared/live.ts</include>
+
+The header's bell shows the loaded count until the first live one arrives:
+
+<include>../../../realworld/app/layout.tsx</include>

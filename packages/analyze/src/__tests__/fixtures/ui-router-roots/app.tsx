@@ -2,8 +2,8 @@ import { Context, Effect, Layer, Schema } from 'effect'
 import { handle, Link, loader, notFound, Route, type Router, router, routes, startRouter } from '@sleekstack/router'
 import { NotFound as AppNotFound, Route as AppRoute } from './tags'
 
-class Repo extends Context.Tag('Repo')<Repo, string>() {}
-class Db extends Context.Tag('Db')<Db, string>() {}
+class Repo extends Context.Service<Repo, string>()('Repo') {}
+class Db extends Context.Service<Db, string>()('Db') {}
 
 const RepoLive = Layer.succeed(Repo, 'r')
 const DbLive = Layer.succeed(Db, 'd')

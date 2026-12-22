@@ -1,4 +1,3 @@
-/** @jsxImportSource @sleekstack/ui */
 import { match } from '@sleekstack/router'
 import { Head } from '@sleekstack/ui'
 import { ogMeta } from '@sleekstack/ui-vite/og-meta'

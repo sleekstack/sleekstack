@@ -16,3 +16,13 @@ export const sleekstack = (options: SleekstackOptions = {}): Array<Plugin> => [r
 
 // Content sites: MDX pages, prerender, search and Open Graph images. The docs site uses it.
 export { type DocsOptions, sleekContent } from './plugin.js'
+export { touchIcons, type TouchIconsOptions } from './touch-icons.js'
+export {
+  type FontFamily,
+  type FontFile,
+  type FontMetrics,
+  fallbackFace,
+  fontMetrics,
+  fonts,
+  fontsCss,
+} from './fonts.js'

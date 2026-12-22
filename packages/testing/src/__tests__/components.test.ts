@@ -6,7 +6,7 @@ import { Context, Effect, Layer } from 'effect'
 import { describe, expect, it } from 'vitest'
 import { flush, render } from '../index'
 
-class Greeter extends Context.Tag('Greeter')<Greeter, { readonly greet: () => Effect.Effect<string> }>() {}
+class Greeter extends Context.Service<Greeter, { readonly greet: () => Effect.Effect<string> }>()('Greeter') {}
 
 const Counter = () =>
   Effect.flatMap(useLocal(0), ([n, set]) => jsx('button', { onClick: () => set(n + 1), children: `Clicked ${n}` }))

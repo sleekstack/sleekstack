@@ -1,0 +1,32 @@
+---
+title: Table
+description: Sortable, filterable, selectable tables in components, with TanStack Table bound to @sleekstack/ui by @sleekstack/table.
+---
+
+`@sleekstack/table` binds [TanStack Table](https://tanstack.com/table) (v9) to `@sleekstack/ui` components, the way `@sleekstack/pacer` binds Pacer. Features, column helpers, sort and filter functions and row models come from `@tanstack/table-core`; the binding is one hook.
+
+| Export              | What it does                                                                                                                                        |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `useTable(options)` | One `Table` per component instance, built from the first run's `features` and given each run's options; a change to its state re-runs the component |
+
+The table owns its state: sorting, filters and the selected rows. Keep `data` and `columns` the same arrays between runs that do not change them, since a new array rebuilds the rows.
+
+Keep `th` and `td` directly under `tr`. A Component can add a host element. If that host sits between a row and a cell, the browser can move it while parsing the HTML, before hydration. Put the Component **inside** the cell instead. A function you call directly can return the whole native cell.
+
+## My articles
+
+Settings uses the `myArticles` Loader to list the signed-in author's articles. `sortHeader` sets `aria-sort` on the header cell and passes the current direction and sort callback to `TitleHeader`. `TitleLink` uses the article slug, so two articles with the same title still open different pages. Published and Favorites call a function, `sortButton`, for their header buttons, and their cells hold the formatted date and count.
+
+**Select all** changes only the visible rows. Filtering does not clear an earlier selection. **Delete selected** acts on all selected slugs. If the server refuses a delete, that article stays selected and Settings shows the error.
+
+<include>../../../realworld/app/(guarded)/settings/_my-articles.tsx</include>
+
+<include>../../../realworld/app/(guarded)/settings/page.tsx</include>
+
+<include>../../../realworld/modules/shared/loaders.ts</include>
+
+## Testing
+
+The Settings tests check the server HTML before parsing, then verify that hydration keeps the same controls. They also check selection after sorting, filtering and a partially refused delete.
+
+<include>../../../realworld/test/my-articles.test.ts</include>

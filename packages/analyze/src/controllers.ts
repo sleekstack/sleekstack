@@ -1,7 +1,7 @@
 /**
  * packages/analyze/src/controllers.ts
  *
- * The Controller pass: every `*.controller.ts` file, its route (the one derivation the Vite plugin shares) and its
+ * The Controller pass: every `route.ts` under the app directory, its route (the one derivation the Vite plugin shares) and its
  * methods, read through the shared signature reader. The services a method requires must come from the request
  * services, a Layer File or a `wrap` above it, and so must those a `wrap`'s result requires, from a `wrap` above that
  * one.
@@ -9,12 +9,22 @@
 
 import * as path from 'node:path'
 import ts from 'typescript'
-import { analyzeError } from './errorCodes'
-import { libId, programOf, unwrap } from './extract'
-import { readLayerFiles } from './layerFiles'
-import type { AnalyzeCode, AnalyzeError, Location } from './model'
-import { locationOf, membersOf, programSourcesOf, readSignature, sourcesOf } from './serverServices'
-import { NotSerializable, type TypeSchema, Unreadable } from './typeSchema'
+import { analyzeError } from './errorCodes.js'
+import { libId, programOf, unwrap } from './extract.js'
+import { readLayerFiles } from './layerFiles.js'
+import type { AnalyzeCode, AnalyzeError, Location } from './model.js'
+import {
+  appDirsOf,
+  generatorTypes,
+  locationOf,
+  membersOf,
+  type MethodSignature,
+  programSourcesOf,
+  readInherited,
+  readSignature,
+  sourcesOf,
+} from './serverServices.js'
+import { declaredErrorsOf, NotSerializable, type TypeSchema, Unreadable } from './typeSchema.js'
 
 export const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const
 export type ControllerMethodName = (typeof METHODS)[number]
@@ -22,18 +32,26 @@ const isMethod = (name: string): name is ControllerMethodName => (METHODS as rea
 /** The methods that may declare a `body`. */
 const BODY: ReadonlySet<string> = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 const INPUT = ['params', 'query', 'body']
-export const CONTROLLER = /\.controller\.ts$/
+/** A Controller file is named `route.ts`. */
+export const CONTROLLER = /(^|[\\/])route\.ts$/
 const DEFAULTS = '_defaults.ts'
 const EFFECT = 'effect/Effect#Effect'
 const CLASS_BASE = 'start/class#Controller'
+/** Identify inherited Controller Methods by their brand, not by the factory name. */
+const ACTION_CONTROLLER = '~sleekstack/action-controller'
+const ACTION_CONTROLLER_BRAND = `start/action-set#${ACTION_CONTROLLER}`
+/** Map each inherited Controller Method to the hook that supplies its OpenAPI summary. */
+const METHOD_ACTIONS: Readonly<Record<string, Partial<Record<ControllerMethodName, string>>>> = {
+  collection: { GET: 'list', POST: 'create' },
+  detail: { GET: 'retrieve', PUT: 'update', PATCH: 'update', DELETE: 'destroy' },
+}
 /** The services `start` provides to every call (`RequestServices` of `@sleekstack/start`). */
 const REQUEST_SERVICES: ReadonlySet<string> = new Set(
-  ['Request', 'Cookies', 'ResponseHeaders', 'ResponseStatus'].map((name) => `start/services#${name}`),
+  ['Request', 'Cookies', 'ResponseHeaders', 'ResponseStatus', 'Dispatch'].map((name) => `start/services#${name}`),
 )
 
 const STATIC = /^[\w.~-]+$/
 const PARAM = /^\[(\w+)\]$/
-const OPTIONAL = /^\[\[(\w+)\]\]$/
 const SPLAT = /^\[\.\.\.(\w+)\]$/
 const GROUP = /^\([\w.~-]+\)$/
 
@@ -51,7 +69,8 @@ export const signatureOf = (decl: ts.Declaration | undefined): ts.SignatureDecla
 
 /**
  * The default export of `sf` when it is a class, with the `Controller(...)` call it extends directly (undefined when it
- * extends anything else).
+ * extends anything else), or the base with inherited Controller Methods (`actionBase`): an Action Set's `collection`
+ * or `detail`, or the result of `CollectionController(...)` or `DetailController(...)`.
  */
 export const defaultClassOf = (sf: ts.SourceFile, checker: ts.TypeChecker) => {
   const module = checker.getSymbolAtLocation(sf)
@@ -62,53 +81,83 @@ export const defaultClassOf = (sf: ts.SourceFile, checker: ts.TypeChecker) => {
   const base = cls.heritageClauses?.find((h) => h.token === ts.SyntaxKind.ExtendsKeyword)?.types[0]?.expression
   const isController =
     base && ts.isCallExpression(base) && libId(checker.getSymbolAtLocation(base.expression), checker) === CLASS_BASE
-  return { cls, base: isController ? base : undefined }
+  const brand = base && !isController && checker.getPropertyOfType(checker.getTypeAtLocation(cls), ACTION_CONTROLLER)
+  return {
+    cls,
+    base: isController ? (base as ts.CallExpression) : undefined,
+    actionBase: brand && libId(brand, checker) === ACTION_CONTROLLER_BRAND ? base : undefined,
+    actionMetadata:
+      brand && libId(brand, checker) === ACTION_CONTROLLER_BRAND ? checker.getTypeOfSymbol(brand) : undefined,
+  }
+}
+
+/** Resolve the Action Set behind `Labels.collection()`, `notes.collection` or `DetailController({ ... })`. */
+const definitionOf = (
+  n: ts.Expression,
+  checker: ts.TypeChecker,
+  seen = new Set<ts.Node>(),
+): ts.ObjectLiteralExpression | ts.ClassDeclaration | undefined => {
+  const e = unwrap(n)
+  if (seen.has(e)) return undefined
+  seen.add(e)
+  if (ts.isObjectLiteralExpression(e)) return e
+  if (ts.isCallExpression(e)) {
+    const callee = unwrap(e.expression)
+    if (ts.isPropertyAccessExpression(callee) && ['collection', 'detail', 'route'].includes(callee.name.text))
+      return definitionOf(callee.expression, checker, seen)
+    return e.arguments[0] && definitionOf(e.arguments[0], checker, seen)
+  }
+  if (ts.isPropertyAccessExpression(e)) return definitionOf(e.expression, checker, seen)
+  if (!ts.isIdentifier(e)) return undefined
+  const local = checker.getSymbolAtLocation(e)
+  const decl = (local && local.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(local) : local)?.valueDeclaration
+  if (decl && ts.isClassDeclaration(decl)) return decl
+  return decl && ts.isVariableDeclaration(decl) && decl.initializer
+    ? definitionOf(decl.initializer, checker, seen)
+    : undefined
 }
 
 export interface ControllerRoute {
-  /** The path under the Controllers directory without `.controller.ts`, such as `articles/[slug]` or `(admin)/index`. */
+  /** The Controller's folder from the app directory, such as `/api/articles/[slug]` or `/(admin)/users`. */
   readonly route: string
-  /** The URL pattern in route table syntax, such as `/articles/:slug`. */
+  /** The URL pattern in route table syntax, such as `/api/articles/:slug`. */
   readonly pattern: string
 }
 
 /**
- * The route of the Controller `file` under `controllersDir` (both absolute), in the file-route syntax: `[id]` is `:id`,
- * `[[id]]` is `:id?`, `[...rest]` is `*rest`, a `(group)` adds no segment, and an `index` file is its directory's path;
- * the route name keeps `(group)` and `index`. Undefined under a file or directory starting with `_` (not a route).
- * Throws naming the file when it is outside `controllersDir`, a segment has none of the forms, or an optional or splat
- * segment is not the last one.
+ * The route of the Controller `file` (a `route.ts`) under `appDir`, both absolute: its folder, where `[id]` is `:id`,
+ * `[...rest]` is `*rest` and a `(group)` adds no segment. Undefined under a `_` folder (private, not a route). Throws
+ * naming the file when it is outside `appDir`, a folder has none of the forms, or a splat folder is not the last one.
  */
-export const controllerRoute = (controllersDir: string, file: string): ControllerRoute | undefined => {
+export const controllerRoute = (appDir: string, file: string): ControllerRoute | undefined => {
   const invalid = (why: string): never => {
     throw new Error(`sleekstack: invalid Controller file ${file}: ${why}`)
   }
-  const rel = path.relative(controllersDir, file)
+  const rel = path.relative(appDir, file)
   if (path.isAbsolute(rel) || rel.split(/[\\/]/)[0] === '..')
-    return invalid(`it is outside the Controllers directory ${controllersDir}`)
-  const route = rel.split(/[\\/]/).join('/').replace(CONTROLLER, '')
-  const segments = route.split('/')
+    return invalid(`it is outside the app directory ${appDir}`)
+  if (!CONTROLLER.test(file)) return invalid('a Controller file is named route.ts')
+  const segments = rel.split(/[\\/]/).slice(0, -1)
   if (segments.some((s) => s.startsWith('_'))) return undefined
-  if (segments.at(-1) === 'index') segments.pop()
   const parts = segments
     .map((segment) => {
       const [, param] = PARAM.exec(segment) ?? []
       if (param) return `:${param}`
-      const [, optional] = OPTIONAL.exec(segment) ?? []
-      if (optional) return `:${optional}?`
       const [, splat] = SPLAT.exec(segment) ?? []
       if (splat) return `*${splat}`
       if (GROUP.test(segment)) return ''
       if (STATIC.test(segment)) return segment
-      return invalid(`segment "${segment}" is neither a name, a [param], a [[param]], a [...splat] nor a (group)`)
+      return invalid(`folder "${segment}" is neither a name, a [param], a [...splat] nor a (group)`)
     })
     .filter((s) => s !== '')
-  if (parts.slice(0, -1).some((s) => s.endsWith('?') || s.startsWith('*')))
-    return invalid('an optional or splat segment must be the last one')
-  return { route, pattern: `/${parts.join('/')}` }
+  if (parts.slice(0, -1).some((s) => s.startsWith('*'))) return invalid('a [...splat] folder must be the last one')
+  return { route: `/${segments.join('/')}`, pattern: `/${parts.join('/')}` }
 }
 
 export interface ControllerMethod {
+  readonly summary?: string
+  /** Server-only identities of declared Schema failures, without their fields. */
+  readonly declaredErrors?: readonly { readonly identity: string; readonly tag: string }[]
   readonly name: ControllerMethodName
   readonly location: Location
   /** The services the method requires: its `R`. */
@@ -146,18 +195,15 @@ export interface ControllerReport {
   readonly checker: ts.TypeChecker
 }
 
-/**
- * `serverDir` (default `server`) and `controllersDir` (default `<serverDir>/routes`) are relative to the tsconfig
- * directory.
- */
+/** `appDir` (default `app`) and `modulesDir` (default `modules`) are relative to the tsconfig directory. */
 export function analyzeControllers(opts: {
   readonly project: string
-  readonly serverDir?: string
-  readonly controllersDir?: string
+  readonly appDir?: string
+  readonly modulesDir?: string
 }): ControllerReport {
   const { root, program, checker } = programOf(opts.project)
-  const serverDir = path.resolve(root, opts.serverDir ?? 'server')
-  const controllersDir = opts.controllersDir ? path.resolve(root, opts.controllersDir) : path.join(serverDir, 'routes')
+  const appDirs = appDirsOf(root, opts)
+  const { appDir } = appDirs
   const errors: AnalyzeError[] = []
   const report = (code: AnalyzeCode, n: ts.Node, message: string) =>
     errors.push(analyzeError(code, message, locationOf(root, n)))
@@ -202,11 +248,11 @@ export function analyzeControllers(opts: {
   const defaults = new Map(
     sources.filter((sf) => path.basename(sf.fileName) === DEFAULTS).map((sf) => [path.dirname(sf.fileName), sf]),
   )
-  /** Every `wrap` around `sf`, outer first: each `_defaults.ts` from the server directory down, then its own. */
+  /** Every `wrap` around `sf`, outer first: each `_defaults.ts` from the app directory down, then its own. */
   const wraps = (sf: ts.SourceFile) => {
-    const dirs = under(serverDir, path.dirname(sf.fileName))
+    const dirs = under(appDir, path.dirname(sf.fileName))
     const chain = dirs
-      ? [serverDir, ...dirs.map((_, i) => path.join(serverDir, ...dirs.slice(0, i + 1)))].flatMap(
+      ? [appDir, ...dirs.map((_, i) => path.join(appDir, ...dirs.slice(0, i + 1)))].flatMap(
           (dir) => defaults.get(dir) ?? [],
         )
       : []
@@ -317,6 +363,10 @@ export function analyzeControllers(opts: {
       return undefined
     }
 
+  const response = checker.resolveName('Response', undefined, ts.SymbolFlags.Type, false)
+  const skipSuccess = (type: ts.Type) =>
+    !!(type.flags & ts.TypeFlags.Never) || (response !== undefined && type.getSymbol() === response)
+
   /** The method `name` written at `at` with the signature `sig` (undefined when it is not written as a function). */
   const methodOf = (
     route: ControllerRoute,
@@ -324,22 +374,54 @@ export function analyzeControllers(opts: {
     sig: ts.SignatureDeclaration | undefined,
     at: ts.Node,
   ): ControllerMethod | undefined => {
-    const label = `Controller "${route.route}" ${name}`
-    const shape = (n: ts.Node, why: string) => void report('ControllerMethodShape', n, `${label} ${why}`)
-    if (!sig) return shape(at, `is not written as a function; write \`export const ${name} = (input: { ... }) => ...\``)
-    const read = readSignature({ program, checker, root, serverDir }, sig, {
+    if (!sig)
+      return void report(
+        'ControllerMethodShape',
+        at,
+        `Controller "${route.route}" ${name} is not written as a function; write \`export const ${name} = (input: { ... }) => ...\``,
+      )
+    const read = readSignature({ program, checker, root, ...appDirs }, sig, {
       returns: 'optional',
       errors: 'any',
       input: inputRule(name),
+      skipSuccess,
     })
+    return methodFrom(route, name, read, {
+      signature: sig,
+      param: sig.parameters[0] ?? sig,
+      at,
+      doc: at,
+      typed: !!sig.type,
+    })
+  }
+
+  /**
+   * The Controller Method `name` from its read types. `signature` is where a type that cannot be serialized is reported,
+   * `param` where its input is, `at` its location, `doc` the node whose JSDoc is its summary; `typed`: its result type
+   * is written, so its declared errors are read.
+   */
+  const methodFrom = (
+    route: ControllerRoute,
+    name: ControllerMethodName,
+    read: MethodSignature<TypeSchema | undefined> | Unreadable | NotSerializable,
+    where: {
+      readonly signature: ts.Node
+      readonly param: ts.Node
+      readonly at: ts.Node
+      readonly doc: ts.Node | undefined
+      readonly typed: boolean
+    },
+  ): ControllerMethod | undefined => {
+    const label = `Controller "${route.route}" ${name}`
+    const shape = (n: ts.Node, why: string) => void report('ControllerMethodShape', n, `${label} ${why}`)
     if (read instanceof Unreadable) return shape(read.at, read.why)
     if (read instanceof NotSerializable)
       return void report(
         'ServerServiceTypeNotSerializable',
-        sig,
+        where.signature,
         `${label}: ${read.path} has type "${read.text}", which is not serializable (${read.why})`,
       )
-    const param = sig.parameters[0] ?? sig
+    const { param, at } = where
     const { input } = read.schema
     if (input.kind === 'ref')
       return shape(param, 'reads its whole input from a Schema reference; reference a Schema for params, query or body')
@@ -372,8 +454,13 @@ export function analyzeControllers(opts: {
         param,
         `${label} declares params ${list(keys)}, but its path ${route.pattern} has ${list(wanted)}`,
       )
+    const declaredErrors = where.typed ? declaredErrorsOf(read.error, checker, root) : []
+    const doc = where.doc && ts.getJSDocCommentsAndTags(where.doc).find(ts.isJSDoc)
+    const summary = ts.getTextOfJSDocComment(doc?.comment)?.trim().replace(/\s+/g, ' ')
     return {
       name,
+      ...(summary && { summary }),
+      ...(declaredErrors.length && { declaredErrors }),
       location: locationOf(root, at),
       requires: read.requires,
       schema: { input: marked, success: read.schema.success },
@@ -384,13 +471,20 @@ export function analyzeControllers(opts: {
    * The methods of a default-exported class extending `Controller(...)` directly (R3): each HTTP-named member a
    * generator method with a written `Gen<A, E, R>`, read as a named export is.
    */
-  const classMethods = (route: ControllerRoute, cls: ts.ClassLikeDeclaration): ControllerMethod[] => {
+  const classMethods = (
+    route: ControllerRoute,
+    cls: ts.ClassLikeDeclaration,
+    actionBase: ts.Expression | undefined,
+    actionMetadata: ts.Type | undefined,
+  ): ControllerMethod[] => {
     const methods: ControllerMethod[] = []
     let named = false
+    const written = new Set<string>()
     for (const member of cls.members) {
       const name = member.name && ts.isIdentifier(member.name) ? member.name.text : ''
       if (!isMethod(name)) continue
       named = true
+      written.add(name)
       const generator =
         ts.isMethodDeclaration(member) &&
         member.asteriskToken &&
@@ -406,6 +500,69 @@ export function analyzeControllers(opts: {
       const method = methodOf(route, name, signatureOf(member), member)
       if (method) methods.push(method)
     }
+
+    const instance = checker.getTypeAtLocation(cls)
+    const definition = actionBase && definitionOf(actionBase, checker)
+    const scope = actionMetadata?.getProperty('scope')
+    const scopeType = scope && checker.getTypeOfSymbol(scope)
+    // A `route(methods)` names its own action per HTTP method, in its metadata's `actions`.
+    const routed = actionMetadata?.getProperty('actions')
+    const endpoints =
+      scopeType?.isStringLiteral() && scopeType.value === 'route' && routed
+        ? Object.fromEntries(
+            checker.getPropertiesOfType(checker.getTypeOfSymbol(routed)).flatMap((p) => {
+              const t = checker.getTypeOfSymbol(p)
+              return t.isStringLiteral() ? [[p.name, t.value]] : []
+            }),
+          )
+        : scopeType?.isStringLiteral()
+          ? METHOD_ACTIONS[scopeType.value]
+          : undefined
+    const projected = actionMetadata?.getProperty('methods')
+    const actionMethods = projected && checker.getTypeOfSymbol(projected)
+    for (const name of METHODS) {
+      if (written.has(name)) continue
+      const action = endpoints?.[name]
+      if (!action) continue
+      const prop = actionMethods?.getProperty(name)
+      const [sig] = prop ? checker.getTypeOfSymbol(prop).getCallSignatures() : []
+      if (!sig) continue
+      named = true
+      const member = instance.getProperty(action)?.valueDeclaration
+      const hook =
+        member && member.parent && ts.isClassLike(member.parent)
+          ? member
+          : definition && ts.isClassDeclaration(definition)
+            ? checker.getTypeAtLocation(definition).getProperty(action)?.valueDeclaration
+            : definition?.properties.find((p) => p.name && ts.isIdentifier(p.name) && p.name.text === action)
+      if (member === hook && member) {
+        const actionSig = ts.isMethodDeclaration(member) && checker.getSignatureFromDeclaration(member)
+        const result = actionSig && checker.getReturnTypeOfSignature(actionSig)
+        if (
+          !result ||
+          (libId(result.aliasSymbol ?? result.getSymbol(), checker) !== EFFECT && !generatorTypes(result, checker))
+        ) {
+          report(
+            'ControllerMethodShape',
+            member,
+            `Controller "${route.route}" ${action} must be a class method that yields Effects or returns an Effect`,
+          )
+          continue
+        }
+      }
+      const read = readInherited({ program, checker, root, ...appDirs }, cls, sig, {
+        errors: 'any',
+        input: inputRule(name),
+      })
+      const method = methodFrom(route, name, read, {
+        signature: cls,
+        param: cls,
+        at: hook ?? cls,
+        doc: hook,
+        typed: true,
+      })
+      if (method) methods.push(method)
+    }
     if (!named)
       report(
         'ControllerMethodShape',
@@ -418,8 +575,8 @@ export function analyzeControllers(opts: {
   const controllerClassOf = (sf: ts.SourceFile, route: ControllerRoute) => {
     const found = defaultClassOf(sf, checker)
     if (!found) return undefined
-    const { cls, base } = found
-    if (!base) {
+    const { cls, base, actionBase, actionMetadata } = found
+    if (!base && !actionBase) {
       report(
         'ControllerMethodShape',
         cls,
@@ -427,31 +584,34 @@ export function analyzeControllers(opts: {
       )
       return null
     }
-    const deps = base.arguments[0]
-    const declared = deps
-      ? checker.getPropertiesOfType(checker.getTypeAtLocation(deps)).map((p) => ({
-          name: p.name,
-          tag: checker.getTypeOfSymbol(p),
-          location: locationOf(root, p.valueDeclaration ?? deps),
-        }))
-      : []
-    return { cls, declared }
+    const deps = base?.arguments[0]
+    const declaredTags = actionMetadata?.getProperty('dependencies')
+    const tags = deps ? checker.getTypeAtLocation(deps) : declaredTags && checker.getTypeOfSymbol(declaredTags)
+    const declared =
+      tags?.getProperties().map((p) => ({
+        name: p.name,
+        tag: checker.getTypeOfSymbol(p),
+        location: locationOf(root, p.valueDeclaration ?? deps ?? cls),
+      })) ?? []
+    return { cls, declared, actionBase, actionMetadata }
   }
 
   const controllers: ControllerDecl[] = []
   /** A `_defaults.ts` wrap is checked for each Controller beneath it, and reported once per missing service. */
   const reportedWraps = new Set<string>()
-  for (const sf of sources.filter((s) => CONTROLLER.test(s.fileName))) {
+  for (const sf of sources.filter((s) => CONTROLLER.test(s.fileName) && under(appDir, s.fileName))) {
     let route: ControllerRoute | undefined
     try {
-      route = controllerRoute(controllersDir, sf.fileName)
+      route = controllerRoute(appDir, sf.fileName)
     } catch (e) {
       report('Unresolvable', sf, (e as Error).message)
       continue
     }
     if (!route) continue
     const controllerClass = controllerClassOf(sf, route)
-    const methods: ControllerMethod[] = controllerClass ? classMethods(route, controllerClass.cls) : []
+    const methods: ControllerMethod[] = controllerClass
+      ? classMethods(route, controllerClass.cls, controllerClass.actionBase, controllerClass.actionMetadata)
+      : []
     for (const exported of exportsOf(sf)) {
       const name = exported.getName()
       // A type export is erased: never served.

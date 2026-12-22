@@ -1,12 +1,11 @@
 /**
  * The app runtime `start` serves requests on. `configureRuntime` stores the config; the runtime is built lazily on
- * first use and held in a process-global slot (`effect/GlobalValue`) so dev HMR and duplicate module copies share it.
+ * first use and held in a process-global slot (a `globalThis` symbol) so dev HMR and duplicate module copies share it.
  * The same config again is a no-op; a different one interrupts in-flight `runEffect` calls, then disposes the old
  * runtime.
  */
 
-import { Cause, Context, Effect, Exit, Fiber, Layer, ManagedRuntime, Runtime, Scope } from 'effect'
-import { globalValue } from 'effect/GlobalValue'
+import { Cause, Context, Effect, Exit, Fiber, Layer, ManagedRuntime, Scope } from 'effect'
 
 /** Why an error was reported: a call's defect, a finalizer/disposal failure, or a failed layer build. */
 export interface ErrorInfo {
@@ -35,16 +34,17 @@ interface RuntimeSlot {
   /** The runtime for the current config, created lazily; reset when its build fails. */
   runtime: ManagedRuntime.ManagedRuntime<any, any> | undefined
   /** In-flight `runEffect` fibers, interrupted on reconfigure before the runtime is disposed. */
-  fibers: Set<Fiber.RuntimeFiber<any, any>>
+  fibers: Set<Fiber.Fiber<any, any>>
 }
 
+const SLOT = Symbol.for('@sleekstack/runtime/runtime-slot/v5')
 const getSlot = (): RuntimeSlot =>
-  globalValue('@sleekstack/runtime/runtime-slot/v4', (): RuntimeSlot => ({
+  ((globalThis as { [SLOT]?: RuntimeSlot })[SLOT] ??= {
     config: undefined,
     disposing: undefined,
     runtime: undefined,
     fibers: new Set(),
-  }))
+  })
 
 /**
  * Stores the runtime config. The same reference is a no-op; anything else interrupts in-flight `runEffect` calls, then
@@ -88,7 +88,10 @@ const findControlFlow = (
   cause: Cause.Cause<unknown>,
   isControlFlow: ControlFlowClassifier,
 ): { readonly value: unknown } | undefined => {
-  const values = [...Cause.defects(cause), ...Cause.failures(cause)]
+  const values = [
+    ...cause.reasons.filter(Cause.isDieReason).map((r) => r.defect),
+    ...cause.reasons.filter(Cause.isFailReason).map((r) => r.error),
+  ]
   const i = values.findIndex(isControlFlow)
   return i === -1 ? undefined : { value: values[i] }
 }
@@ -115,7 +118,7 @@ const runtimeFor = (slot: RuntimeSlot, config: RuntimeConfig): ManagedRuntime.Ma
  * finalizer failures go to `onError` once each; a finalizer failure never changes the result.
  *
  * @throws `RuntimeNotConfigured` (rejection) when called before `configureRuntime`.
- * @throws `FiberFailure` (rejection, as `Effect.runPromise`) on a typed failure, defect or interruption; a value the
+ * @throws the squashed cause (rejection, as `Effect.runPromise`) on a typed failure, defect or interruption; a value the
  *   classifier marks as control flow is rethrown as-is.
  */
 export async function runEffect<A, E, R>(effect: Effect.Effect<A, E, R>, options: RunEffectOptions = {}): Promise<A> {
@@ -145,7 +148,7 @@ export async function runEffect<A, E, R>(effect: Effect.Effect<A, E, R>, options
   const fiber = Effect.runFork(
     Effect.gen(function* () {
       if (disposing) yield* Effect.promise(() => disposing)
-      const built = yield* Effect.exit(runtime.runtimeEffect)
+      const built = yield* Effect.exit(runtime.contextEffect)
       if (Exit.isFailure(built)) return { buildFailure: built.cause } as const
       return { exit: yield* Effect.provide(program, built.value) } as const
     }),
@@ -160,7 +163,7 @@ export async function runEffect<A, E, R>(effect: Effect.Effect<A, E, R>, options
     // A failed build is not cached: the next call builds again.
     if (slot.runtime === runtime) slot.runtime = undefined
     const controlFlow = findControlFlow(failure, isControlFlow)
-    if (controlFlow === undefined && !Cause.isInterruptedOnly(failure)) report(config, failure, 'build')
+    if (controlFlow === undefined && !Cause.hasInterruptsOnly(failure)) report(config, failure, 'build')
     await disposeReported(config, runtime)
     if (controlFlow !== undefined) throw controlFlow.value
     // Reject exactly as `Effect.runPromise` would.
@@ -174,6 +177,6 @@ export async function runEffect<A, E, R>(effect: Effect.Effect<A, E, R>, options
   const cause = exit.cause
   const controlFlow = findControlFlow(cause, isControlFlow)
   if (controlFlow !== undefined) throw controlFlow.value
-  if (!Cause.isInterruptedOnly(cause) && Cause.isDie(cause)) report(config, cause, 'call')
-  throw Runtime.makeFiberFailure(cause)
+  if (!Cause.hasInterruptsOnly(cause) && Cause.hasDies(cause)) report(config, cause, 'call')
+  throw Cause.squash(cause)
 }

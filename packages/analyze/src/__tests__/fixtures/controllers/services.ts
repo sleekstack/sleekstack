@@ -1,6 +1,6 @@
 import { Context } from 'effect'
 
-export class Users extends Context.Tag('Users')<Users, { readonly name: (id: number) => string }>() {}
-export class Viewer extends Context.Tag('Viewer')<Viewer, { readonly id: string }>() {}
-export class Audit extends Context.Tag('Audit')<Audit, { readonly log: (line: string) => void }>() {}
-export class Clock extends Context.Tag('Clock')<Clock, { readonly now: () => number }>() {}
+export class Users extends Context.Service<Users, { readonly name: (id: number) => string }>()('Users') {}
+export class Viewer extends Context.Service<Viewer, { readonly id: string }>()('Viewer') {}
+export class Audit extends Context.Service<Audit, { readonly log: (line: string) => void }>()('Audit') {}
+export class Clock extends Context.Service<Clock, { readonly now: () => number }>()('Clock') {}

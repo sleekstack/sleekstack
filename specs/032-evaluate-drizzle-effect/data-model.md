@@ -1,0 +1,9 @@
+# 032 trial data
+
+Use existing Migrations and disposable fixtures. No schema change.
+
+- **Fixture:** authors A and B have articles. C has none. B follows A and favorites one A article. A has two articles at the same `created_at`, one with two distinct tags and one without tags. Keep B's article as an exclusion control. Fix viewer B, author, limit and offset for each pair of reads.
+- **Article:** internal `articles.id` references an author through `author_id`. `article_tags(article_id, tag_id)` links to `tags.id`. Compare `slug`, `title`, `description`, `body`, `createdAt`, `updatedAt`, sorted `tagList`, numeric `favoritesCount`, boolean `favorited` and `author` (`username`, `bio`, `image`, `following`). Preserve nulls. Validate against `apps/realworld/modules/articles/domain/model.ts`.
+- **ArticleList:** ordered articles plus `articlesCount` before pagination. Order by `articles.created_at` descending, then `articles.id` descending. A returns two, C returns `[]` and zero. Do not sort the results in the assertion.
+- **Write fixture:** fresh existing untagged article, original description D0, distinct D1 and an existing unlinked tag T. Initial state `(D0, 0 links to T)`. Either first step changes exactly one coordinate. Both steps produce `(D1, 1)`. Commit preserves that pair. Forced failure restores `(D0, 0)`. Any other state fails. Check unrelated rows against the initial snapshot.
+- **Decision record:** one run identifies revision, package versions, driver versions, command and fixture. Unique case key = dialect × (read scenario or write order and outcome). Each case stores expectation, observation, failure tag if any, status, evidence locator and blocker. Missing observations are untested. Derive one recommendation and downstream gate from all 12 cases. Exclude credentials and Session tokens.

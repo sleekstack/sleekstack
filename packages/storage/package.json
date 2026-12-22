@@ -1,0 +1,61 @@
+{
+  "name": "@sleekstack/storage",
+  "version": "0.0.1",
+  "type": "module",
+  "sideEffects": false,
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./remote-decode": "./dist/remote-decode.js",
+    "./s3": {
+      "types": "./dist/s3.d.ts",
+      "default": "./dist/s3.js"
+    },
+    "./s3-fake": {
+      "types": "./dist/s3-fake.d.ts",
+      "default": "./dist/s3-fake.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "pnpm build && vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "effect": "^4.2.1",
+    "@aws-sdk/client-s3": "^3.1194.0"
+  },
+  "devDependencies": {
+    "@aws-sdk/client-s3": "^3.1194.0",
+    "@types/busboy": "^1.5.5",
+    "@types/node": "^22.20.1",
+    "effect": "^4.2.1",
+    "vitest": "^4.1.12"
+  },
+  "dependencies": {
+    "busboy": "^1.6.0",
+    "ipaddr.js": "^2.5.0",
+    "sharp": "^0.35.6"
+  },
+  "peerDependenciesMeta": {
+    "@aws-sdk/client-s3": {
+      "optional": true
+    }
+  },
+  "license": "MPL-2.0",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sleekstack/sleekstack.git",
+    "directory": "packages/storage"
+  }
+}

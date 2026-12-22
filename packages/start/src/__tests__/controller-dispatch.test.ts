@@ -22,14 +22,14 @@ const entry = (
   options: ControllerEntry['options'] = [],
 ): ControllerEntry => ({ route: pattern, pattern, methods, options })
 
-const params = Schema.Record({ key: Schema.String, value: Schema.String })
+const params = Schema.Record(Schema.String, Schema.String)
 const echo: ControllerMethodEntry = { params, run: ({ params }) => Effect.succeed(params) }
 const answer = (value: unknown): ControllerMethodEntry => ({ run: () => Effect.succeed(value) })
 
 // Maps every failure to a JSON 418 naming it, and marks each answer it runs.
 const wrap: Wrap = (next) =>
   next.pipe(
-    Effect.catchAll((e: { _tag: string }) => Effect.succeed(Response.json({ error: e._tag }, { status: 418 }))),
+    Effect.catch((e: { _tag: string }) => Effect.succeed(Response.json({ error: e._tag }, { status: 418 }))),
     Effect.map((res) => {
       const headers = new Headers(res.headers)
       headers.set('x-wrapped', '1')
@@ -50,6 +50,7 @@ const discovered: { app: DiscoveredApp } = {
       entry('/items/:id', { GET: echo, PATCH: answer('patched') }),
       entry('/files/*path', { GET: echo }),
       entry('/posts', { POST: answer('posted') }),
+      entry('/documented', { GET: { ...answer('ok'), summary: 'Read', declaredErrors: [] }, POST: answer('ok') }),
       entry('/empty', {}),
       entry('/stream', {
         GET: {
@@ -59,12 +60,12 @@ const discovered: { app: DiscoveredApp } = {
       entry('/status/:n', {
         GET: {
           params,
-          run: ({ params }) =>
-            Effect.gen(function* () {
-              yield* ResponseStatus.set(Number(params.n))
-              yield* Effect.sleep(params.n === '201' ? '30 millis' : '1 millis')
-              return params.n
-            }),
+          // A `function*` method runs as Effect.gen runs it.
+          run: function* ({ params }) {
+            yield* ResponseStatus.set(Number(params.n))
+            yield* Effect.sleep(params.n === '201' ? '30 millis' : '1 millis')
+            return params.n
+          },
         },
       }),
       entry(
@@ -72,12 +73,11 @@ const discovered: { app: DiscoveredApp } = {
         {
           GET: echo,
           POST: {
-            run: () =>
-              Effect.gen(function* () {
-                yield* ResponseStatus.set(201)
-                yield* (yield* Cookies).set('staged', '1')
-                return yield* new Conflict()
-              }),
+            run: function* () {
+              yield* ResponseStatus.set(201)
+              yield* (yield* Cookies).set('staged', '1')
+              return yield* new Conflict()
+            },
           },
         },
         [{ file: 'wrapped/_defaults.ts', wrap }],
@@ -98,6 +98,10 @@ const call = (path: string, method = 'GET') => server.fetch(new Request(`http://
 
 describe('Controller dispatch', () => {
   const page = expect.stringContaining('<p>missing</p>')
+
+  it('dispatches the same answer with or without documentation', async () => {
+    for (const verb of ['GET', 'POST']) expect(await (await call('/documented', verb)).json()).toBe('ok')
+  })
 
   it.each([
     ['GET', '/items/a%2Fb', 200, null, '{"id":"a/b"}'],

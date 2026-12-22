@@ -2,7 +2,7 @@ import { Context, Effect, Layer } from 'effect'
 import { Pending } from '@sleekstack/ui/jsx-runtime'
 import { el, mount } from '@sleekstack/ui'
 
-class Log extends Context.Tag('Log')<Log, { readonly line: (s: string) => Effect.Effect<void> }>() {}
+class Log extends Context.Service<Log, { readonly line: (s: string) => Effect.Effect<void> }>()('Log') {}
 class Boom {
   readonly _tag = 'Boom'
 }

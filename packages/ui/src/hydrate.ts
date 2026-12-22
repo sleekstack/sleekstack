@@ -1,6 +1,7 @@
+import { swapIn } from './stream.js'
 import { Cause, Data, Effect, type Layer, Option, type Scope } from 'effect'
 import type { AtomStore } from '@sleekstack/core'
-import { Transfer } from './transfer'
+import { Transfer } from './transfer.js'
 import {
   build,
   mount,
@@ -16,11 +17,16 @@ import {
   owned,
   start,
   watch,
-} from './dom'
-import type { Node } from './node'
-import type { HydratingCell } from './pending'
-import { Store } from './reactive'
-import { checkAttr, checkTag, TEXT_SEPARATOR } from './string'
+} from './dom.js'
+import type { Node } from './node.js'
+import type { HydratingCell } from './pending.js'
+import { Store } from './reactive.js'
+import { checkAttr, checkTag, TEXT_SEPARATOR } from './string.js'
+
+/** Finish swaps before the router selects which server tree to hydrate. */
+export const applyStreamed = (container: Element): void => {
+  container.querySelectorAll<HTMLTemplateElement>('template[data-sleek-swap]').forEach(swapIn)
+}
 
 /** `hydrateMount` on a container that a `mount` or `hydrateMount` already rendered into. */
 export class HydrateConflict extends Data.TaggedError('HydrateConflict')<{ readonly container: Element }> {}
@@ -107,7 +113,7 @@ const mismatch = (
   dom: ChildNode | undefined,
   parent: globalThis.Node,
   env: Env,
-  scopes: Array<Scope.CloseableScope>,
+  scopes: Array<Scope.Closeable>,
 ): Live | null => {
   report(env, n._tag === 'Element' ? `<${n.tag}>` : n._tag, dom)
   const l = build(n, key, env, scopes)
@@ -126,7 +132,7 @@ const adoptOne = (
   dom: ChildNode | undefined,
   parent: globalThis.Node,
   env: Env,
-  scopes: Array<Scope.CloseableScope>,
+  scopes: Array<Scope.Closeable>,
 ): Live | null => {
   try {
     const keyed = key === undefined ? {} : { key }
@@ -188,7 +194,7 @@ const adoptAll = (
   nodes: ReadonlyArray<Node>,
   parent: globalThis.Node,
   env: Env,
-  scopes: Array<Scope.CloseableScope>,
+  scopes: Array<Scope.Closeable>,
 ): Array<Live> => {
   for (const d of [...parent.childNodes]) if (isSeparator(d)) d.remove()
   const list = flat(nodes, scopes)
@@ -230,8 +236,9 @@ export const hydrateMount = async <E, A, LE = never>(
 ): Promise<Mounted> => {
   const { container, onError } = opts
   if (owned(container)) throw new HydrateConflict({ container })
+  applyStreamed(container)
   const p = readPayload(container, onError)
-  if (p) app = Effect.zipRight(seed(p, onError), app) as typeof app
+  if (p) app = Effect.andThen(seed(p, onError), app) as typeof app
   let broken = false
   const cell: HydratingCell = { on: true }
   const h = await start(

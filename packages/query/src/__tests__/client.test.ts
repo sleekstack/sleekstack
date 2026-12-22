@@ -3,7 +3,7 @@ import { Context, Data, Effect, Exit, Layer, Scope } from 'effect'
 import { MutationObserver, QueryClient } from '@tanstack/query-core'
 import { effectFn, QueryClientLive, QueryClientTag } from '../index'
 
-class Greeting extends Context.Tag('Greeting')<Greeting, string>() {}
+class Greeting extends Context.Service<Greeting, string>()('Greeting') {}
 class Boom extends Data.TaggedError('Boom')<{ n: number }> {}
 
 /** Builds the layer (with `Greeting` provided) in a fresh scope. */
@@ -124,7 +124,7 @@ describe('effectFn', () => {
   })
 
   it('a missing Tag rejects with the standard missing-dependency error', async () => {
-    class Missing extends Context.Tag('Missing')<Missing, number>() {}
+    class Missing extends Context.Service<Missing, number>()('Missing') {}
     await expect(run(effectFn(Missing))).rejects.toThrow(/Service not found: Missing/)
   })
 

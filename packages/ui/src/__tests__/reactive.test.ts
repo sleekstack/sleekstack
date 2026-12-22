@@ -9,7 +9,7 @@ import { commitSlots, dropSlots, Frame, makeFrame } from '../reactive'
 const jsx = (type: any, props: any, key?: string | number) => rawJsx(type, props, key)
 
 const count = Atom.make(3)
-class Greeting extends Context.Tag('Greeting')<Greeting, string>() {}
+class Greeting extends Context.Service<Greeting, string>()('Greeting') {}
 class Boom extends Data.TaggedError('Boom')<{}> {}
 
 const Counter = () => Effect.map(useAtomValue(count), (n) => el('b', {}, String(n)))

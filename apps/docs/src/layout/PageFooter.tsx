@@ -1,4 +1,3 @@
-/** @jsxImportSource @sleekstack/ui */
 import { neighbours, type NavNode } from './nav'
 
 /** Links to the previous and next page in sidebar order. */

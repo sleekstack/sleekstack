@@ -1,11 +1,10 @@
 import { Context, Effect, Layer } from 'effect'
-import type { YieldWrap } from 'effect/Utils'
-import type { ControllerMethodEntry } from './app'
-import { type Method, methods as httpMethods } from './controller'
+import { type Method, methods as httpMethods } from './controller.js'
+import type { AsEffect } from './gen.js'
 
-type Deps = Record<string, Context.Tag<any, any>>
-type Provided<D extends Deps> = { readonly [K in keyof D]: Context.Tag.Service<D[K]> }
-type Needs<D extends Deps> = Context.Tag.Identifier<D[keyof D]>
+type Deps = Record<string, Context.Service<any, any>>
+type Provided<D extends Deps> = { readonly [K in keyof D]: D[K]['Service'] }
+type Needs<D extends Deps> = D[keyof D]['Identifier']
 
 /**
  * The written return type of a generator method of a {@link Service} or a {@link Controller}: a `Generator` of yielded
@@ -26,15 +25,15 @@ type Needs<D extends Deps> = Context.Tag.Identifier<D[keyof D]>
  * export const program = Effect.gen(() => first(['a']))
  * ```
  */
-export type Gen<A, E = never, R = never> = Generator<YieldWrap<Effect.Effect<any, E, R>>, A, any>
+export type Gen<A, E = never, R = never> = Generator<Effect.Effect<any, E, R>, A, any>
 
 /** What a generator method asks of its caller: the Effect it runs as, needing the service itself too. */
 export type Call<Self, G> =
   G extends Generator<infer Y, infer A, any>
     ? Effect.Effect<
         A,
-        [Y] extends [never] ? never : [Y] extends [YieldWrap<Effect.Effect<any, infer E, any>>] ? E : never,
-        Self | ([Y] extends [never] ? never : [Y] extends [YieldWrap<Effect.Effect<any, any, infer R>>] ? R : never)
+        [Y] extends [never] ? never : [Y] extends [Effect.Effect<any, infer E, any>] ? E : never,
+        Self | ([Y] extends [never] ? never : [Y] extends [Effect.Effect<any, any, infer R>] ? R : never)
       >
     : never
 
@@ -51,14 +50,34 @@ export type Accessors<Self> = {
  * The Controller Methods of the class Controller `C` as the functions they run as, each an Effect of its written `Gen`.
  * The generated `ControllerModules` names it for a class Controller file.
  */
-export type ControllerMethodsOf<C extends abstract new (...args: any) => any> = {
-  readonly [K in Extract<keyof InstanceType<C>, Method>]: InstanceType<C>[K] extends (...args: infer A) => infer G
+export type ControllerMethodsOf<C extends abstract new (...args: any) => any> = EffectMethods<
+  ControllerMethodShape<InstanceType<C>>
+>
+
+type EffectMethods<M> = {
+  readonly [K in Extract<keyof M, Method>]: M[K] extends (...args: infer A) => infer G
     ? (...args: A) => Call<never, G>
     : never
 }
 
+export type ControllerMethodShape<T> = T extends {
+  readonly '~sleekstack/action-controller': { readonly methods: infer M }
+}
+  ? Omit<T, keyof M> & M
+  : T
+
+/**
+ * The Controller Methods a function Controller file exports, each as the Effect it runs: a `function*` returning a
+ * `Gen` as its Effect, as a class Controller's method is. The generated `ControllerModules` names it for such a file.
+ */
+export type ControllerFunctionsOf<M> = {
+  readonly [K in Extract<keyof M, Method>]: M[K] extends (...args: infer A) => infer T
+    ? (...args: A) => AsEffect<T>
+    : never
+}
+
 type ServiceClass<Self, D extends Deps> = (new (provided: Provided<D>) => Provided<D>) &
-  Context.Tag<Self, Self> & { readonly Default: Layer.Layer<Self, never, Needs<D>> }
+  Context.Service<Self, Self> & { readonly Default: Layer.Layer<Self, never, Needs<D>> }
 
 type ControllerClass<D extends Deps> = (new (provided: Provided<D>) => Provided<D>) & {
   /**
@@ -68,7 +87,7 @@ type ControllerClass<D extends Deps> = (new (provided: Provided<D>) => Provided<
   readonly run: <C extends abstract new (...args: any) => any>(
     this: C,
     method: Extract<keyof InstanceType<C>, Method>,
-  ) => ControllerMethodEntry['run']
+  ) => (input: any) => Effect.Effect<unknown, unknown, unknown>
 }
 
 type Generators = ReadonlyArray<readonly [name: string, method: (...args: any) => any]>
@@ -143,7 +162,7 @@ const callerFile = (): string | undefined =>
  * import { Service } from '@sleekstack/start'
  * import { Context, Effect, Layer } from 'effect'
  *
- * class Clock extends Context.Tag('app/Clock')<Clock, { readonly now: () => number }>() {}
+ * class Clock extends Context.Service<Clock, { readonly now: () => number }>()('app/Clock') {}
  *
  * class Greeter extends Service<Greeter>()('app/Greeter', { clock: Clock }) {
  *   *greet(name: string) {
@@ -162,7 +181,7 @@ export const Service =
   <const D extends Deps = {}>(key: string, deps?: D): ServiceClass<Self, D> => {
     const file = callerFile()
     const declared: Deps = deps ?? {}
-    const tag = Context.GenericTag<Self, Self>(key)
+    const tag = Context.Service<Self, Self>(key)
     const layers = new WeakMap<object, Layer.Layer<any, never, any>>()
     const claimed = new WeakSet<object>()
 
@@ -230,7 +249,7 @@ export const Service =
  * export const three = accessors(Counter).add(1, 2).pipe(Effect.provide(Counter.Default))
  * ```
  */
-export const accessors = <Self>(service: Context.Tag<Self, Self>): Accessors<Self> =>
+export const accessors = <Self>(service: Context.Service<Self, Self>): Accessors<Self> =>
   new Proxy({} as Accessors<Self>, {
     get:
       (_, name: string) =>
@@ -241,7 +260,7 @@ export const accessors = <Self>(service: Context.Tag<Self, Self>): Accessors<Sel
 const controllers = new WeakMap<object, Generators>()
 
 /**
- * A base class for the default export of a `*.controller.ts` file: its generator methods named after HTTP methods are
+ * A base class for the default export of a Controller file (`route.ts`): its generator methods named after HTTP methods are
  * the Controller Methods, and the record names the Tags it needs, each on `this` under its name. The instance is built
  * per request, inside the `wrap` chain, so a declared Tag may be a per-request service such as the viewer; a missing
  * one fails the request as any missing service does. Each generator method is wrapped once per class (spanned as
@@ -255,7 +274,7 @@ const controllers = new WeakMap<object, Generators>()
  * import { Controller, type Gen } from '@sleekstack/start'
  * import { Context } from 'effect'
  *
- * class Greetings extends Context.Tag('app/Greetings')<Greetings, { readonly hello: string }>() {}
+ * class Greetings extends Context.Service<Greetings, { readonly hello: string }>()('app/Greetings') {}
  *
  * export default class extends Controller({ greetings: Greetings }) {
  *   *GET(input: { readonly params: { readonly name: string } }): Gen<string> {
@@ -284,7 +303,7 @@ export const Controller = <const D extends Deps = {}>(deps?: D): ControllerClass
       for (const [name, method] of wrapped(new.target)) Object.defineProperty(this, name, { value: method })
     }
 
-    static run(this: any, method: string): ControllerMethodEntry['run'] {
+    static run(this: any, method: string): (input: any) => Effect.Effect<unknown, unknown, unknown> {
       if (!wrapped(this).some(([name]) => name === method)) {
         throw new Error(`The Controller "${this.name}" has no generator method ${method}`)
       }

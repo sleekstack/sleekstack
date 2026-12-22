@@ -9,10 +9,11 @@
 
 import * as path from 'node:path'
 import ts from 'typescript'
-import { libId } from './extract'
+import { libId } from './extract.js'
 
 const TAGGED_ERROR = 'effect/Data#TaggedError'
 const SCHEMA_TAGGED_ERROR = 'effect/Schema#TaggedError'
+const SCHEMA_CLASS = 'effect/Schema#Class'
 const SCHEMA_TYPE = 'effect/Schema#Type'
 const EFFECT = 'effect/Effect#Effect'
 const GEN = 'start/class#Gen'
@@ -101,6 +102,17 @@ export const taggedErrorBase = (
   checker: ts.TypeChecker,
 ): { readonly schema: false; readonly fields: ts.TypeNode | undefined } | { readonly schema: true } | undefined => {
   const ext = c.heritageClauses?.find((h) => h.token === ts.SyntaxKind.ExtendsKeyword)?.types[0]
+  if (ext && ts.isIdentifier(ext.expression)) {
+    // A package's compiled class: `extends X_base`, declared `Schema.Class<X, ..., YieldableError>` in its .d.ts.
+    const base = checker.getSymbolAtLocation(ext.expression)?.valueDeclaration
+    const type = base && ts.isVariableDeclaration(base) ? base.type : undefined
+    const name = type && ts.isTypeReferenceNode(type) ? type.typeName : undefined
+    const id = name && libId(checker.getSymbolAtLocation(ts.isQualifiedName(name) ? name.right : name), checker)
+    const inherited = type && ts.isTypeReferenceNode(type) ? type.typeArguments?.[2] : undefined
+    return id === SCHEMA_CLASS && inherited && /\bYieldableError\b/.test(inherited.getText())
+      ? { schema: true }
+      : undefined
+  }
   if (!ext || !ts.isCallExpression(ext.expression)) return undefined
   const callee = ext.expression.expression
   if (libId(checker.getSymbolAtLocation(callee), checker) === TAGGED_ERROR)
@@ -113,12 +125,25 @@ export const taggedErrorBase = (
   return undefined
 }
 
+/** Unlike RPC, a Controller may fail with opaque values alongside public Schema failures. */
+export const declaredErrorsOf = (error: ts.Type, checker: ts.TypeChecker, root: string) =>
+  (error.isUnion() ? error.types : [error]).flatMap((member) => {
+    const symbol = member.getSymbol()
+    const decl = symbol?.valueDeclaration
+    if (!symbol || !decl || !ts.isClassLike(decl) || !taggedErrorBase(decl, checker)?.schema) return []
+    const property = checker.getPropertyOfType(member, '_tag')
+    const tag = property && checker.getTypeOfSymbol(property)
+    if (!tag?.isStringLiteral()) return []
+    const file = path.relative(root, decl.getSourceFile().fileName).split(path.sep).join('/')
+    return [{ identity: `${file}#${symbol.getName()}`, tag: tag.value }]
+  })
+
 /**
  * The method's types as a `MethodSchema`. `written` is the signature, whose parameter and return type nodes are the
  * text a Schema reference is read from: inline, through a type alias of the signature's file, as a property, an array
  * element or a union member. A referenced `X` must be an exported value of a module that is not `serverOnly`, and a
  * tagged error class must be declared in one (else `ServerOnlyReference`). With no
- * written return type there is no success Schema; `error` undefined leaves `E` unread.
+ * written return type there is no success Schema; undefined `success` or `error` leaves that type unread.
  */
 export const methodSchema = (
   ctx: {
@@ -129,9 +154,12 @@ export const methodSchema = (
   },
   m: {
     readonly input: ts.Type | undefined
-    readonly success: ts.Type
+    readonly success: ts.Type | undefined
     readonly error: ts.Type | undefined
-    readonly written: ts.SignatureDeclaration
+    /** The written signature or the Controller class that inherits the method. */
+    readonly written: ts.SignatureDeclaration | ts.ClassLikeDeclaration
+    /** With no written return type, read the success Schema from the inferred `A`. */
+    readonly inferSuccess?: boolean
   },
 ): MethodSchema<TypeSchema | undefined> | NotSerializable | Unreadable => {
   const { program, checker } = ctx
@@ -142,6 +170,8 @@ export const methodSchema = (
     throw new NotSerializable(at, checker.typeToString(t), why)
   }
   const home = m.written.getSourceFile()
+  // An inherited method has no written text: its types are read whole, with no Schema reference to follow.
+  const signature = ts.isClassLike(m.written) ? undefined : m.written
   const unfollowable = (n: ts.Node): never => {
     throw new Unreadable(
       n,
@@ -175,9 +205,33 @@ export const methodSchema = (
       ? decl.parent.parent
       : undefined
   }
-  const isReference = (n: ts.Node): n is ts.TypeReferenceNode => !!schemaNamespaceOf(n)
+  /** The `X` of `typeof X.Type`. */
+  const typeOfQuery = (n: ts.Node): ts.Identifier | undefined =>
+    ts.isTypeQueryNode(n) &&
+    ts.isQualifiedName(n.exprName) &&
+    n.exprName.right.text === 'Type' &&
+    ts.isIdentifier(n.exprName.left)
+      ? n.exprName.left
+      : undefined
+  /** The `X` of a type alias `type A = typeof X.Type` without type parameters that `n` names, from any file. */
+  const typeAliasTarget = (n: ts.Node): ts.Identifier | undefined => {
+    if (!ts.isTypeReferenceNode(n) || n.typeArguments) return undefined
+    const sym = checker.getSymbolAtLocation(n.typeName)
+    const decl = (sym && sym.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(sym) : sym)?.declarations?.find(
+      ts.isTypeAliasDeclaration,
+    )
+    return decl && !decl.typeParameters ? typeOfQuery(decl.type) : undefined
+  }
+  /** The Schema `X` that `n` reads: `Schema.Schema.Type<typeof X>`, `typeof X.Type`, or an alias of the latter. */
+  const referenceTarget = (n: ts.Node) => typeOfQuery(n) ?? typeAliasTarget(n)
+  const isReference = (n: ts.Node): n is ts.TypeReferenceNode | ts.TypeQueryNode =>
+    !!schemaNamespaceOf(n) || !!referenceTarget(n)
+  // `Schema.Top`, to check that a referenced value is a Schema.
+  const schemaModule = program
+    .getSourceFiles()
+    .find((f) => /\/effect\/dist\/Schema\.d\.ts$/.test(f.fileName.replace(/\\/g, '/')))
   /** The references written in `n`, through every type alias of the signature's file (generic ones included). */
-  const referencesIn = (n: ts.Node, found = new Set<ts.TypeReferenceNode>(), seen = new Set<ts.Node>()) => {
+  const referencesIn = (n: ts.Node, found = new Set<ts.TypeNode>(), seen = new Set<ts.Node>()) => {
     if (isReference(n)) return found.add(n)
     const alias = aliasOf(n)
     if (alias && !seen.has(alias)) referencesIn(alias.type, found, seen.add(alias))
@@ -198,15 +252,19 @@ export const methodSchema = (
         })?.name
       : undefined
   }
-  const referenceOf = (n: ts.TypeReferenceNode, at: string): TypeSchema => {
+  const referenceOf = (n: ts.TypeReferenceNode | ts.TypeQueryNode, at: string): TypeSchema => {
     const cannot = (why: string): never => {
       throw new Unreadable(n, `reads ${at} from a Schema reference ${why}`)
     }
-    const [query, ...rest] = n.typeArguments ?? []
-    if (!query || rest.length || !ts.isTypeQueryNode(query) || !ts.isIdentifier(query.exprName))
-      return cannot('that is not `Schema.Schema.Type<typeof X>` with `X` a name')
-    const name = query.exprName.text
-    const local = checker.getSymbolAtLocation(query.exprName)
+    const written = (): ts.Identifier => {
+      const [query, ...rest] = n.typeArguments ?? []
+      if (!query || rest.length || !ts.isTypeQueryNode(query) || !ts.isIdentifier(query.exprName))
+        return cannot('that is not `Schema.Schema.Type<typeof X>` with `X` a name')
+      return query.exprName
+    }
+    const id = schemaNamespaceOf(n) ? written() : referenceTarget(n)!
+    const name = id.text
+    const local = checker.getSymbolAtLocation(id)
     const target = local && (local.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(local) : local)
     const decl = target?.valueDeclaration
     if (!target || !decl) return cannot(`to "${name}", which has no value`)
@@ -223,10 +281,9 @@ export const methodSchema = (
       )
     const exported = exportName(sf, target)
     if (!exported) return cannot(`to "${name}", which "${file}" does not export as a value`)
-    // `Schema.Schema.All`: a Schema of any type, `never` included (invariance keeps `never` out of `Any`).
-    const all = checker
-      .getSymbolAtLocation(schemaNamespaceOf(n)!.name)
-      ?.exports?.get(ts.escapeLeadingUnderscores('All'))
+    // `Schema.Top`: a Schema of any type, `never` included.
+    const namespace = schemaNamespaceOf(n)?.getSourceFile() ?? schemaModule
+    const all = namespace && checker.getSymbolAtLocation(namespace)?.exports?.get(ts.escapeLeadingUnderscores('Top'))
     if (!all || !checker.isTypeAssignableTo(checker.getTypeOfSymbol(target), checker.getDeclaredTypeOfSymbol(all)))
       return cannot(`to "${name}", which is not a Schema`)
     return { kind: 'ref', file, name: exported }
@@ -352,11 +409,12 @@ export const methodSchema = (
     const error = {
       kind: 'taggedError',
       name: sym.getName(),
-      file: path.relative(ctx.root, decl.getSourceFile().fileName),
+      // A compiled class is imported from the JavaScript beside its declaration.
+      file: path.relative(ctx.root, decl.getSourceFile().fileName.replace(/\.d\.ts$/, '.js')),
     } as const
     if (ctx.serverOnly(decl.getSourceFile().fileName))
       throw new ServerOnlyReference(
-        m.written.type ?? m.written,
+        (signature?.type ?? m.written) as ts.Node,
         `fails with "${error.name}" of the server-only "${error.file}"; declare the error class in a client-safe module`,
         error.name,
         error.file,
@@ -368,7 +426,7 @@ export const methodSchema = (
     return [{ ...error, fields: fields?.properties ?? [] }]
   }
 
-  const written = m.written.type
+  const written = signature?.type
   const returns = written && unalias(written)
   const effect =
     returns &&
@@ -381,8 +439,14 @@ export const methodSchema = (
     for (const n of effect ? (effect.typeArguments?.slice(1) ?? []) : written ? [written] : [])
       if (referencesIn(n).size) unfollowable(n)
     return {
-      input: m.input ? convert(m.input, 'input', m.written.parameters[0]?.type) : { kind: 'void' },
-      success: written && convert(m.success, 'success', effect?.typeArguments?.[0]),
+      input: m.input ? convert(m.input, 'input', signature?.parameters[0]?.type) : { kind: 'void' },
+      success: !m.success
+        ? undefined
+        : written
+          ? convert(m.success, 'success', effect?.typeArguments?.[0])
+          : m.inferSuccess || !signature
+            ? convert(m.success, 'success')
+            : undefined,
       error: m.error ? errorOf(m.error) : [],
     }
   } catch (e) {

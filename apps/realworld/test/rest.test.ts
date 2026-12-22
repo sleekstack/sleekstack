@@ -1,16 +1,17 @@
+import { authSecret } from '@sleekstack/auth'
 import { UnsupportedMediaType } from '@sleekstack/start'
-import { Effect, Layer, type ParseResult, Schema } from 'effect'
+import { Effect, Layer, Schema } from 'effect'
 import { describe, expect, it, vi } from 'vitest'
-import { DbLive } from '../server/db'
-import { TokenSecretLive } from '../server/identity'
-import { wrap } from '../server/routes/api/_defaults'
+import userRepository from '../modules/identity/services/user-repository.layer'
+import { DbLive } from '../modules/shared/services/db'
+import { wrap } from '../app/api/_defaults'
 
-// One in-memory database for this file, set before `server/app` reads it.
+// One in-memory database for this file, set before `server.ts` reads it.
 vi.hoisted(() => {
   process.env.CONDUIT_DB = ':memory:'
 })
 
-const { app } = await import('../server/app')
+const { app } = await import('../server')
 
 /** `method path` on the REST facade, with a JSON (or raw string) body and `token` when given. */
 const api = async (method: string, path: string, options: { body?: unknown; token?: string; auth?: string } = {}) => {
@@ -51,6 +52,225 @@ const articleShape = (slug: string, author: string) => ({
   favorited: false,
   favoritesCount: 0,
   author: profileOf(author),
+})
+
+const references = async () => {
+  const { body: doc } = await api('GET', 'openapi.json')
+  const html = await (await app.fetch(new Request('http://conduit.test/api/docs'))).text()
+  expect(html).not.toMatch(/<script\b/i)
+  const section = (method: string) =>
+    html.split(`<code>${method} /api/articles/{slug}</code>`)[1]!.split('</section>')[0]!
+  return { doc, operations: doc.paths['/api/articles/{slug}'], section, html }
+}
+
+const checkLocalRefs = (doc: unknown) => {
+  const visit = (node: unknown) => {
+    if (!node || typeof node !== 'object') return
+    for (const [key, value] of Object.entries(node)) {
+      if (key !== '$ref') {
+        visit(value)
+        continue
+      }
+      if (typeof value !== 'string' || !value.startsWith('#/')) throw new Error(`Not a local pointer: ${value}`)
+      let target = doc
+      for (const token of decodeURIComponent(value.slice(2)).split('/')) {
+        const name = token.replaceAll('~1', '/').replaceAll('~0', '~')
+        if (!target || typeof target !== 'object' || !Object.hasOwn(target, name))
+          throw new Error(`Unresolved $ref: ${value}`)
+        target = (target as Record<string, unknown>)[name]
+      }
+      expect(target, value).not.toBeNull()
+    }
+  }
+  visit(doc)
+}
+
+it('orders the article list by a declared field only, and lists its filters in the OpenAPI document', async () => {
+  const token = await register('orderer')
+  for (const title of ['First', 'Second'])
+    await api('POST', 'articles', { token, body: { article: { title, description: 'd', body: 'b' } } })
+  const slugs = async (query: string) =>
+    (await api('GET', `articles?author=orderer${query}`)).body.articles.map((a: { slug: string }) => a.slug)
+  expect(await slugs('')).toEqual(['second', 'first'])
+  expect(await slugs('&ordering=createdAt')).toEqual(['first', 'second'])
+  expect(await slugs('&ordering=-createdAt')).toEqual(['second', 'first'])
+  const refused = await api('GET', 'articles?ordering=title')
+  expect(refused).toMatchObject({ status: 422, body: { errors: { ordering: ['must be createdAt or -createdAt'] } } })
+  const { body: doc } = await api('GET', 'openapi.json')
+  const names = doc.paths['/api/articles'].get.parameters.map((p: { name: string; in: string }) => `${p.in}:${p.name}`)
+  expect(names).toEqual(
+    expect.arrayContaining([
+      'query:tag',
+      'query:author',
+      'query:favorited',
+      'query:since',
+      'query:until',
+      'query:ordering',
+    ]),
+  )
+  expect(names.join()).not.toContain('orderBy')
+})
+
+it('marks the operations that need a token in the OpenAPI document and its reader', async () => {
+  const { body: doc } = await api('GET', 'openapi.json')
+  expect(doc.components.securitySchemes.Token).toMatchObject({ type: 'apiKey', in: 'header', name: 'Authorization' })
+  expect(doc.paths['/api/articles'].post.security).toEqual([{ Token: [] }])
+  expect(doc.paths['/api/user'].get.security).toEqual([{ Token: [] }])
+  expect(doc.paths['/api/articles'].get.security).toBeUndefined()
+  expect(doc.paths['/api/tags'].get.security).toBeUndefined()
+  const html = await (await app.fetch(new Request('http://conduit.test/api/docs'))).text()
+  expect(html.split('<code>POST /api/articles</code>')[1]!.split('</section>')[0]).toContain('Needs Token.')
+})
+
+it('serves favoriting as an action of the articles Action Set, and PATCH as a partial update', async () => {
+  const token = await register('patcher')
+  await api('POST', 'articles', { token, body: { article: { title: 'Patch me', description: 'd', body: 'b' } } })
+  const patched = await api('PATCH', 'articles/patch-me', { token, body: { article: { body: 'changed' } } })
+  expect(patched).toMatchObject({
+    status: 200,
+    body: { article: { slug: 'patch-me', description: 'd', body: 'changed' } },
+  })
+  const favorited = await api('POST', 'articles/patch-me/favorite', { token })
+  expect(favorited).toMatchObject({ status: 200, body: { article: { favorited: true, favoritesCount: 1 } } })
+  const { body: doc } = await api('GET', 'openapi.json')
+  expect(doc.paths['/api/articles/{slug}/favorite'].post.summary).toBe('The viewer favorites the article at `slug`.')
+  expect(doc.paths['/api/articles/{slug}/favorite'].delete.summary).toBe(
+    'The viewer unfavorites the article at `slug`.',
+  )
+  expect(doc.paths['/api/articles/{slug}']).toHaveProperty('patch')
+})
+
+it('sends a request from the reader, with or without a token', async () => {
+  const token = await register('sender')
+  const send = async (fields: Record<string, string>) => {
+    const res = await app.fetch(
+      new Request('http://conduit.test/api/docs', {
+        method: 'POST',
+        headers: { origin: 'http://conduit.test', 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams(fields),
+      }),
+    )
+    const html = await res.text()
+    return html.split(`<code>${fields.operation}</code>`)[1]!.split('</section>')[0]!
+  }
+  expect(await send({ operation: 'GET /api/user', token: `Token ${token}` })).toContain('<h3>Answered 200</h3>')
+  expect(await send({ operation: 'GET /api/user', token: `Token ${token}` })).toContain(
+    '&quot;username&quot;:&quot;sender&quot;',
+  )
+  expect(await send({ operation: 'GET /api/user' })).toContain('<h3>Answered 401</h3>')
+  const created = await send({
+    operation: 'POST /api/articles',
+    token: `Token ${token}`,
+    body: JSON.stringify({ article: { title: 'Sent from the docs', description: 'd', body: 'b' } }),
+  })
+  expect(created).toContain('<h3>Answered 201</h3>')
+  expect((await api('GET', 'articles/sent-from-the-docs')).status).toBe(200)
+})
+
+it('resolves every local $ref in the Conduit OpenAPI document', async () => {
+  const { status, body: doc } = await api('GET', 'openapi.json')
+  expect(status).toBe(200)
+  expect(doc.openapi).toBe('3.1.0')
+  expect(doc.paths).toHaveProperty(['/api/articles/{slug}', 'get', 'responses', '200'])
+  checkLocalRefs(doc)
+})
+
+// Conduit can inline every Schema, so exercise the pointer check with a nested alternative too.
+it('detects a broken local pointer inside a shared response schema', () => {
+  const ref = '#/components/schemas/A~1B~0C'
+  const response = { anyOf: [{ type: 'string' }, { $ref: ref }] }
+  checkLocalRefs({ components: { schemas: { response, 'A/B~C': { type: 'object' } } } })
+  expect(() => checkLocalRefs({ components: { schemas: { response } } })).toThrow(`Unresolved $ref: ${ref}`)
+})
+
+it('describes each article operation and the live article in both references', async () => {
+  const token = await register('reader')
+  await api('POST', 'articles', { token, body: { article: { title: 'Read me', description: 'd', body: 'b' } } })
+  const read = await api('GET', 'articles/read-me')
+  expect(read.status).toBe(200)
+  expect(read.body).toEqual({ article: articleShape('read-me', 'reader') })
+  const { doc, operations, section, html } = await references()
+  for (const [verb, summary] of Object.entries({
+    GET: 'The article at `slug` as the viewer sees it.',
+    PUT: "Updates the viewer's own article; a new title gives a new slug, carried in the answer.",
+    DELETE: "Deletes the viewer's own article: 204.",
+  })) {
+    expect(operations[verb.toLowerCase()].summary).toBe(summary)
+    expect(section(verb)).toContain(summary)
+  }
+  const resolve = (schema: any) => (schema.$ref ? doc.components.schemas[schema.$ref.split('/').pop()] : schema)
+  const answer = operations.get.responses[200].content['application/json'].schema
+  const article = resolve(resolve(answer).properties.article)
+  expect(article.properties.slug).toMatchObject({ type: 'string' })
+  for (const key of Object.keys(read.body.article)) {
+    expect(article.properties).toHaveProperty(key)
+    expect(html).toContain(`&quot;${key}&quot;`)
+  }
+})
+
+it('matches missing reads and refused edits to public responses without changing the article', async () => {
+  const token = await register('writer')
+  const other = await register('visitor')
+  const created = await api('POST', 'articles', {
+    token,
+    body: { article: { title: 'Keep', description: 'd', body: 'b' } },
+  })
+  const { operations, section, html, doc } = await references()
+  expect(JSON.stringify(doc) + html).not.toMatch(/errors\.ts#|_tag|ValidationError/)
+  for (const [verb, statuses] of Object.entries({
+    GET: [200, 404],
+    PUT: [200, 401, 403, 404, 422],
+    DELETE: [200, 401, 403, 404],
+  })) {
+    const responses = operations[verb.toLowerCase()].responses
+    expect(Object.keys(responses).map(Number)).toEqual(statuses)
+    expect([...section(verb).matchAll(/<h3>(\d+)<\/h3>/g)].map((m) => Number(m[1]))).toEqual(statuses)
+    for (const status of statuses) {
+      const response = responses[status]
+      expect(section(verb)).toContain(response.description)
+      if (response.content)
+        expect(section(verb)).toContain(
+          JSON.stringify(response.content['application/json'].schema, null, 2).replaceAll('"', '&quot;'),
+        )
+    }
+  }
+  expect(section('GET')).toContain(
+    '<h3>404</h3><p>errors maps the missing resource to not found, for example article. Stop the lookup.</p>',
+  )
+  // Every Controller documents its declared errors, not only the article's.
+  expect(Object.keys(doc.paths['/api/profiles/{username}'].get.responses)).toContain('404')
+  expect(section('PUT')).toContain(
+    '<h3>422</h3><p>errors maps field names to message lists. Correct the named field, for example title, and retry.</p>',
+  )
+  const body = { article: { title: 'Changed' } }
+  const missing = { status: 404, body: { errors: { article: ['not found'] } } }
+  expect(await api('GET', 'articles/absent')).toEqual(missing)
+  expect(await api('PUT', 'articles/absent', { token, body })).toEqual(missing)
+  expect(await api('GET', 'articles/absent')).toEqual(missing)
+  expect(await api('PUT', 'articles/keep', { token, body: { article: { title: '' } } })).toEqual({
+    status: 422,
+    body: { errors: { title: ["can't be blank"] } },
+  })
+  expect(await api('PUT', 'articles/keep', { body })).toEqual({
+    status: 401,
+    body: { errors: { token: ['is missing'] } },
+  })
+  expect(await api('PUT', 'articles/keep', { token: other, body })).toEqual({
+    status: 403,
+    body: { errors: { article: ['is not yours'] } },
+  })
+  expect(await api('GET', 'articles/keep')).toEqual({ status: 200, body: created.body })
+  expect(await api('GET', 'articles/changed')).toEqual(missing)
+  const fields = (method: string, status: number) =>
+    operations[method].responses[status].content['application/json'].schema.properties.errors
+  const messages = { type: 'array', items: { type: 'string' } }
+  for (const method of ['get', 'put', 'delete'])
+    expect(fields(method, 404)).toMatchObject({ additionalProperties: messages })
+  for (const method of ['put', 'delete']) {
+    expect(fields(method, 401)).toMatchObject({ required: ['token'], properties: { token: messages } })
+    expect(fields(method, 403)).toMatchObject({ additionalProperties: messages })
+  }
+  expect(fields('put', 422)).toMatchObject({ additionalProperties: messages })
 })
 
 describe('users and profiles', () => {
@@ -194,6 +414,16 @@ describe('articles, favorites, comments and tags', () => {
       body: { errors: { limit: ['must be a number'] } },
     })
   })
+
+  it('since and until filter by published day; a day that does not exist is 422', async () => {
+    const all = (await api('GET', 'articles?limit=1')).body.articlesCount
+    expect((await api('GET', 'articles?until=1999-12-31')).body.articlesCount).toBe(0)
+    expect((await api('GET', 'articles?since=1999-12-31&limit=1')).body.articlesCount).toBe(all)
+    expect(await api('GET', 'articles?since=2026-02-30')).toEqual({
+      status: 422,
+      body: { errors: { since: ['must be a day, YYYY-MM-DD'] } },
+    })
+  })
 })
 
 describe('auth and request errors', () => {
@@ -229,7 +459,7 @@ describe('auth and request errors', () => {
     })
     expect(await api('POST', 'users/login', { body: { email: 'a@x.io', password: 'p' } })).toEqual({
       status: 422,
-      body: { errors: { user: ['is missing'] } },
+      body: { errors: { user: ['Missing key'] } },
     })
   })
 
@@ -262,7 +492,7 @@ describe('auth and request errors', () => {
   it('an unknown route or method under /api/ is 404; other paths pass on', async () => {
     for (const [method, path] of [
       ['GET', 'nope'],
-      ['PATCH', 'user'],
+      ['DELETE', 'user'],
       ['GET', 'articles/%E0%A4%A/comments'],
     ] as const)
       expect(await api(method, path)).toEqual({ status: 404, body: { errors: { body: ['not found'] } } })
@@ -279,7 +509,7 @@ describe('auth and request errors', () => {
     for (const [method, path] of [
       ['GET', ''],
       ['GET', 'nope'],
-      ['PATCH', 'user'],
+      ['DELETE', 'user'],
       ['GET', 'articles/%E0%A4%A/comments'],
     ] as const)
       expect(await api(method, path, { auth: 'Token bad.token.here' })).toEqual({
@@ -315,21 +545,23 @@ describe('auth and request errors', () => {
   })
 
   it('the directory wrap answers a body without application/json 415, a failed decode 404 (params) or 422', async () => {
-    const answer = async (error: UnsupportedMediaType | ParseResult.ParseError) => {
+    const answer = async (error: UnsupportedMediaType | Schema.SchemaError) => {
       const request = new Request('http://conduit.test/api/x', { method: 'POST' })
       const response = await Effect.runPromise(
-        wrap(Effect.fail(error), request).pipe(Effect.provide(Layer.merge(DbLive(':memory:'), TokenSecretLive))),
+        wrap(Effect.fail(error), request).pipe(
+          Effect.provide(Layer.merge(Layer.provideMerge(userRepository, DbLive(':memory:')), authSecret())),
+        ),
       )
       return { status: response.status, body: await response.json() }
     }
     // The decode failure the HTTP face gives: issue paths start at the input part.
-    const decodeError = <A, I>(schema: Schema.Schema<A, I>, input: unknown) =>
-      Effect.runSync(Effect.flip(Schema.decodeUnknown(schema)(input)))
+    const decodeError = <A, I>(schema: Schema.Codec<A, I>, input: unknown) =>
+      Effect.runSync(Effect.flip(Schema.decodeUnknownEffect(schema)(input)))
     expect(await answer(new UnsupportedMediaType())).toEqual({
       status: 415,
       body: { errors: { body: ['must be application/json'] } },
     })
-    const Params = Schema.Struct({ params: Schema.Struct({ id: Schema.NumberFromString }) })
+    const Params = Schema.Struct({ params: Schema.Struct({ id: Schema.FiniteFromString }) })
     const Body = Schema.Struct({ body: Schema.Struct({ user: Schema.Struct({ email: Schema.String }) }) })
     expect(await answer(decodeError(Params, { params: { id: 'x' } }))).toEqual({
       status: 404,
@@ -337,7 +569,36 @@ describe('auth and request errors', () => {
     })
     expect(await answer(decodeError(Body, { body: { user: {} } }))).toEqual({
       status: 422,
-      body: { errors: { 'user.email': ['is missing'] } },
+      body: { errors: { 'user.email': ['Missing key'] } },
     })
+  })
+})
+
+describe('rate limits', () => {
+  const login = (email: string, address?: string) =>
+    app.fetch(
+      new Request('http://conduit.test/api/users/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(address && { 'x-forwarded-for': address }) },
+        body: JSON.stringify({ user: { email, password: 'wrong' } }),
+      }),
+    )
+
+  it('a sixth login for one email in a minute is 429 with Retry-After', async () => {
+    const statuses = []
+    for (let i = 0; i < 6; i++) statuses.push((await login('limited@x.io')).status)
+    const blocked = await login('limited@x.io')
+    expect(statuses).toEqual([403, 403, 403, 403, 403, 429])
+    expect([blocked.headers.get('retry-after'), await blocked.json()]).toEqual([
+      expect.stringMatching(/^\d+$/),
+      { errors: { body: ['too many attempts: try again later'] } },
+    ])
+  })
+
+  it('one address gets 20 logins a minute across emails; another address is not affected', async () => {
+    const statuses = []
+    for (let i = 0; i < 21; i++) statuses.push((await login(`spray${i}@x.io`, '6.6.6.6, 10.0.0.9')).status)
+    expect(statuses.slice(19)).toEqual([403, 429])
+    expect((await login('spray0@x.io', '10.0.0.10')).status).toBe(403)
   })
 })

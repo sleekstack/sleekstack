@@ -9,17 +9,17 @@ const slotHooks = (rel: string) =>
     .filter((chunk) => chunk.includes('takeSlot('))
     .map((chunk) => /^export (?:const|function) (\w+)/.exec(chunk)?.[1])
 
-const MODEL = '../../../model/src/'
+const RECORD = '../../../record/src/'
 
 describe('slot hooks', () => {
-  it('the analyzer checks exactly the hooks that take a slot at runtime, in ui and in @sleekstack/model', () => {
+  it('the analyzer checks exactly the hooks that take a slot at runtime, in ui and in @sleekstack/record', () => {
     const runtime = [
       ...slotHooks('../../../ui/src/reactive.ts'),
-      ...readdirSync(new URL(MODEL, import.meta.url))
+      ...readdirSync(new URL(RECORD, import.meta.url))
         .filter((f) => f.endsWith('.ts'))
-        .flatMap((f) => slotHooks(MODEL + f)),
+        .flatMap((f) => slotHooks(RECORD + f)),
     ]
-    const analyzed = [...read('../components.ts').matchAll(/'((?:ui\/reactive|model\/\w+)#\w+)'\) checkSlot/g)].map(
+    const analyzed = [...read('../components.ts').matchAll(/'((?:ui\/reactive|record\/\w+)#\w+)'\) checkSlot/g)].map(
       (m) => m[1]!,
     )
     const declared = analyzed.map((a) => a.split('#')[1])

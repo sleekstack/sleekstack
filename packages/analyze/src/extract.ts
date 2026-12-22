@@ -7,7 +7,7 @@
 
 import * as path from 'node:path'
 import ts from 'typescript'
-import type { AnalyzeCode } from './model'
+import type { AnalyzeCode } from './model.js'
 
 /** Which library function a call resolves to, e.g. `effect/Context#GenericTag`. */
 export function libId(sym: ts.Symbol | undefined, checker: ts.TypeChecker): string | undefined {
@@ -16,16 +16,12 @@ export function libId(sym: ts.Symbol | undefined, checker: ts.TypeChecker): stri
   const file = sym.declarations?.[0]?.getSourceFile().fileName.replace(/\\/g, '/')
   if (!file) return undefined
   const own =
-    /\/(?:packages|@sleekstack)\/(core|runtime|query|ui|router|start|model)\/(?:src|dist)\/(.+?)(?:\.d)?\.tsx?$/.exec(
+    /\/(?:packages|@sleekstack)\/(core|runtime|query|ui|router|start|record)\/(?:src|dist)\/(.+?)(?:\.d)?\.tsx?$/.exec(
       file,
     )
   if (own) return `${own[1]}/${own[2]}#${sym.name}`
-  if (/\/effect\/dist\/dts\/Context\.d\.ts$/.test(file)) return `effect/Context#${sym.name}`
-  if (/\/effect\/dist\/dts\/Data\.d\.ts$/.test(file)) return `effect/Data#${sym.name}`
-  if (/\/effect\/dist\/dts\/Effect\.d\.ts$/.test(file)) return `effect/Effect#${sym.name}`
-  if (/\/effect\/dist\/dts\/Layer\.d\.ts$/.test(file)) return `effect/Layer#${sym.name}`
-  if (/\/effect\/dist\/dts\/Schema\.d\.ts$/.test(file)) return `effect/Schema#${sym.name}`
-  if (/\/effect\/dist\/dts\/Stream\.d\.ts$/.test(file)) return `effect/Stream#${sym.name}`
+  const lib = /\/effect\/dist\/(Context|Data|Effect|Layer|Schema|Stream)\.d\.ts$/.exec(file)
+  if (lib) return `effect/${lib[1]}#${sym.name}`
   return undefined
 }
 

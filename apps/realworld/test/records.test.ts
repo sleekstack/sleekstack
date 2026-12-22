@@ -3,34 +3,37 @@
 // the hydrated article page fills from its loader's data, with no call, stays across pages.
 // Node environment with a jsdom window installed below, as in article.test.ts (`node:sqlite`).
 import { type AtomStore, makeAtomStore } from '@sleekstack/core'
-import { defineRecord } from '@sleekstack/model'
+import { defineRecord } from '@sleekstack/record'
 import { handle, loader, type Navigation, router, routes, startRouter, useLoader } from '@sleekstack/router'
 import { flush } from '@sleekstack/testing'
 import { el, Store } from '@sleekstack/ui'
-import { Cause, Effect, Either, Exit, Layer, Option, Schema } from 'effect'
+import { Cause, Effect, Exit, Layer, Option, Result, Schema } from 'effect'
 const act = async <T>(f: () => T | Promise<T>): Promise<T> => await f()
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import type { ArticleList } from '../src/modules/articles'
+import type { ArticleList } from '../modules/articles'
 import { builtinEnvironments } from 'vitest/environments'
+import { layOutRows } from './layout'
 
 vi.hoisted(() => {
   process.env.CONDUIT_DB = ':memory:'
 })
 
-const { app } = await import('../server/app')
-const { pages: realworld } = await import('../src/app')
-const { AppLive, QueriesLive } = await import('../src/layers')
-const { ArticleRecord } = await import('../src/modules/articles')
-const { enter, loadArticles, pushWritten } = await import('../src/modules/articles/application/record')
-const { AccountRecord, ProfileRecord, enterProfiles, pushFollowed, stampLoad } = await import('../src/modules/identity')
-const { CommentRecord } = await import('../src/modules/comments')
-const { commentWire } = await import('../src/modules/comments/domain/record')
+const { app } = await import('../server')
+const { pages: realworld } = await import('../app')
+const { AppLive, QueriesLive } = await import('../layers')
+const { Article, ArticleAdapter } = await import('../modules/articles')
+const { loadArticles } = await import('../modules/articles/application/record')
+const { AccountRecord, ProfileRecord } = await import('../modules/identity')
+const { stampLoad } = await import('@sleekstack/record')
+const { CommentRecord } = await import('../modules/comments')
+const { AccountAdapter } = await import('../modules/identity/domain/ports')
 const { IdentityApi } = await import('virtual:sleek/rpc')
 const { default: ServerServicesLive } = await import('virtual:sleek/server')
 /** The browser's layer, as `main.tsx` composes it. */
 const layer = Layer.provideMerge(Layer.mergeAll(AppLive, QueriesLive), ServerServicesLive)
 
 const browser = await builtinEnvironments.jsdom.setup(globalThis, { jsdom: { url: 'http://conduit.test/' } })
+layOutRows()
 afterAll(() => browser.teardown(globalThis))
 
 /** Every function the browser calls, by id. */
@@ -77,7 +80,7 @@ const post = async (title: string) => {
     .slug as string
 }
 
-const Probe = defineRecord('probe', { fields: { id: Schema.String, title: Schema.String } })
+const Probe = defineRecord('probe', { id: 'id', fields: { id: Schema.String, title: Schema.String } })
 let loads = 0
 const title = loader(
   'title',
@@ -146,25 +149,26 @@ describe('the Article record with the app Store', () => {
     const container = document.body.firstElementChild!
     await act(async () => void (nav = await startRouter(realworld, { container, layer, store, onError })))
     await flush()
-    const filled = store.get(ArticleRecord.atom(slug))
-    expect([calls.mock.calls, Option.map(filled, (a) => [a.id, a.title])]).toEqual([[], Option.some([slug, 'Kept'])])
+    const filled = store.get(Article.atom(slug))
+    expect([calls.mock.calls, Option.map(filled, (a) => [a.slug, a.title])]).toEqual([[], Option.some([slug, 'Kept'])])
 
     await act(() => nav!.navigate('/'))
     await flush()
-    expect(store.get(ArticleRecord.atom(slug))).toEqual(filled)
+    expect(store.get(Article.atom(slug))).toEqual(filled)
     // Another reader favorites it meanwhile: the record still holds the count the map was filled with.
     const other = await fn('IdentityApi.register', { username: `o${++n}`, email: `o${n}@x.io`, password: 'secret1' })
     await fn('ArticlesApi.favorite', { slug }, other.session)
     calls.mockClear()
     await act(() => nav!.navigate(path))
     await flush()
-    // The router reloads the route's loaders (the layout's `viewer` too) on every navigation; the record is not fetched,
-    // and the reload, newer than anything pushed before the navigation, replaces it.
-    expect(calls.mock.calls).toEqual([['IdentityApi.current'], ['ArticlesApi.get'], ['CommentsApi.list']])
-    expect([Option.map(store.get(ArticleRecord.atom(slug)), (a) => a.favoritesCount), heart()]).toEqual([
-      Option.some(1),
-      '1',
+    expect(calls).toHaveBeenCalledWith('IdentityApi.current')
+    expect(calls).toHaveBeenCalledWith('NotificationsApi.unread')
+    expect(calls.mock.calls.filter(([id]) => /^(Articles|Comments)Api\./.test(id))).toEqual([
+      ['ArticlesApi.readArticle'],
+      ['CommentsApi.list'],
+      ['ArticlesApi.recordView'],
     ])
+    expect([Option.map(store.get(Article.atom(slug)), (a) => a.favoritesCount), heart()]).toEqual([Option.some(1), '1'])
   })
 
   it('a list fetch that started before a write was acknowledged does not overwrite its answer; a later one does', async () => {
@@ -175,8 +179,8 @@ describe('the Article record with the app Store', () => {
       description: 'd',
       body: 'b',
       tagList: [],
-      createdAt: 'c',
-      updatedAt: 'u',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
       favorited: false,
       favoritesCount: 0,
       author,
@@ -184,10 +188,10 @@ describe('the Article record with the app Store', () => {
     const store = makeAtomStore()
     const run = <A, E>(effect: Effect.Effect<A, E, Store>) =>
       Effect.runPromise(Effect.provideService(effect, Store, store))
-    const favorited = () => Option.map(store.get(ArticleRecord.atom('raced')), (a) => a.favorited)
+    const favorited = () => Option.map(store.get(Article.atom('raced')), (a) => a.favorited)
     let answer!: (list: ArticleList) => void
     const loading = run(loadArticles(Effect.promise(() => new Promise<ArticleList>((r) => (answer = r)))))
-    await run(pushWritten({ ...article, favorited: true, favoritesCount: 1 }))
+    await run(Article.acknowledge({ ...article, favorited: true, favoritesCount: 1 }))
     answer({ articles: [article], articlesCount: 1 })
     await loading
     const older = favorited()
@@ -203,8 +207,8 @@ describe('the Article record with the app Store', () => {
       description: 'd',
       body: 'b',
       tagList: [],
-      createdAt: 'c',
-      updatedAt: 'u',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
       favorited: false,
       favoritesCount: 0,
       author,
@@ -212,17 +216,44 @@ describe('the Article record with the app Store', () => {
     const store = makeAtomStore()
     const run = <A, E>(effect: Effect.Effect<A, E, Store>) =>
       Effect.runPromise(Effect.provideService(effect, Store, store))
-    const favorited = () => Option.map(store.get(ArticleRecord.atom('prefetched')), (a) => a.favorited)
+    const favorited = () => Option.map(store.get(Article.atom('prefetched')), (a) => a.favorited)
     const load = () => run(stampLoad(Effect.succeed({ articles: [article], articlesCount: 1 })))
     const first = await load()
     const second = await load()
-    await run(pushWritten({ ...article, favorited: true, favoritesCount: 1 }))
-    await run(enter(first, first.articles))
-    await run(enter(second, second.articles))
+    await run(Article.acknowledge({ ...article, favorited: true, favoritesCount: 1 }))
+    await run(Article.enter(first, first.articles))
+    await run(Article.enter(second, second.articles))
     const kept = favorited()
     const reloaded = await load()
-    await run(enter(reloaded, reloaded.articles))
+    await run(Article.enter(reloaded, reloaded.articles))
     expect([kept, favorited()]).toEqual([Option.some(true), Option.some(false)])
+  })
+
+  it('a prefetch entered after a rename cannot restore the old slug or replace the new one', async () => {
+    const store = makeAtomStore()
+    const old = {
+      slug: 'old',
+      title: 'Old',
+      description: 'd',
+      body: 'b',
+      tagList: [],
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      favorited: false,
+      favoritesCount: 0,
+      author: { username: 'ann', bio: null, image: null, following: false },
+    }
+    const articles = [old, { ...old, slug: 'new' }, { ...old, slug: 'other' }]
+    const loaded = await Effect.runPromise(stampLoad(Effect.succeed({ articles })))
+    await Effect.runPromise(
+      Effect.andThen(
+        Article.acknowledge({ ...old, slug: 'new', title: 'Saved' }, { previous: old.slug }),
+        Article.enter(loaded, articles),
+      ).pipe(Effect.provideService(Store, store)),
+    )
+    const title = (slug: string) => Option.getOrUndefined(store.get(Article.atom(slug)))?.title
+    expect(articles.map((a) => title(a.slug))).toEqual([undefined, 'Saved', 'Old'])
+    await store.dispose()
   })
 
   it('a profile stamped before a follow, entered late, keeps the follow; one loaded after it replaces it', async () => {
@@ -234,13 +265,53 @@ describe('the Article record with the app Store', () => {
     const load = () => run(stampLoad(Effect.succeed({ ...ann })))
     const first = await load()
     const second = await load()
-    await run(pushFollowed({ ...ann, following: true }))
-    await run(enterProfiles(first, [first]))
-    await run(enterProfiles(second, [second]))
+    await run(ProfileRecord.acknowledge({ ...ann, following: true }))
+    await run(ProfileRecord.enter(first, [first]))
+    await run(ProfileRecord.enter(second, [second]))
     const kept = following()
     const reloaded = await load()
-    await run(enterProfiles(reloaded, [reloaded]))
+    await run(ProfileRecord.enter(reloaded, [reloaded]))
     expect([kept, following()]).toEqual([Option.some(true), Option.some(false)])
+  })
+
+  it('Settings evicts only accepted deletes and a late loader cannot refill them', async ({ onTestFinished }) => {
+    const register = () => fn('IdentityApi.register', { username: `d${++n}`, email: `d${n}@x.io`, password: 'secret1' })
+    const { session } = await register()
+    const other = await register()
+    const create = async (title: string) =>
+      (await fn('ArticlesApi.create', { title, description: 'd', body: 'b', tagList: [] }, session)).value
+    const gone = await create('Accepted')
+    const kept = await create('Refused')
+    const store = makeAtomStore()
+    const articles = [gone, kept]
+    const pending = await Effect.runPromise(stampLoad(Effect.succeed({ articles })))
+    await Effect.runPromise(Effect.provideService(Article.enter(articles, articles), Store, store))
+    const held = (slug: string) => Option.isSome(store.get(Article.atom(slug)))
+    expect(articles.map((a) => held(a.slug))).toEqual([true, true])
+
+    history.replaceState(null, '', '/settings')
+    const response = await app.fetch(new Request(location.href, { headers: { cookie: session } }))
+    document.body.innerHTML = `<div>${await response.text()}</div>`
+    const request = globalThis.fetch
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation((path, init) => {
+      const refused = String(path).endsWith('/ArticlesApi.delete') && JSON.parse(String(init?.body)).slug === kept.slug
+      const headers = new Headers(init?.headers)
+      headers.set('cookie', refused ? other.session : session)
+      return request(path, { ...init, headers })
+    })
+    onTestFinished(() => {
+      spy.mockRestore()
+    })
+    nav = await startRouter(realworld, { container: document.body.firstElementChild!, layer, store, onError })
+    await flush()
+    document.querySelector<HTMLInputElement>('.my-articles thead input')!.click()
+    await flush()
+    document.querySelector<HTMLFormElement>('.my-articles form')!.requestSubmit()
+    await flush()
+    expect(document.querySelector('.my-articles .error-messages li')?.textContent).toBe('article is not yours')
+    expect(articles.map((a) => held(a.slug))).toEqual([false, true])
+    await Effect.runPromise(Effect.provideService(Article.enter(pending, articles), Store, store))
+    expect(articles.map((a) => held(a.slug))).toEqual([false, true])
   })
 
   it('find goes through the adapter over ArticlesApi: id is the slug, and an unknown slug fails typed NotFound', async () => {
@@ -248,20 +319,62 @@ describe('the Article record with the app Store', () => {
     const store = makeAtomStore()
     const find = (id: string) =>
       Effect.runPromise(
-        Effect.either(ArticleRecord.find(id)).pipe(
+        Effect.result(Article.find(id)).pipe(
           Effect.provide(Layer.provide(AppLive, ServerServicesLive)),
           Effect.provideService(Store, store),
         ),
       )
-    expect(Either.map(await find(slug), (a) => [a.id, a.title])).toEqual(Either.right([slug, 'Found']))
-    expect(Either.mapLeft(await find('nope'), (e) => e._tag)).toEqual(Either.left('NotFound'))
+    expect(Result.map(await find(slug), (a) => [a.slug, a.title])).toEqual(Result.succeed([slug, 'Found']))
+    expect(Result.mapError(await find('nope'), (e) => e._tag)).toEqual(Result.fail('NotFound'))
+    await store.dispose()
+  })
+
+  it('creates, filters, edits and deletes through the Model without bypassing server authorization or changing Records', async ({
+    onTestFinished,
+  }) => {
+    const username = `model${++n}`
+    const user = await fn('IdentityApi.register', { username, email: `${username}@x.io`, password: 'secret1' })
+    const store = makeAtomStore()
+    let session = user.session
+    const request = globalThis.fetch
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation((path, init) => {
+      const headers = new Headers(init?.headers)
+      if (session) headers.set('cookie', session)
+      return request(path, { ...init, headers })
+    })
+    onTestFinished(async () => {
+      spy.mockRestore()
+      await store.dispose()
+    })
+    const run = <A, E>(effect: Effect.Effect<A, E, (typeof ArticleAdapter)['Identifier'] | Store>) =>
+      Effect.runPromise(effect.pipe(Effect.provide(layer), Effect.provideService(Store, store)))
+
+    const created = await run(Article.create({ title: 'Through the model', description: 'd', body: 'b' }))
+    const record = Article.atom(created.slug)
+    expect(store.get(record)).toEqual(Option.none())
+    expect((await run(Article.where({ author: username, limit: 1 }))).articles).toEqual([created])
+    expect((await run(Article.all())).articles).toContainEqual(created)
+    expect(await run(Article.find(created.slug))).toEqual(created)
+
+    const saved = await run(Article.update(created.slug, { body: 'edited' }))
+    expect(store.get(record)).toEqual(Option.some(created))
+    await run(Article.push(saved))
+    session = ''
+    expect((await run(Effect.flip(Article.delete(created.slug))))._tag).toBe('Unauthorized')
+    expect(store.get(record)).toEqual(Option.some(saved))
+    session = user.session
+    await run(Article.delete(created.slug))
+    expect((await run(Article.where({ author: username }))).articles).toEqual([])
+    expect(store.get(record)).toEqual(Option.some(saved))
+    await run(Article.evict(created.slug))
+    expect(store.get(record)).toEqual(Option.none())
   })
 })
 
 describe('the Profile, Account and Comment records', () => {
   /** How `effect` ends with the app's adapters over `services`, in a new Store: its value, its failure's tag, or `'defect'`. */
   const outcome = async <A, E>(
-    effect: Effect.Effect<A, E, Layer.Layer.Success<typeof AppLive> | Store>,
+    effect: Effect.Effect<A, E, Layer.Success<typeof AppLive> | Store>,
     services = ServerServicesLive,
   ) =>
     Exit.match(
@@ -270,27 +383,28 @@ describe('the Profile, Account and Comment records', () => {
       ),
       {
         onSuccess: (value): A | string => value,
-        onFailure: (cause) => (Cause.isDie(cause) ? 'defect' : (Cause.squash(cause) as { readonly _tag: string })._tag),
+        onFailure: (cause) =>
+          Cause.hasDies(cause) ? 'defect' : (Cause.squash(cause) as { readonly _tag: string })._tag,
       },
     )
-  const account = { id: 'ann', email: 'ann@x.io', username: 'ann', bio: null, image: null }
+  const account = { email: 'ann@x.io', username: 'ann', bio: null, image: null }
   /** The Server Services, but `IdentityApi.current` answers ann with her token, as it does in process on the server. */
   const signedIn = Layer.merge(
     ServerServicesLive,
     Layer.succeed(IdentityApi, { current: () => Effect.succeed({ ...account, token: 'ann-token' }) } as never),
   )
 
-  it('Profile find goes through IdentityApi.profile: id is the username, and an unknown username fails typed NotFound', async () => {
+  it('Profile find goes through IdentityApi.profile: keyed by username, and an unknown username fails typed NotFound', async () => {
     const name = `p${++n}`
     await fn('IdentityApi.register', { username: name, email: `${name}@x.io`, password: 'secret1' })
-    const find = (id: string) => outcome(Effect.map(ProfileRecord.find(id), (p) => [p.id, p.username, p.following]))
-    expect([await find(name), await find('nobody')]).toEqual([[name, name, false], 'NotFound'])
+    const find = (id: string) => outcome(Effect.map(ProfileRecord.find(id), (p) => [p.username, p.following]))
+    expect([await find(name), await find('nobody')]).toEqual([[name, false], 'NotFound'])
   })
 
   it('Account find answers the signed-in user only: another username fails NotFound, an anonymous viewer the typed Unauthorized', async () => {
     const find = (id: string, services?: typeof signedIn) =>
       outcome(
-        Effect.map(AccountRecord.find(id), (a) => a.id),
+        Effect.map(AccountRecord.find(id), (a) => a.username),
         services,
       )
     expect([await find('ann', signedIn), await find('bob', signedIn), await find('ann')]).toEqual([
@@ -301,14 +415,23 @@ describe('the Profile, Account and Comment records', () => {
   })
 
   it('the token is absent from every Account record: neither the adapter wire nor the record keeps the one current carries', async () => {
-    const wire = Effect.flatMap(AccountRecord.adapter, (adapter) => adapter.find('ann'))
+    const wire = Effect.flatMap(AccountAdapter, (adapter) => adapter.find('ann'))
     expect(await outcome(Effect.all([wire, AccountRecord.find('ann')]), signedIn)).toEqual([account, account])
   })
 
-  it('a Comment is filled by push, its id the number as a string; its find is a defect', async () => {
+  it('a Comment is filled by push, uses its numeric id and has no single read', async () => {
     const author = { username: 'ann', bio: null, image: null, following: false }
-    const comment = { id: 7, createdAt: 'c', updatedAt: 'u', body: 'b', author }
-    const pushed = Effect.map(CommentRecord.push(commentWire(comment)), (c) => c.id)
-    expect([await outcome(pushed), await outcome(CommentRecord.find('7'))]).toEqual(['7', 'defect'])
+    const comment = {
+      id: 7,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:01.001Z',
+      body: 'b',
+      author,
+    }
+    const store = makeAtomStore()
+    await Effect.runPromise(Effect.provideService(CommentRecord.push(comment), Store, store))
+    expect(store.get(CommentRecord.atom(7))).toEqual(Option.some(comment))
+    expect('find' in CommentRecord).toBe(false)
+    await store.dispose()
   })
 })

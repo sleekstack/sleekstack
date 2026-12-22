@@ -7,8 +7,8 @@ import { type Params as Params_, Route as Route_, type RouteTable as RouteTable_
 const params = <T extends RouteTable_, K extends keyof T & string>(_table: T, _name: K) =>
   Effect.map(Route_, (m) => m.params as Params_<T[K]>)
 
-class Db extends Context.Tag('Db')<Db, { readonly name: string }>() {}
-class Clock extends Context.Tag('Clock')<Clock, { readonly now: number }>() {}
+class Db extends Context.Service<Db, { readonly name: string }>()('Db') {}
+class Clock extends Context.Service<Clock, { readonly now: number }>()('Clock') {}
 
 declare const container: Element
 declare const request: Request
@@ -56,7 +56,7 @@ const routeNotFound = router({
   pages: { home: { render: shell }, user: { render: shell } },
   notFound: () => Effect.as(Route, el('p', {}, 'missing')),
 })
-const routeLayer = Layer.succeed(Route, { name: 'home', path: '/', params: {}, pathname: '/' })
+const routeLayer = Layer.succeed(Route, { name: 'home', path: '/', params: {}, pathname: '/', search: '' })
 
 export const checks = () => [
   // @ts-expect-error the client layer lacks `Db`, which the page reads

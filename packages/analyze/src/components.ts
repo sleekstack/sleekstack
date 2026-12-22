@@ -10,9 +10,9 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import ts from 'typescript'
-import { bodyReturns, libId, programOf, TEST_FILE, unwrap, Unreadable } from './extract'
-import { analyzeError } from './errorCodes'
-import type { AnalyzeError, ComponentReport, ComponentTree, Location, UiNode } from './model'
+import { bodyReturns, libId, programOf, TEST_FILE, unwrap, Unreadable } from './extract.js'
+import { analyzeError } from './errorCodes.js'
+import type { AnalyzeError, ComponentReport, ComponentTree, Location, UiNode } from './model.js'
 
 /** `@sleekstack/ui`'s `Store`, provided by every `mount` (ui/dom.ts) whatever its layer. */
 const UI_STORE = 'Store'
@@ -28,11 +28,15 @@ const FRAMEWORK_TAGS: Record<string, string> = {
 }
 /** The router's control flow, printed with this prefix so an app error with the same `_tag` cannot pass as it. */
 const ROUTER_ERROR = '@sleekstack/router#'
+/** A `catch` node's tag for an `error` file: it handles every failure of a render, not an event closure's. */
+const CATCH_ALL = '*'
+/** What a page's `error` files catch: all of it (`global-error`), its own render, or nothing. */
+type Caught = 'all' | 'page' | 'none'
 const ROUTER_CONTROL: Record<string, string> = {
   Redirect: 'router/resolve#Redirect',
   NotFound: 'router/resolve#NotFound',
 }
-/** `@sleekstack/ui-vite`'s file-route module, typed by the `routes.gen.d.ts` it writes in `routesDir`. */
+/** `@sleekstack/ui-vite`'s file-route module, typed by the `routes.gen.d.ts` it writes in the app directory. */
 const ROUTES_MODULE = 'virtual:sleekstack/routes'
 const ROUTE_FILE = /\.[jt]sx?$/
 
@@ -55,13 +59,13 @@ export function analyzeComponents(opts: { readonly project: string }): Component
     throw new Unreadable(n, message, 'Unresolved')
   }
   const calleeOf = (c: ts.CallExpression) => libId(checker.getSymbolAtLocation(c.expression), checker)
-  /** `model/<file>#<name>` for a callee declared in `@sleekstack/model` (its slot hooks live outside `ui`), else undefined. */
-  const modelCalleeOf = (c: ts.CallExpression) => {
+  /** `record/<file>#<name>` for a callee declared in `@sleekstack/record` (its slot hooks live outside `ui`), else undefined. */
+  const recordCalleeOf = (c: ts.CallExpression) => {
     let sym = checker.getSymbolAtLocation(c.expression)
     if (sym && sym.flags & ts.SymbolFlags.Alias) sym = checker.getAliasedSymbol(sym)
     const file = sym?.declarations?.[0]?.getSourceFile().fileName.replace(/\\/g, '/')
-    const m = file && /\/(?:packages|@sleekstack)\/model\/(?:src|dist)\/(.+?)(?:\.d)?\.tsx?$/.exec(file)
-    return m ? `model/${m[1]}#${sym!.name}` : undefined
+    const m = file && /\/(?:packages|@sleekstack)\/record\/(?:src|dist)\/(.+?)(?:\.d)?\.tsx?$/.exec(file)
+    return m ? `record/${m[1]}#${sym!.name}` : undefined
   }
   const aliased = (sym: ts.Symbol | undefined): ts.Declaration | undefined => {
     if (sym && sym.flags & ts.SymbolFlags.Alias) sym = checker.getAliasedSymbol(sym)
@@ -76,7 +80,7 @@ export function analyzeComponents(opts: { readonly project: string }): Component
 
   /**
    * `[A, E, R]` members of an `Effect<A, E, R>` type (or a union of them, as a ternary returns), else undefined. A generator
-   * component's type reads the same way: its yielded `YieldWrap<Effect<_, E, R>>`s add to `E` / `R`, and what it returns
+   * component's type reads the same way: its yielded `Effect<_, E, R>`s add to `E` / `R`, and what it returns
    * (an `Effect<A, E, R>`, or a plain `A`) gives `A`.
    */
   const effectArgs = (t: ts.Type): [ts.Type[], ts.Type[], ts.Type[]] | undefined => {
@@ -85,9 +89,7 @@ export function analyzeComponents(opts: { readonly project: string }): Component
       if (m.getSymbol()?.getName() === 'Generator') {
         const [y, r] = checker.getTypeArguments(m as ts.TypeReference)
         for (const w of members(y)) {
-          const inner =
-            w.getSymbol()?.getName() === 'YieldWrap' ? checker.getTypeArguments(w as ts.TypeReference)[0] : undefined
-          const a = inner && (effectArgsOf(inner) ?? varianceArgs(inner))
+          const a = effectArgsOf(w) ?? varianceArgs(w)
           if (!a) return undefined
           out[1].push(...a[1])
           out[2].push(...a[2])
@@ -107,7 +109,7 @@ export function analyzeComponents(opts: { readonly project: string }): Component
   }
   /** `[A, E, R]` of anything Effect-shaped that is not an `Effect` itself (a Tag, an Option, ...), from its variance struct. */
   const varianceArgs = (m: ts.Type): [ts.Type[], ts.Type[], ts.Type[]] | undefined => {
-    const v = m.getProperties().find((p) => p.getName().startsWith('__@EffectTypeId'))
+    const v = m.getProperty('~effect/Effect')
     const struct = v && checker.getTypeOfSymbol(v)
     if (!struct) return undefined
     const arg = (name: string) => {
@@ -215,6 +217,7 @@ export function analyzeComponents(opts: { readonly project: string }): Component
     | {
         readonly names: ReadonlySet<ts.Symbol>
         readonly props: ReadonlySet<ts.Symbol>
+        readonly prop: string
         readonly nodes: UiNode[]
         used: boolean
       }
@@ -226,7 +229,7 @@ export function analyzeComponents(opts: { readonly project: string }): Component
     const hit = ts.isIdentifier(e)
       ? slot.names.has(sym(e)!)
       : ts.isPropertyAccessExpression(e) &&
-        e.name.text === 'children' &&
+        e.name.text === slot.prop &&
         ts.isIdentifier(e.expression) &&
         slot.props.has(sym(e.expression)!)
     if (!hit) return undefined
@@ -581,35 +584,64 @@ export function analyzeComponents(opts: { readonly project: string }): Component
         )
   }
   /**
-   * The files under `dir` that ui-vite reads for pages: route files (not `.d.ts`, no `_`-prefixed segment),
-   * and each route file's chain of `_layout` files outside `_` directories, outer first.
+   * The files under the app directory `dir` that ui-vite reads for pages: each `page` file outside `_` folders, with
+   * its chain of `layout` files, outer first, and what an `error` file catches of it: all of it under the root
+   * `global-error`, else its own render under an `error` file in its folder chain.
    */
   const routeFiles = (dir: string) => {
     const base = dir.split(path.sep).join('/')
     const all = fs
       .readdirSync(dir, { recursive: true, encoding: 'utf8' })
       .map((f) => f.split(path.sep).join('/'))
-      .filter((f) => ROUTE_FILE.test(f) && !f.endsWith('.d.ts'))
-    const underscored = (f: string) => f.split('/').some((s) => s.startsWith('_'))
-    const layouts = new Map(
-      all
-        .filter(
-          (f) => path.posix.basename(f).replace(ROUTE_FILE, '') === '_layout' && !underscored(path.posix.dirname(f)),
-        )
-        .map((f) => [path.posix.dirname(f), `${base}/${f}`]),
-    )
-    const chain = (f: string) => {
+      .filter((f) => ROUTE_FILE.test(f) && !f.endsWith('.d.ts') && !f.split('/').some((s) => s.startsWith('_')))
+    const main = all.filter((f) => !f.split('/').some((s) => s.startsWith('@')))
+    const named = (name: string) => main.filter((f) => path.posix.basename(f).replace(ROUTE_FILE, '') === name)
+    const layouts = new Map(named('layout').map((f) => [path.posix.dirname(f), `${base}/${f}`]))
+    const errors = new Set(named('error').map((f) => path.posix.dirname(f)))
+    const globalError = named('global-error').some((f) => !f.includes('/'))
+    const dirsOf = (f: string) => {
       const dirs = f.split('/').slice(0, -1)
-      return ['.', ...dirs.map((_, i) => dirs.slice(0, i + 1).join('/'))].flatMap((d) => layouts.get(d) ?? [])
+      return ['.', ...dirs.map((_, i) => dirs.slice(0, i + 1).join('/'))]
     }
-    return new Map(all.filter((f) => !underscored(f)).map((f) => [`${base}/${f}`, chain(f)]))
+    const caught = (f: string): Caught => (globalError ? 'all' : dirsOf(f).some((d) => errors.has(d)) ? 'page' : 'none')
+    const slots = new Map<string, { owner: string; name: string; pattern: string; layouts: string[]; caught: Caught }>()
+    for (const f of all) {
+      const parts = f.split('/')
+      const at = parts.findIndex((s) => s.startsWith('@'))
+      if (at < 0 || !/^page\.[jt]sx?$/.test(parts.at(-1)!) || /^\(\.{1,3}\).+/.test(parts[at + 1]!)) continue
+      const ancestors = dirsOf(f).slice(0, at + 1)
+      const owner = layouts.get(ancestors.at(-1)!)
+      const segments = parts
+        .slice(0, -1)
+        .filter((s, i) => i !== at && !s.startsWith('('))
+        .map((s) =>
+          s
+            .replace(/^\[\[\.\.\.(\w+)\]\]$/, '*$1?')
+            .replace(/^\[\.\.\.(\w+)\]$/, '*$1')
+            .replace(/^\[(\w+)\]$/, ':$1'),
+        )
+      slots.set(`${base}/${f}`, {
+        owner: owner ? path.posix.relative(base, owner) : '',
+        name: parts[at]!.slice(1),
+        pattern: `/${segments.join('/')}`,
+        layouts: ancestors.flatMap((d) => layouts.get(d) ?? []),
+        caught: globalError || ancestors.slice(0, -1).some((d) => errors.has(d)) ? 'all' : 'none',
+      })
+    }
+    const pages = new Map(
+      named('page').map((f) => [
+        `${base}/${f}`,
+        { layouts: dirsOf(f).flatMap((d) => layouts.get(d) ?? []), caught: caught(f) },
+      ]),
+    )
+    return { pages, slots }
   }
   /** The `typeof import('./x')` of a `Page<typeof import('./x')>` type in `routes.gen.d.ts`. */
   const pageImport = (t: ts.TypeNode | undefined) => {
     const arg = t && ts.isTypeReferenceNode(t) ? t.typeArguments?.[0] : undefined
     return arg && ts.isImportTypeNode(arg) ? arg : undefined
   }
-  /** The layout imports of a `Page<typeof import('./x'), [typeof import('./_layout'), ...]>`, outer first. */
+  /** The layout imports of a `Page<typeof import('./x'), [typeof import('./layout'), ...]>`, outer first. */
   const layoutImports = (t: ts.TypeNode | undefined): ts.TypeNode[] => {
     const arg = t && ts.isTypeReferenceNode(t) ? t.typeArguments?.[1] : undefined
     return arg && ts.isTupleTypeNode(arg) ? [...arg.elements] : []
@@ -621,7 +653,7 @@ export function analyzeComponents(opts: { readonly project: string }): Component
   }
   /**
    * The route modules `routes.gen.d.ts` types `pages` from (`Page<typeof import('./x')>`, plus its layout modules in
-   * `Page<..., [typeof import('./_layout')]>`), checked against the files beside it: a declaration that names a missing
+   * `Page<..., [typeof import('./layout')]>`), checked against the files beside it: a declaration that names a missing
    * file or misses a route or layout file fails, naming both.
    */
   const filePages = (p: ts.Node, sym: ts.Symbol) => {
@@ -633,9 +665,9 @@ export function analyzeComponents(opts: { readonly project: string }): Component
     const pages = members.flatMap((m) => {
       const type = ts.isPropertySignature(m) ? m.type : undefined
       const arg = pageImport(type)
-      if (!arg || !m.name) return fail(m, `${file} types page "${text(m)}" as no Page<typeof import('./route-file')>`)
+      if (!arg || !m.name) return fail(m, `${file} types page "${text(m)}" as no Page<typeof import('./page')>`)
       const layouts = layoutImports(type).map((l) =>
-        ts.isImportTypeNode(l) ? l : fail(l, `${file} types a layout of "${text(m)}" as no typeof import('./_layout')`),
+        ts.isImportTypeNode(l) ? l : fail(l, `${file} types a layout of "${text(m)}" as no typeof import('./layout')`),
       )
       const modules = [arg, ...layouts].map((x) => [x, routeModule(x)] as const)
       const gone = modules.filter(([, mod]) => !mod).map(([x]) => x.argument.getText())
@@ -659,26 +691,63 @@ export function analyzeComponents(opts: { readonly project: string }): Component
         },
       ]
     })
-    const files = routeFiles(path.dirname(d.getSourceFile().fileName))
+    const { pages: files, slots } = routeFiles(path.dirname(d.getSourceFile().fileName))
     const rel = (f: string) => path.relative(root, f)
     const listed = new Set(pages.map((x) => x.file))
     const unlisted = [...files.keys()].filter((f) => !listed.has(f))
     // Each page's layouts, in order, must be its directory chain's: a stale chain would check the wrong layouts.
     const chains = pages.flatMap(({ file: f, layouts }) => {
-      const want = files.get(f) ?? []
+      const want = files.get(f)?.layouts ?? []
       const have = layouts.map((l) => l.file)
       return want.join() === have.join()
         ? []
         : [`${rel(f)} has layouts [${have.map(rel).join(', ')}] where the files give [${want.map(rel).join(', ')}]`]
     })
-    if (missing.length || unlisted.length || chains.length)
-      fail(
-        d,
-        `${file} disagrees with the route files${missing.length ? `; it names missing ${missing.join(', ')}` : ''}${
-          unlisted.length ? `; it misses ${unlisted.map(rel).join(', ')}` : ''
-        }${chains.length ? `; ${chains.join('; ')}` : ''}; run vite to rewrite it`,
+    const block = d.parent.parent.parent
+    const inventory =
+      ts.isModuleBlock(block) &&
+      block.statements.find(
+        (s): s is ts.TypeAliasDeclaration => ts.isTypeAliasDeclaration(s) && s.name.text === 'SlotPages',
       )
-    return pages
+    const entries = inventory && ts.isTupleTypeNode(inventory.type) ? inventory.type.elements : []
+    const layoutsByFile = new Map(pages.flatMap((p) => p.layouts.map((l) => [l.file, l] as const)))
+    const candidates = entries.flatMap((entry) => {
+      const fields = ts.isTupleTypeNode(entry) ? entry.elements : []
+      const arg = fields[3]
+      const module = arg && ts.isImportTypeNode(arg) && routeModule(arg)
+      if (!module) {
+        missing.push(entry.getText())
+        return []
+      }
+      const source = module.valueDeclaration!.getSourceFile().fileName
+      const slot = slots.get(source)
+      const values = fields
+        .slice(0, 3)
+        .map((t) => (ts.isLiteralTypeNode(t) && ts.isStringLiteral(t.literal) ? t.literal.text : undefined))
+      if (!slot || !slot.owner || slot.owner !== values[0] || slot.name !== values[1] || slot.pattern !== values[2]) {
+        chains.push(`invalid Slot ${entry.getText()}`)
+        return []
+      }
+      slots.delete(source)
+      const layouts = slot.layouts.flatMap((f, i) => {
+        const layout = layoutsByFile.get(f)
+        if (!layout) {
+          missing.push(rel(f))
+          return []
+        }
+        return [{ ...layout, prop: i === slot.layouts.length - 1 ? slot.name : 'children' }]
+      })
+      return [{ name: `Slot ${slot.name}`, module, layouts, at: entry, caught: slot.caught }]
+    })
+    unlisted.push(...slots.keys())
+    if (!(missing.length || unlisted.length || chains.length))
+      return [...pages.map((x) => ({ ...x, caught: files.get(x.file)!.caught })), ...candidates]
+    return fail(
+      d,
+      `${file} disagrees with the app directory${missing.length ? `; it names missing ${missing.join(', ')}` : ''}${
+        unlisted.length ? `; it misses ${unlisted.map(rel).join(', ')}` : ''
+      }${chains.length ? `; ${chains.join('; ')}` : ''}; run vite to rewrite it`,
+    )
   }
   /** A route or layout module's `loaders` export as one node, when it has one. */
   const fileLoaders = (name: string, module: ts.Symbol): UiNode[] => {
@@ -691,17 +760,23 @@ export function analyzeComponents(opts: { readonly project: string }): Component
    */
   const filePage = (
     page: { readonly name: string; readonly module: ts.Symbol },
-    layouts: ReadonlyArray<{ readonly name: string; readonly module: ts.Symbol }>,
+    layouts: ReadonlyArray<{ readonly name: string; readonly module: ts.Symbol; readonly prop?: string }>,
     at: ts.Node,
-  ): UiNode[] => [
-    ...[...layouts, page].flatMap((x) => fileLoaders(x.name, x.module)),
-    ...layouts.reduceRight(
-      (inner, l) => guarded(() => layoutElement(l.module, at, l.name, inner)),
-      guarded(() => defaultElement(page.module, at, page.name)),
-    ),
-  ]
-  /** Layout module `mod`'s default export rendered with `inner` at its `children`; beside it when it never renders them. */
-  const layoutElement = (mod: ts.Symbol, at: ts.Node, name: string, inner: UiNode[]): UiNode[] => {
+    caught: Caught,
+  ): UiNode[] => {
+    const all = (children: UiNode[]): UiNode[] => [{ kind: 'catch', tag: CATCH_ALL, children, ...loc(at) }]
+    const render = guarded(() => defaultElement(page.module, at, page.name))
+    const wrapped = layouts.reduceRight(
+      (inner, l) => guarded(() => layoutElement(l.module, at, l.name, inner, l.prop)),
+      caught === 'page' ? all(render) : render,
+    )
+    return [
+      ...[...layouts, page].flatMap((x) => fileLoaders(x.name, x.module)),
+      ...(caught === 'all' ? all(wrapped) : wrapped),
+    ]
+  }
+  /** Insert the Page at `children`, or a Slot candidate at its named prop, inside any local providers. */
+  const layoutElement = (mod: ts.Symbol, at: ts.Node, name: string, inner: UiNode[], prop = 'children'): UiNode[] => {
     const d = checker.getExportsOfModule(mod).find((x) => x.escapedName === 'default')?.declarations?.[0]
     const tag =
       d && ts.isExportAssignment(d)
@@ -716,12 +791,12 @@ export function analyzeComponents(opts: { readonly project: string }): Component
     if (param && ts.isObjectBindingPattern(param))
       for (const el of param.elements) {
         const sym = ts.isIdentifier(el.name) ? checker.getSymbolAtLocation(el.name) : undefined
-        if (sym && (el.propertyName ?? el.name).getText() === 'children') names.add(sym)
+        if (sym && (el.propertyName ?? el.name).getText() === prop) names.add(sym)
       }
     const propsSym = param && ts.isIdentifier(param) ? checker.getSymbolAtLocation(param) : undefined
     if (propsSym) props.add(propsSym)
     const outer = slot
-    const mine = { names, props, nodes: inner, used: false }
+    const mine = { names, props, prop, nodes: inner, used: false }
     slot = mine
     try {
       const nodes = defaultElement(mod, at, name)
@@ -754,18 +829,18 @@ export function analyzeComponents(opts: { readonly project: string }): Component
       ? element(tag, tag, name, [])
       : fail(at, `The route module of "${text(at)}" has no readable default export component`)
   }
-  /** `notFound` imported from `virtual:sleekstack/routes`: the `_notFound` module its declaration names. */
+  /** `notFound` imported from `virtual:sleekstack/routes`: the `not-found` module its declaration names. */
   const fileNotFound = (p: ts.ObjectLiteralElementLike, sym: ts.Symbol): UiNode[] => {
     const d = declared(p, sym)
     const file = path.basename(d.getSourceFile().fileName)
     const arg =
       pageImport(d.type && ts.isIndexedAccessTypeNode(d.type) ? d.type.objectType : undefined) ??
-      fail(d, `${file} types notFound as no Page<typeof import('./_notFound')>["render"]; run vite to rewrite it`)
+      fail(d, `${file} types notFound as no Page<typeof import('./not-found')>["render"]; run vite to rewrite it`)
     const module =
       routeModule(arg) ??
       fail(
         d,
-        `${file} disagrees with the route files; it names missing ${arg.argument.getText()}; run vite to rewrite it`,
+        `${file} disagrees with the app directory; it names missing ${arg.argument.getText()}; run vite to rewrite it`,
       )
     return defaultElement(module, d, 'notFound')
   }
@@ -793,8 +868,8 @@ export function analyzeComponents(opts: { readonly project: string }): Component
         ...loc(at),
       })
       const pages = fromFiles
-        ? filePages(pp!, fromFiles).map(({ name, module, layouts, at }) =>
-            route(at, filePage({ name, module }, layouts, at)),
+        ? filePages(pp!, fromFiles).map(({ name, module, layouts, at, caught }) =>
+            route(at, filePage({ name, module }, layouts, at, caught)),
           )
         : (objectOf(pp) ?? fail(def, 'Router pages are not a readable object literal')).properties.flatMap((p) => {
             const name = `page ${p.name?.getText() ?? text(p)}`
@@ -930,7 +1005,7 @@ export function analyzeComponents(opts: { readonly project: string }): Component
     if (ts.isCallExpression(n) && calleeOf(n) === 'ui/reactive#useDerivedAtom') checkSlot(n, 'useDerivedAtom')
     if (ts.isCallExpression(n) && calleeOf(n) === 'ui/reactive#useAction') checkSlot(n, 'useAction')
     if (ts.isCallExpression(n) && calleeOf(n) === 'ui/reactive#useOptimistic') checkSlot(n, 'useOptimistic')
-    if (ts.isCallExpression(n) && modelCalleeOf(n) === 'model/draft#useDraft') checkSlot(n, 'useDraft')
+    if (ts.isCallExpression(n) && recordCalleeOf(n) === 'record/draft#useDraft') checkSlot(n, 'useDraft')
     if (ts.isCallExpression(n)) checkKeys(n)
     if (ts.isCallExpression(n) && calleeOf(n) === 'router/history#startRouter')
       trees.push(routerRoot(n, n.arguments[1]))
@@ -1010,7 +1085,7 @@ function check(
   }
   for (const e of n.kind === 'component' ? n.errors : []) {
     // The router's catch matches by `_tag`, so it handles its control flow.
-    const handled = caught.has(e) || caught.has(e.replace(ROUTER_ERROR, ''))
+    const handled = caught.has(CATCH_ALL) || caught.has(e) || caught.has(e.replace(ROUTER_ERROR, ''))
     if ((!(n.kind === 'component' && n.closure) && handled) || below.has(`E:${e}`)) continue
     below.add(`E:${e}`)
     out.push(analyzeError('UnhandledError', `${who} can fail with "${e}", but nothing handles it`, at))

@@ -24,6 +24,11 @@ Scope to one package with `pnpm turbo run <task> --filter=<name>`. Packages reso
 
 ## Rules
 
+- Before building or replacing a feature with a TanStack counterpart, apply the **Wrap TanStack** rule in [ROADMAP.md](ROADMAP.md#rules-every-item-follows).
+
 - Docs guides hold no code fences: every sample is an `<include>` of a realworld file (`apps/docs/test/guides.test.ts`).
 - Do not hand-edit generated files: `apps/docs/content/docs/api/` (`generate:api`), `routes.gen.d.ts` and `server.gen.d.ts` (Vite writes them).
 - Analyzer diagnostics use the closed `AnalyzeCode` union; a new code needs its `ERROR_CODES` entry and a section on the docs errors page.
+- A breaking change (an app must change something) adds a section to `apps/docs/content/docs/upgrading.mdx`.
+- A change to a published package (`packages/*`) adds a changeset (`pnpm changeset`); every package shares one version.
+- Relative imports in `packages/*/src` end in `.js`, so the built packages load in plain Node (`pnpm check:packages`).

@@ -4,7 +4,7 @@
     "paths": {
       "@sleekstack/core": ["../../../../../core/src/index.ts"],
       "@sleekstack/runtime": ["../../../../../runtime/src/index.ts"],
-      "effect": ["../../../../../core/node_modules/effect"]
+      "effect": ["../../../../../core/node_modules/effect/dist/index.d.ts"]
     }
   },
   "include": ["."]

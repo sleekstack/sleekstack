@@ -1,9 +1,9 @@
 import { Cause, Context, Effect } from 'effect'
-import { type Child, Fragment } from './jsx-runtime'
-import { fragment, type Node } from './node'
-import { Hydrating } from './pending'
-import { Frame, MountError, useEffect, useRef } from './reactive'
-import { checkAttr, checkTag, headOf } from './string'
+import { type Child, Fragment } from './jsx-runtime.js'
+import { fragment, type Node } from './node.js'
+import { Hydrating } from './pending.js'
+import { Frame, MountError, useEffect, useRef } from './reactive.js'
+import { checkAttr, checkTag, headOf } from './string.js'
 
 /** One `Head` tag, validated; attribute names are lowercase. Tags with the same `key` replace each other; a tag with no key stands alone. */
 export interface HeadTag {
@@ -28,24 +28,27 @@ export interface HeadTarget {
 }
 
 /** The render's head collector: `mount` provides its container document's; unset, `Head` does nothing. */
-export class HeadSink extends Context.Reference<HeadSink>()('@sleekstack/ui/HeadSink', {
-  defaultValue: (): HeadTarget | undefined => undefined,
-}) {}
+export const HeadSink = Context.Reference<HeadTarget | undefined>('@sleekstack/ui/HeadSink', {
+  defaultValue: () => undefined,
+})
 
 const HEAD_TAGS = new Set(['title', 'meta', 'link'])
 
-const keyOf = (tag: string, a: Readonly<Record<string, string>>): string | undefined =>
-  tag === 'title'
-    ? 'title'
-    : tag === 'meta'
-      ? a.name !== undefined
-        ? JSON.stringify(['meta', 'name', a.name])
-        : a.property !== undefined
-          ? JSON.stringify(['meta', 'property', a.property])
-          : undefined
-      : tag === 'link' && a.rel !== undefined && a.href !== undefined
-        ? JSON.stringify(['link', a.rel, a.href])
-        : undefined
+export const keyAttrs = (tag: string, a: Readonly<Record<string, string>>): Record<string, string> | null => {
+  if (tag === 'title') return {}
+  if (tag === 'meta') {
+    if (a.name !== undefined) return { name: a.name }
+    if (a.property !== undefined) return { property: a.property }
+  }
+  if (tag === 'link' && a.rel === 'canonical') return { rel: a.rel }
+  if (tag === 'link' && a.rel !== undefined && a.href !== undefined) return { rel: a.rel, href: a.href }
+  return null
+}
+
+const keyOf = (tag: string, attrs: Readonly<Record<string, string>>) => {
+  const key = keyAttrs(tag, attrs)
+  return key ? JSON.stringify([tag, key]) : undefined
+}
 
 // Same name and attribute policy as an element, plus: only title/meta/link, static attributes, text content.
 const headTag = (node: Node): HeadTag => {
@@ -197,7 +200,7 @@ export const Head = (props: { children?: Child }): Effect.Effect<Node, never, ne
     // Registered once, after the first commit (mount only), so the mount order stands; a run with new content updates it in place.
     return Effect.flatMap(useRef<HeadEntry>(), (entry) =>
       Effect.as(
-        Effect.zipRight(
+        Effect.andThen(
           useEffect(() => {
             for (const e of errors) report?.(Cause.die(e))
             if (sink) (entry.current ??= sink.add(depth, adopt)).set(tags)

@@ -44,7 +44,7 @@ function typecheck(examples: Example[]): string[] {
   const names = examples.map((e, i) => {
     const file = join(tmp, `${i}.${e.lang}`)
     // `export {}` makes every example a module, so top-level names never collide.
-    writeFileSync(file, `${e.lang === 'tsx' ? '/** @jsxImportSource @sleekstack/ui */\n' : ''}${e.code}\nexport {}\n`)
+    writeFileSync(file, `${e.code}\nexport {}\n`)
     return file
   })
   const { incremental, tsBuildInfoFile, plugins, ...options } = config.options

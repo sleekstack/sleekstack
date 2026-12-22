@@ -1,0 +1,27 @@
+.navbar-light .navbar-nav .nav-link {
+  color: #55595c;
+}
+
+.navbar-light .navbar-nav .nav-link:is(:hover, :focus-visible) {
+  color: #222;
+  text-decoration: underline;
+}
+
+.settings-page,
+.editor-page {
+  --brand: var(--brand-dark);
+  --brand-hover: #1c6027;
+  --brand-active: #164c1f;
+  --danger: #a64444;
+  --secondary: #55595c;
+  --text-muted: #666;
+}
+
+:is(.settings-page, .editor-page) .form-control:not(:focus) {
+  border-color: #888;
+}
+
+:is(.navbar, .settings-page, .editor-page) :focus-visible {
+  outline: 2px solid #164c1f;
+  outline-offset: 2px;
+}
