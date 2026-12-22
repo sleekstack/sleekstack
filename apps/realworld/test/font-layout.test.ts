@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { chromium, type Page } from 'playwright'
 import { createServer } from 'vite'
 import { expect, it, vi } from 'vitest'
@@ -17,7 +18,8 @@ const layout = (page: Page) =>
     return { lines, top: previews[1]!.getBoundingClientRect().top }
   })
 
-it('keeps German previews readable through each subset failure', { timeout: 120_000 }, async (test) => {
+const browserTest = it.skipIf(!process.env.PLAYWRIGHT_CHANNEL && !existsSync(chromium.executablePath()))
+browserTest('keeps German previews readable through each subset failure', { timeout: 120_000 }, async (test) => {
   vi.stubEnv('CONDUIT_DB', ':memory:')
   test.onTestFinished(() => {
     vi.unstubAllEnvs()

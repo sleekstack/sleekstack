@@ -87,7 +87,7 @@ describe('sleekstack check', () => {
   })
 
   it.each([
-    [['--version'], 0, /^0\.0\.1/],
+    [['--version'], 0, /^\d+\.\d+\.\d+/],
     [['help'], 0, /Usage: sleekstack <command>/],
     [['bogus'], 2, /Usage: sleekstack <command>/],
     [['explain', 'LayerFileCycle'], 0, /^LayerFileCycle: /],

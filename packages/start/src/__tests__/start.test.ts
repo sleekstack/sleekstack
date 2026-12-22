@@ -304,7 +304,8 @@ describe('private form returns', () => {
     for (let i = 2; i <= 1024; i++) await post(app)
     expect(await (await get(app, first.path, first.cookie)).text()).toContain('clean:true')
     expect(await (await get(app, second.path, second.cookie)).text()).toContain('taken:true')
-  })
+    // 1024 posts: about 2s alone, past the 5s default on a loaded CI runner.
+  }, 30_000)
   it('uses a form refusal for unknown paths', async () => {
     const app = make()
     const { path, cookie } = await post(app, '', 'name=free&other=x&other=y')

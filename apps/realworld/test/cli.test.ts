@@ -60,7 +60,9 @@ it('migrates, seeds once, starts fresh, and lists the schedules and routes', { t
     expect.stringMatching(/^SendDigests@0 8 \* \* 1  next /),
   ])
   const routes = await cli('routes:list')
-  expect(routes.out).toEqual(expect.arrayContaining(['PAGE  /article/:slug', 'GET,PUT,PATCH,DELETE  /api/articles/:slug']))
+  expect(routes.out).toEqual(
+    expect.arrayContaining(['PAGE  /article/:slug', 'GET,PUT,PATCH,DELETE  /api/articles/:slug']),
+  )
 })
 
 it('runs app commands, a shell over the app, and exports and loads rows', { timeout: 400_000 }, async () => {

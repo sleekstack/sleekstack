@@ -84,7 +84,7 @@ describe('tarball consumer (R2, R4)', () => {
         },
       }),
     )
-    // pnpm 11 reads overrides from pnpm-workspace.yaml; packed ui depends on core/query at 0.0.1, which is not on the registry.
+    // pnpm 11 reads overrides from pnpm-workspace.yaml; packed ui depends on core/query at the workspace version, which may not be on the registry yet.
     writeFileSync(
       path.join(app, 'pnpm-workspace.yaml'),
       `overrides:\n  "@sleekstack/core": "file:${tgz.core}"\n  "@sleekstack/query": "file:${tgz.query}"\n  "@sleekstack/ui": "file:${tgz.ui}"\nallowBuilds:\n  esbuild: true\n`,
