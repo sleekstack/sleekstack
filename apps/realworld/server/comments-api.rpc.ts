@@ -9,6 +9,5 @@ export const add = (input: { readonly slug: string; readonly comment: NewComment
   Comments.actions().create({ params: { slug: input.slug }, body: input.comment })
 
 /** Deletes the viewer's own comment `id` on the article at `slug`. */
-const remove = (input: { readonly slug: string; readonly id: number }) =>
-  Comments.actions().destroy({ params: input })
+const remove = (input: { readonly slug: string; readonly id: number }) => Comments.actions().destroy({ params: input })
 export { remove as delete }
