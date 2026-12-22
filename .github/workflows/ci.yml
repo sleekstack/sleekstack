@@ -66,7 +66,8 @@ jobs:
           psql postgres://postgres:postgres@localhost:5432/postgres -c "CREATE DATABASE conduit_model_fields"
 
       - name: Test
-        run: pnpm test
+        # Turbo's default of 10 parallel suites overloads the runner's 4 cores and times tests out.
+        run: pnpm test --concurrency=2
         env:
           TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres
           CONDUIT_TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/conduit
