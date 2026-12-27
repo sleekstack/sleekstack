@@ -115,7 +115,7 @@ it(
     }
   `,
     )
-    execFileSync(process.execPath, ['seed.mjs'], { cwd, env, timeout: 20000 })
+    execFileSync(process.execPath, ['seed.mjs'], { cwd, env: { ...env, BUN_BE_BUN: '1' }, timeout: 20000 })
     const { writer, ada, ben, preview } = JSON.parse(readFileSync(join(cwd, 'private.json'), 'utf8'))
     expect(preview).toMatch(/^\/draft-covers\//)
     const key = preview.replace('/draft-covers/', 'article-images/')

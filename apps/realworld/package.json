@@ -11,6 +11,10 @@
     "test": "vitest run",
     "start": "node dist/server/index.js",
     "worker": "node dist/server/worker.js",
+    "dev:thence": "sleekstack-thence vite",
+    "test:thence": "sleekstack-thence vitest run",
+    "start:thence": "sleekstack-thence dist/server/index.js",
+    "worker:thence": "sleekstack-thence dist/server/worker.js",
     "bench": "vitest bench --run"
   },
   "dependencies": {
@@ -37,6 +41,7 @@
     "@sleekstack/start": "workspace:*",
     "@sleekstack/storage": "workspace:*",
     "@sleekstack/table": "workspace:*",
+    "@sleekstack/thence": "0.1.0",
     "@sleekstack/ui": "workspace:*",
     "@sleekstack/virtual": "workspace:*",
     "@tanstack/table-core": "^9.3.1",

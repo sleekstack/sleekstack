@@ -345,9 +345,9 @@ export interface DiscoveredController {
   readonly defaults: readonly string[]
 }
 
-/** The files under `dir`, none when it does not exist. */
+/** The files under `dir`, none when it does not exist. Sorted: only Node lists a folder in order, not thence. */
 const filesUnder = (dir: string) =>
-  (fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }) : []).map((f) =>
+  (fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }).sort() : []).map((f) =>
     normalizePath(path.join(dir, f)),
   )
 
@@ -685,7 +685,12 @@ ${g.declaration}${controllersDeclaration(d.controllers, d.classes, dir)}`
     },
     sharedDuringBuild: true,
     // Only `PUBLIC_` variables reach the browser; an app's own `envPrefix` wins.
-    config: (config) => (config.envPrefix === undefined ? { envPrefix: PUBLIC_PREFIX } : undefined),
+    // Without `entries` Vite looks for dependencies in every HTML file, each Mail preview in `data/mail` included.
+    config: ({ envPrefix, optimizeDeps, build }) => ({
+      ...(envPrefix === undefined && { envPrefix: PUBLIC_PREFIX }),
+      ...(!optimizeDeps?.entries &&
+        !(build?.rolldownOptions ?? build?.rollupOptions)?.input && { optimizeDeps: { entries: 'index.html' } }),
+    }),
     configResolved(config) {
       root = config.root
       envPrefixes = [config.envPrefix ?? PUBLIC_PREFIX].flat()

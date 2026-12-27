@@ -23,8 +23,9 @@ const slugOf = (dir: string, file: string) =>
     .replace(/(^|\/)index$/, '')
 
 const files = (dir: string) =>
-  readdirSync(dir, { recursive: true })
-    .map((f) => join(dir, String(f)))
+  readdirSync(dir, { recursive: true, encoding: 'utf8' })
+    .sort()
+    .map((f) => join(dir, f))
     .filter((f) => /\.mdx?$/.test(f))
 
 /** The order file's `pages` entries: a slug or a directory name; unlisted pages follow, sorted by slug. */

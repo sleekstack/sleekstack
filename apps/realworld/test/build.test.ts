@@ -63,7 +63,7 @@ it('runs the installed avatar decoder with only compiled files, no app environme
     const children=[]
     const spawn=ChildProcess.prototype.spawn
     ChildProcess.prototype.spawn=function(options){
-      assert(!options.envPairs.some(pair=>pair.startsWith('CONDUIT_SECRET=')))
+      assert(!('CONDUIT_SECRET' in options.env))
       children.push(this)
       return spawn.call(this,options)
     }
@@ -79,7 +79,7 @@ it('runs the installed avatar decoder with only compiled files, no app environme
     process.stdout.write(image)
   `,
     ],
-    { cwd: dir, input, timeout: 10000, env: { CONDUIT_SECRET: 'avatar-secret' } },
+    { cwd: dir, input, timeout: 10000, env: { BUN_BE_BUN: '1', CONDUIT_SECRET: 'avatar-secret' } },
   )
   expect(await sharp(output).metadata()).toMatchObject({ format: 'webp', width: 64 })
 })
@@ -100,8 +100,8 @@ const deployment = (app = root) => {
   const cwd = mkdtempSync(path.join(tmpdir(), 'conduit-node-'))
   cleanup.push(() => rmSync(cwd, { recursive: true, force: true }))
   const db = path.join(cwd, 'conduit.db')
-  const start = (entry: string, extra: NodeJS.ProcessEnv = {}) => {
-    const child = spawn(process.execPath, [path.join(app, 'dist/server', entry)], {
+  const start = (entry: string, extra: NodeJS.ProcessEnv = {}, host = process.execPath) => {
+    const child = spawn(host, [path.join(app, 'dist/server', entry)], {
       cwd,
       env: {
         ...process.env,
@@ -195,6 +195,32 @@ it('checks locale domains before serving the built document or assets', async ()
   expect(html).toContain('Startseite')
 })
 
+// The systems thence has a binary for.
+it.runIf(['darwin-arm64', 'linux-arm64', 'linux-x64'].includes(`${process.platform}-${process.arch}`))(
+  'runs the same web and Worker entries on thence',
+  { timeout: 60_000 },
+  async () => {
+    const { start, cwd } = deployment()
+    const thence = path.join(root, 'node_modules/.bin/sleekstack-thence')
+    // Set when this test itself runs on thence, where it would make thence run a program as plain Bun.
+    const env = { XDG_CACHE_HOME: path.join(cwd, 'cache'), BUN_BE_BUN: undefined }
+    const web = start('index.js', { ...env, SLEEK_JOBS_WORKER: 'false' }, thence)
+    const [, port] = await web.wait(/port: (\d+)/)
+    const origin = `http://127.0.0.1:${port}`
+    const registered = await fetch(`${origin}/api/users`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ user: { username: 'ada', email: 'ada@x.io', password: 'secret12' } }),
+    })
+    expect(registered.status, web.log()).toBe(201)
+    expect(await (await fetch(origin)).text()).toContain('Global Feed')
+    const worker = start('worker.js', env, thence)
+    await worker.wait(/Worker ready/)
+    await worker.wait(/mail to ada@x\.io/)
+    expect(await worker.stop()).toBe(0)
+  },
+)
+
 it('refuses invalid avatar settings before listening', async () => {
   const server = deployment().start('index.js', { CONDUIT_AVATAR_ORIGINS: 'https://private-marker.example/path' })
   await server.wait(/CONDUIT_AVATAR|listening on/)
@@ -239,6 +265,7 @@ it('pins the standalone avatar request and rechecks DNS after a redirect', async
   )
   const server = start('index.js', {
     NODE_OPTIONS: '--require=./provider.cjs',
+    BUN_OPTIONS: '--preload=./provider.cjs',
     CONDUIT_AVATAR_ORIGINS: 'https://images.test',
   })
   const [, port] = await server.wait(/port: (\d+)/)

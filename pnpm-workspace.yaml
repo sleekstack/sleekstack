@@ -19,6 +19,10 @@ allowBuilds:
   msgpackr-extract: false
 
 minimumReleaseAgeExclude:
+  - '@sleekstack/thence@0.1.0'
+  - '@sleekstack/thence-darwin-arm64@0.1.0'
+  - '@sleekstack/thence-linux-arm64@0.1.0'
+  - '@sleekstack/thence-linux-x64@0.1.0'
   - '@tanstack/virtual-core@3.20.0'
 
 # Accepted: minimatch 10 in typedoc (the docs' API reference build), which has no release on a patched minimatch and

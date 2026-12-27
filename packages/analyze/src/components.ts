@@ -592,6 +592,7 @@ export function analyzeComponents(opts: { readonly project: string }): Component
     const base = dir.split(path.sep).join('/')
     const all = fs
       .readdirSync(dir, { recursive: true, encoding: 'utf8' })
+      .sort()
       .map((f) => f.split(path.sep).join('/'))
       .filter((f) => ROUTE_FILE.test(f) && !f.endsWith('.d.ts') && !f.split('/').some((s) => s.startsWith('_')))
     const main = all.filter((f) => !f.split('/').some((s) => s.startsWith('@')))

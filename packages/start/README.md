@@ -16,6 +16,7 @@ The server entry. `start({ router, services })` returns `{ fetch }`, which answe
 | `app.prerenderReport(origin?)` | Returns each selected path with status `stored` or `failed`. A failed target includes its reason. |
 | `pageCache`, `PageCacheOptions`, `PageStore`               | Shared pages stream on a miss and replay only completed public copies. A Session bypasses the store and gets `private, no-store`. |
 | `serve(app, { client })` from `@sleekstack/start/node`                    | The production Node server: the client build's files, else `app.fetch`, pages inside its `index.html` |
+| `sleekstack-thence <file or package> [arguments]`                          | Runs a built entry (`dist/server/index.js`) or a package's command (`vite`, `vitest`, `sleekstack`) on [thence](https://github.com/sleekstack/thence) instead of Node. The app installs `@sleekstack/thence` |
 | `inDocument`, `toRequest`, `send` from `@sleekstack/start/node`           | Wrap a page in a document and adapt Node requests and responses. `inDocument` takes `app.publicTransfer` as its optional third argument and writes nonempty overrides as inert JSON outside the mount. |
 | `MiddlewareResult.privateResponse` | Sets `Cache-Control: private, no-store` on the outgoing response without excluding anonymous requests from the internal Shared page cache. |
 | `start({ localeDomains })` | Maps languages to distinct HTTPS origins. `serve` uses the validated map instead of `publicOrigin`. The router receives `Locale` with an empty `Base`. |

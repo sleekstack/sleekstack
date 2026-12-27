@@ -13,6 +13,18 @@ The app's scripts build it and start it:
 
 <include>../../../realworld/package.json</include>
 
+## Run on thence
+
+[thence](https://github.com/sleekstack/thence) is a runtime for Effect programs, built on Bun. Everything that runs on Node here can run on it too: the same `dist/server`, the dev server, Vitest and the `sleekstack` commands. Add `@sleekstack/thence` to the app's `dependencies`, then put `sleekstack-thence`, a command of `@sleekstack/start`, before a file or the name of a package that has a command. The app's `:thence` scripts above do so. `pnpm sleekstack-thence sleekstack db:migrate` runs an app command.
+
+Signals and exit codes are the same as on Node. The app keeps the Effect from its own `node_modules`; thence's built-in copy only starts it. Three things differ:
+
+- thence runs on a Mac with Apple silicon and on Linux with glibc. Use Node on other systems.
+- It saves files in `~/.cache/thence`. In a container with a read-only file system, set `XDG_CACHE_HOME` to a folder it can write to.
+- It ignores `NODE_OPTIONS`. Bun's own `BUN_OPTIONS` takes its place.
+
+The Docker image starts on Node. To start it on thence, pass `node_modules/.bin/sleekstack-thence dist/server/index.js` as the command.
+
 ## Delivery
 
 The standalone server validates and compresses what it sends. A successful `GET` of a complete JSON or XML answer gets a weak `ETag` of its bytes, and a request whose `If-None-Match` names it gets `304` without a body, so an unchanged article list costs no transfer. A compressible answer (text, JSON, XML, JavaScript, SVG) is sent with gzip when the client accepts it, a streamed page included; images, fonts and event streams are sent as they are. Neither touches `Cache-Control`, so a private page stays `private, no-store`. `serve(app, { delivery: { etag: false, compress: false } })` turns either off, as for a proxy that compresses already. `deliver(request, response)` from `@sleekstack/start` applies the same rules to any answer.

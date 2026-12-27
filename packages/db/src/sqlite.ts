@@ -73,7 +73,8 @@ const failed = (message: string) => (cause: unknown) => {
 
 /**
  * A `SqlClient` over one `node:sqlite` connection to `filename`, with foreign keys on, closed with the scope. One query
- * runs at a time, and a transaction holds the connection until it ends.
+ * runs at a time, and a transaction holds the connection until it ends. Another process's write is waited for up to
+ * five seconds.
  */
 export const makeSqlite = (
   filename: string,
@@ -84,7 +85,8 @@ export const makeSqlite = (
         try: () => {
           if (filename !== ':memory:') mkdirSync(dirname(filename), { recursive: true })
           const db = new DatabaseSync(filename)
-          db.exec('PRAGMA foreign_keys = ON')
+          // shortcut: a wait for another process's write blocks this whole process, until a driver runs off its thread.
+          db.exec('PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON')
           return db
         },
         catch: failed(`Failed to open the database ${filename}`),
@@ -165,6 +167,8 @@ export const makeSqlite = (
           connection,
         ),
       ),
+      // SQLite never waits for a lock a transaction asks for after it has read, so each takes the write lock first.
+      beginTransaction: 'BEGIN IMMEDIATE',
       onCommitFailure: (conn) =>
         db.isTransaction ? Effect.asVoid(conn.executeUnprepared('ROLLBACK', [], undefined)) : Effect.void,
       compiler: Statement.makeCompilerSqlite(),

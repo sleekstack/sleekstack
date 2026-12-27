@@ -169,7 +169,8 @@ export function createServer({ root }) {
     )
     const child = spawn(process.execPath, ['worker.mjs'], {
       cwd,
-      env: { SLEEK_JOBS_WORKER: 'false', FAIL: mode === 'failure' ? '1' : '' },
+      // On thence, `process.execPath` runs a plain file only with `BUN_BE_BUN`.
+      env: { BUN_BE_BUN: '1', SLEEK_JOBS_WORKER: 'false', FAIL: mode === 'failure' ? '1' : '' },
     })
     const closed = once(child, 'close')
     let log = ''

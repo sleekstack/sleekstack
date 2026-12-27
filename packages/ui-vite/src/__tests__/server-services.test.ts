@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url'
 import type { TaggedErrorSchema, TypeSchema } from '@sleekstack/analyze'
 import { Result, Schema, SchemaTransformation } from 'effect'
 import ts from 'typescript'
-import { build, createServer, type InlineConfig, type Plugin, type ViteDevServer } from 'vite'
+import { build, createServer, resolveConfig, type InlineConfig, type Plugin, type ViteDevServer } from 'vite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { devMiddleware } from '../dev.js'
 import { sleekstack } from '../index.js'
@@ -284,6 +284,14 @@ describe('serverServices()', () => {
   it('is in the sleekstack() plugins and exported on its own', () => {
     expect(sleekstack().map((p) => p.name)).toContain('sleekstack:server-services')
     expect(serverServices().name).toBe('sleekstack:server-services')
+  })
+
+  it('looks for dependencies from index.html alone, unless the config names its own entries', async () => {
+    const entries = async (config: object) =>
+      (await resolveConfig({ configFile: false, plugins: [serverServices()], ...config }, 'serve')).optimizeDeps.entries
+    expect(await entries({})).toBe('index.html')
+    expect(await entries({ optimizeDeps: { entries: ['a.html'] } })).toEqual(['a.html'])
+    expect(await entries({ build: { rollupOptions: { input: 'b.html' } } })).toBeUndefined()
   })
 
   it("fills process.env from the mode's .env files, never over a variable already set", async () => {

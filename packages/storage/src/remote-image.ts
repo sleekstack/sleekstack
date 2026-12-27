@@ -133,7 +133,8 @@ const decode: RemoteImageIO['decode'] = async (bytes, width, pixels, signal) => 
   try {
     return await new Promise<Uint8Array>((resolve, reject) => {
       const child = spawn(process.execPath, [entry, String(width), String(pixels)], {
-        env: {},
+        // On thence, `process.execPath` runs a plain file only with this set.
+        env: { BUN_BE_BUN: '1' },
         stdio: ['pipe', 'pipe', 'ignore'],
       })
       const chunks: Buffer[] = []

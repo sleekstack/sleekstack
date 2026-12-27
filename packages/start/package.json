@@ -17,9 +17,17 @@
     "./node": {
       "types": "./dist/node.d.ts",
       "default": "./dist/node.js"
+    },
+    "./thence": {
+      "types": "./dist/thence.d.ts",
+      "default": "./dist/thence.js"
     }
   },
+  "bin": {
+    "sleekstack-thence": "bin/sleekstack-thence.js"
+  },
   "files": [
+    "bin",
     "dist"
   ],
   "scripts": {

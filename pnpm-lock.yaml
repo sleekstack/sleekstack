@@ -159,6 +159,9 @@ importers:
       '@sleekstack/table':
         specifier: workspace:*
         version: link:../../packages/table
+      '@sleekstack/thence':
+        specifier: 0.1.0
+        version: 0.1.0
       '@sleekstack/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -1578,6 +1581,27 @@ packages:
   '@shuding/opentype.js@1.4.0-beta.0':
     resolution: {integrity: sha512-3NgmNyH3l/Hv6EvsWJbsvpcpUba6R8IREQ83nH83cyakCw7uM1arZKNfHwv1Wz6jgqrF/j4x5ELvR6PnK9nTcA==}
     engines: {node: '>= 8.0.0'}
+    hasBin: true
+
+  '@sleekstack/thence-darwin-arm64@0.1.0':
+    resolution: {integrity: sha512-HqlCtlDROnqSQmmiTkvyismT8EF3vfHFDM9iGtAL1o1cAyp12O9LRLG2xF2s79PQEcCxkovHmyMkXsGExA3f9Q==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@sleekstack/thence-linux-arm64@0.1.0':
+    resolution: {integrity: sha512-2aU/zw9fqbX4e9bbODyCwHPyXE6KLxUToeFgLuryzBJM8/gw7YrlLUeGGwbWM3vCgu4aRsrzGPN/uvvZf0+7ww==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@sleekstack/thence-linux-x64@0.1.0':
+    resolution: {integrity: sha512-MD8vjTAnQDxPToPozLb4CzLv1VObOLUpWdLWlg/w3cMapY5j9c0l8S26J/GpQOBvYIgbSEugUhUsMhfRiwnlig==}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@sleekstack/thence@0.1.0':
+    resolution: {integrity: sha512-qV5vGNkdU5nXS38662CywP/dZ6TTc0PqG4Ppj6tctk7Tevuq2wLvSJ5X7c7Eqw79xzUGJOZkguABRQm8UWuG4Q==}
     hasBin: true
 
   '@smithy/core@3.43.3':
@@ -3654,6 +3678,21 @@ snapshots:
     dependencies:
       fflate: 0.8.4
       string.prototype.codepointat: 0.2.1
+
+  '@sleekstack/thence-darwin-arm64@0.1.0':
+    optional: true
+
+  '@sleekstack/thence-linux-arm64@0.1.0':
+    optional: true
+
+  '@sleekstack/thence-linux-x64@0.1.0':
+    optional: true
+
+  '@sleekstack/thence@0.1.0':
+    optionalDependencies:
+      '@sleekstack/thence-darwin-arm64': 0.1.0
+      '@sleekstack/thence-linux-arm64': 0.1.0
+      '@sleekstack/thence-linux-x64': 0.1.0
 
   '@smithy/core@3.43.3':
     dependencies:

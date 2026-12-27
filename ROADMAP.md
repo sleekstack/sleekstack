@@ -7,7 +7,7 @@ The goal: a complete front end and back end, and the TanStack libraries, all in 
 - **One way per job.** Extend the existing SleekStack package instead of adding a duplicate. Keep our router, Drafts, atoms, Record Types, Models and `start`. Evaluate TanStack DB in 10.5.
 - **Wrap TanStack.** Wrap framework-independent TanStack libraries when they can own the underlying implementation. SleekStack owns Effect integration, lifecycle and the public API. Query, Table, Virtual, Pacer and Ranger follow this rule.
 - **Realworld uses it.** Every item ships with a real use in `apps/realworld`, and its docs page includes that code.
-- **No infrastructure by default.** Defaults run on Node and the app's SQLite database. Redis, S3 or Postgres are drivers an app opts into later.
+- **No infrastructure by default.** Defaults run on Node, or on thence in its place, and the app's SQLite database. Redis, S3 or Postgres are drivers an app opts into later.
 - **Done means:**
   - A package, or an addition to one, with tests.
   - The realworld use, with its tests.

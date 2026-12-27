@@ -224,6 +224,8 @@ it('coordinates competing SQLite connections and rechecks revisions after lock c
       Effect.gen(function* () {
         const left = yield* connect()
         const right = yield* connect()
+        // Both share this thread, so waiting in the driver would keep the other one from finishing.
+        yield* right`PRAGMA busy_timeout = 0`
         expect(left).not.toBe(right)
         const a = yield* databaseStore.pipe(Effect.provideService(Db, left))
         const b = yield* databaseStore.pipe(Effect.provideService(Db, right))

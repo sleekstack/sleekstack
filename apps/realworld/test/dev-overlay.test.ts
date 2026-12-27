@@ -131,57 +131,61 @@ const tooling = async (dir: string) => {
   return { server, events }
 }
 
-it('opens both original Favorite positions and keeps reportError without a map', async () => {
-  const dir = copy(false)
-  const url = '/modules/articles/presentation/preview.tsx'
-  const file = join(dir, url)
-  const original = readFileSync(file, 'utf8')
-  const fault = `  if (toggle) throw new Error('favorite throw')\n  return Promise.reject(new Error('favorite rejection'))`
-  const source = original.replace('  const [result, run]', fault + '\n  const [result, run]')
-  writeFileSync(file, source)
-  const { server, events } = await tooling(dir)
-  const result = (await server.transformRequest(url))!
-  const page = browser(events)
-  page.start()
-  const positions: string[] = []
-  for (const message of ['favorite throw', 'favorite rejection']) {
-    const position = (code: string) => {
-      const lines = code.split('\n')
-      const i = lines.findIndex((line) => line.includes(message))
-      return [i + 1, lines[i]!.indexOf('new Error') + 1]
+// The positions are those V8 gives an error, and thence runs on another engine.
+it.skipIf(process.versions.bun)(
+  'opens both original Favorite positions and keeps reportError without a map',
+  async () => {
+    const dir = copy(false)
+    const url = '/modules/articles/presentation/preview.tsx'
+    const file = join(dir, url)
+    const original = readFileSync(file, 'utf8')
+    const fault = `  if (toggle) throw new Error('favorite throw')\n  return Promise.reject(new Error('favorite rejection'))`
+    const source = original.replace('  const [result, run]', fault + '\n  const [result, run]')
+    writeFileSync(file, source)
+    const { server, events } = await tooling(dir)
+    const result = (await server.transformRequest(url))!
+    const page = browser(events)
+    page.start()
+    const positions: string[] = []
+    for (const message of ['favorite throw', 'favorite rejection']) {
+      const position = (code: string) => {
+        const lines = code.split('\n')
+        const i = lines.findIndex((line) => line.includes(message))
+        return [i + 1, lines[i]!.indexOf('new Error') + 1]
+      }
+      const [line, column] = position(result.code)
+      expect(line).not.toBe(position(source)[0])
+      positions.push([file, ...position(source)].join(':'))
+      // Execute the transformed fault at its served offsets without importing the rest of the app.
+      const throwing = message.endsWith('throw')
+      const statement = result.code.split('\n')[line - 1].slice(column - 1)
+      const prefix = throwing ? 'throw ' : 'Promise.reject('
+      const script = new Script(prefix + statement, {
+        filename: origin + url,
+        lineOffset: line - 1,
+        columnOffset: column - 1 - prefix.length,
+      })
+      try {
+        await script.runInNewContext()
+        throw new Error('Expected Favorite to fail')
+      } catch (error) {
+        expect(error).toMatchObject({ message })
+        page.w.dispatchEvent(
+          throwing
+            ? new page.w.ErrorEvent('error', { error })
+            : Object.assign(new page.w.Event('unhandledrejection'), { reason: error }),
+        )
+      }
     }
-    const [line, column] = position(result.code)
-    expect(line).not.toBe(position(source)[0])
-    positions.push([file, ...position(source)].join(':'))
-    // Execute the transformed fault at its served offsets without importing the rest of the app.
-    const throwing = message.endsWith('throw')
-    const statement = result.code.split('\n')[line - 1].slice(column - 1)
-    const prefix = throwing ? 'throw ' : 'Promise.reject('
-    const script = new Script(prefix + statement, {
-      filename: origin + url,
-      lineOffset: line - 1,
-      columnOffset: column - 1 - prefix.length,
-    })
-    try {
-      await script.runInNewContext()
-      throw new Error('Expected Favorite to fail')
-    } catch (error) {
-      expect(error).toMatchObject({ message })
-      page.w.dispatchEvent(
-        throwing
-          ? new page.w.ErrorEvent('error', { error })
-          : Object.assign(new page.w.Event('unhandledrejection'), { reason: error }),
-      )
-    }
-  }
-  result.map = null
-  const error = new page.w.Error('unmapped')
-  error.stack = `at Favorite (${origin}${url}:3:1)`
-  page.w.reportError(error)
-  expect(page.text()).toContain('unmapped')
-  page.links().forEach((link) => link.click())
-  expect(page.editors).toEqual(positions)
-})
+    result.map = null
+    const error = new page.w.Error('unmapped')
+    error.stack = `at Favorite (${origin}${url}:3:1)`
+    page.w.reportError(error)
+    expect(page.text()).toContain('unmapped')
+    page.links().forEach((link) => link.click())
+    expect(page.editors).toEqual(positions)
+  },
+)
 
 it(
   'replays complete Settings and editor checks after each fix without losing a failure',

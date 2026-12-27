@@ -1,11 +1,11 @@
 /**
- * The app runtime `start` serves requests on. `configureRuntime` stores the config; the runtime is built lazily on
- * first use and held in a process-global slot (a `globalThis` symbol) so dev HMR and duplicate module copies share it.
- * The same config again is a no-op; a different one interrupts in-flight `runEffect` calls, then disposes the old
- * runtime.
+ * An app runtime builds an app's Layers, runs calls on them and stops. `configureRuntime` makes the one `start` serves
+ * requests on: it is built lazily on first use and held in a process-global slot (a `globalThis` symbol) so dev HMR and
+ * duplicate module copies share it. The same config again is a no-op; a different one interrupts in-flight `runEffect`
+ * calls, then disposes the old runtime.
  */
 
-import { Cause, Context, Effect, Exit, Fiber, Layer, ManagedRuntime, Scope } from 'effect'
+import { Cause, Context, Duration, Effect, Exit, Fiber, Layer, ManagedRuntime, Option, Scope } from 'effect'
 
 /** Why an error was reported: a call's defect, a finalizer/disposal failure, or a failed layer build. */
 export interface ErrorInfo {
@@ -18,7 +18,7 @@ export type ErrorSink = (cause: Cause.Cause<unknown>, info: ErrorInfo) => void
 /** Decides whether a thrown/failed value is framework control flow (e.g. a redirect) rather than an error. */
 export type ControlFlowClassifier = (value: unknown) => boolean
 
-/** Config for {@link configureRuntime}: one `ManagedRuntime` over `layer`. */
+/** Config for {@link configureRuntime} and {@link appRuntime}: one `ManagedRuntime` over `layer`. */
 export interface RuntimeConfig {
   readonly layer: Layer.Layer<never, unknown, never>
   /** One sink for everything reported; `info.phase` says which kind. Default: `console.error`. */
@@ -29,22 +29,12 @@ export interface RuntimeConfig {
 
 interface RuntimeSlot {
   config: RuntimeConfig | undefined
-  /** In-progress interrupt-and-dispose of the previous runtime; new builds wait for it. */
-  disposing: Promise<void> | undefined
-  /** The runtime for the current config, created lazily; reset when its build fails. */
-  runtime: ManagedRuntime.ManagedRuntime<any, any> | undefined
-  /** In-flight `runEffect` fibers, interrupted on reconfigure before the runtime is disposed. */
-  fibers: Set<Fiber.Fiber<any, any>>
+  runtime: ReplaceableRuntime | undefined
 }
 
-const SLOT = Symbol.for('@sleekstack/runtime/runtime-slot/v5')
+const SLOT = Symbol.for('@sleekstack/runtime/runtime-slot/v6')
 const getSlot = (): RuntimeSlot =>
-  ((globalThis as { [SLOT]?: RuntimeSlot })[SLOT] ??= {
-    config: undefined,
-    disposing: undefined,
-    runtime: undefined,
-    fibers: new Set(),
-  })
+  ((globalThis as { [SLOT]?: RuntimeSlot })[SLOT] ??= { config: undefined, runtime: undefined })
 
 /**
  * Stores the runtime config. The same reference is a no-op; anything else interrupts in-flight `runEffect` calls, then
@@ -53,18 +43,9 @@ const getSlot = (): RuntimeSlot =>
 export function configureRuntime(config: RuntimeConfig): void {
   const slot = getSlot()
   if (slot.config === config) return
-  if (slot.config !== undefined) {
-    const previous = slot.config
-    const runtime = slot.runtime
-    const fibers = [...slot.fibers]
-    // New builds wait for this, so the old runtime's resources are released before the new ones are acquired.
-    slot.disposing = Effect.runPromise(Fiber.interruptAll(fibers)).then(() =>
-      runtime ? disposeReported(previous, runtime) : undefined,
-    )
-  }
+  // New builds wait for the old runtime's resources to be released before they acquire their own.
+  slot.runtime = makeRuntime(config, slot.runtime?.replace())
   slot.config = config
-  slot.runtime = undefined
-  slot.fibers = new Set()
 }
 
 /** Descriptive error for an unconfigured call, thrown at call time. */
@@ -110,8 +91,189 @@ const disposeReported = async (config: RuntimeConfig, runtime: ManagedRuntime.Ma
   if (Exit.isFailure(exit)) report(config, exit.cause, 'finalizer')
 }
 
-const runtimeFor = (slot: RuntimeSlot, config: RuntimeConfig): ManagedRuntime.ManagedRuntime<any, any> =>
-  (slot.runtime ??= ManagedRuntime.make(config.layer) as ManagedRuntime.ManagedRuntime<any, any>)
+/** What the Layers of one build registered with {@link onStop}; absent outside an app runtime. */
+const StopHooks = Context.Reference<Set<Effect.Effect<void>> | undefined>('@sleekstack/runtime/StopHooks', {
+  defaultValue: () => undefined,
+})
+
+/**
+ * Registers `finish` while a Layer is built: it runs when the app starts to stop, before any Layer closes, and the
+ * Layers stay open until it ends or the limit interrupts it. In a Layer built outside an app runtime, as in a test, it
+ * never runs.
+ */
+export const onStop = <R>(finish: Effect.Effect<void, never, R>): Effect.Effect<void, never, R> =>
+  Effect.contextWith((context: Context.Context<R>) =>
+    Effect.sync(() => void Context.get(context, StopHooks)?.add(Effect.provideContext(finish, context))),
+  )
+
+/** An app's Layers, the calls that run on them, and their end. */
+export interface AppRuntime {
+  /** Builds the Layers now. When one fails it closes the others and rejects with the reason; the next use builds again. */
+  readonly build: () => Promise<void>
+  /** Runs `effect` on the Layers, built first when they are not: {@link runEffect} for this runtime. */
+  readonly run: <A, E, R>(effect: Effect.Effect<A, E, R>, options?: RunEffectOptions) => Promise<A>
+  /**
+   * Runs what the Layers registered with {@link onStop} and waits for the running calls, those they start included,
+   * then closes the Layers. What still runs at `limit` is interrupted, and the Layers get one second more to close.
+   * Resolves to how much was cut off: 0 after a clean stop. Later calls are refused.
+   *
+   * `finish` runs beside the Layers' own Effects: a server passes the end of its connections, which start calls.
+   */
+  readonly stop: (limit: Duration.Input, finish?: Effect.Effect<void>) => Promise<number>
+}
+
+interface ReplaceableRuntime extends AppRuntime {
+  /** Interrupts the running calls and closes the Layers, however long they take. */
+  readonly replace: () => Promise<void>
+}
+
+/** How long the Layers may take to close once the limit is used up. */
+const CLOSE_GRACE = 1000
+
+/** A runtime of its own over `config`, apart from the one {@link configureRuntime} makes. */
+export const appRuntime = (config: RuntimeConfig): AppRuntime => makeRuntime(config)
+
+const makeRuntime = (config: RuntimeConfig, previous?: Promise<void>): ReplaceableRuntime => {
+  /** Created on first use; reset when its build fails. */
+  let managed: ManagedRuntime.ManagedRuntime<any, any> | undefined
+  let hooks = new Set<Effect.Effect<void>>()
+  /** In-flight calls. */
+  const fibers = new Set<Fiber.Fiber<any, any>>()
+  let stopping: Promise<number> | undefined
+  let closed = false
+
+  const current = () => {
+    if (closed) throw new Error('[@sleekstack/runtime] the app has stopped')
+    if (managed) return managed
+    hooks = new Set()
+    const layer = Layer.provide(config.layer, Layer.succeed(StopHooks, hooks))
+    return (managed = ManagedRuntime.make(layer) as ManagedRuntime.ManagedRuntime<any, any>)
+  }
+
+  /** A failed build is not cached: the next use builds again. */
+  const discard = (failed: ManagedRuntime.ManagedRuntime<any, any>) => {
+    if (managed === failed) managed = undefined
+    return disposeReported(config, failed)
+  }
+
+  const build = async () => {
+    const runtime = current()
+    await previous
+    const built = await Effect.runPromiseExit(runtime.contextEffect)
+    if (Exit.isSuccess(built)) return
+    await discard(runtime)
+    throw Cause.squash(built.cause)
+  }
+
+  const run = async <A, E, R>(effect: Effect.Effect<A, E, R>, options: RunEffectOptions = {}): Promise<A> => {
+    const runtime = current()
+    const isControlFlow = config.isControlFlow ?? (() => false)
+    const program = Effect.gen(function* () {
+      const scope = yield* Scope.make()
+      const exit = yield* Effect.exit(
+        Effect.gen(function* () {
+          const request: Context.Context<any> = options.request
+            ? yield* Layer.buildWithScope(options.request, scope)
+            : (Context.empty() as Context.Context<any>)
+          return yield* Effect.provide(effect, request as Context.Context<R>)
+        }),
+      )
+      const closeExit = yield* Effect.exit(Scope.close(scope, exit))
+      if (Exit.isFailure(closeExit)) report(config, closeExit.cause, 'finalizer')
+      return exit
+    })
+
+    // Registered synchronously, before the runtime finishes building, so a `configureRuntime()` or a stop issued right
+    // after this call starts still sees it.
+    const fiber = Effect.runFork(
+      Effect.gen(function* () {
+        if (previous) yield* Effect.promise(() => previous)
+        const built = yield* Effect.exit(runtime.contextEffect)
+        if (Exit.isFailure(built)) return { buildFailure: built.cause } as const
+        return { exit: yield* Effect.provide(program, built.value) } as const
+      }),
+    )
+    fibers.add(fiber)
+    const outcome = await new Promise<
+      Exit.Exit<{ buildFailure: Cause.Cause<unknown> } | { exit: Exit.Exit<A, unknown> }, never>
+    >((resolve) =>
+      fiber.addObserver((exit) => {
+        fibers.delete(fiber)
+        resolve(exit as never)
+      }),
+    )
+    if (Exit.isSuccess(outcome) && 'buildFailure' in outcome.value) {
+      const failure = outcome.value.buildFailure
+      const controlFlow = findControlFlow(failure, isControlFlow)
+      if (controlFlow === undefined && !Cause.hasInterruptsOnly(failure)) report(config, failure, 'build')
+      await discard(runtime)
+      if (controlFlow !== undefined) throw controlFlow.value
+      // Reject exactly as `Effect.runPromise` would.
+      await Effect.runPromise(Effect.failCause(failure))
+    }
+    // An interrupted fiber never reaches `return`; its own Exit is the outcome.
+    const exit: Exit.Exit<A, unknown> = Exit.isSuccess(outcome)
+      ? (outcome.value as { exit: Exit.Exit<A, unknown> }).exit
+      : (outcome as unknown as Exit.Exit<never, unknown>)
+    if (Exit.isSuccess(exit)) return exit.value
+    const cause = exit.cause
+    const controlFlow = findControlFlow(cause, isControlFlow)
+    if (controlFlow !== undefined) throw controlFlow.value
+    if (!Cause.hasInterruptsOnly(cause) && Cause.hasDies(cause)) report(config, cause, 'call')
+    throw Cause.squash(cause)
+  }
+
+  const finishHook = (finish: Effect.Effect<void>) =>
+    Effect.catchCause(finish, (cause) =>
+      Effect.sync(() => {
+        if (!Cause.hasInterruptsOnly(cause)) report(config, cause, 'finalizer')
+      }),
+    )
+
+  const stopWithin = (limit: number, finish?: Effect.Effect<void>) =>
+    Effect.gen(function* () {
+      const deadline = performance.now() + limit
+      const finishing = finish ? [...hooks, finish] : [...hooks]
+      let unfinished = finishing.length
+      const work = yield* Effect.forkDetach(
+        Effect.gen(function* () {
+          yield* Effect.forEach(
+            finishing,
+            (finish) =>
+              Effect.andThen(
+                finishHook(finish),
+                Effect.sync(() => void unfinished--),
+              ),
+            { concurrency: 'unbounded', discard: true },
+          )
+          // Only now can no connection start a call, though a running call may start another.
+          while (fibers.size) yield* Fiber.awaitAll([...fibers])
+          closed = true
+        }),
+      )
+      yield* Effect.timeoutOption(Fiber.await(work), limit)
+      closed = true
+      const cutOff = unfinished + fibers.size
+      const close = yield* Effect.forkDetach(
+        Effect.andThen(
+          Fiber.interruptAll([work, ...fibers]),
+          Effect.promise(async () => managed && disposeReported(config, managed)),
+        ),
+      )
+      const left = Math.max(0, deadline - performance.now()) + CLOSE_GRACE
+      if (Option.isSome(yield* Effect.timeoutOption(Fiber.await(close), left))) return cutOff
+      report(config, Cause.die(new Error('[@sleekstack/runtime] the Layers did not close in time')), 'finalizer')
+      return cutOff + 1
+    })
+
+  return {
+    build,
+    run,
+    stop: (limit, finish) => (stopping ??= Effect.runPromise(stopWithin(Duration.toMillis(limit), finish))),
+    replace: () =>
+      Effect.runPromise(Fiber.interruptAll([...fibers])).then(() => managed && disposeReported(config, managed)),
+  }
+}
 
 /**
  * Runs `effect` on the configured runtime. `request` is built per call and released when the call ends. Defects and
@@ -121,62 +283,6 @@ const runtimeFor = (slot: RuntimeSlot, config: RuntimeConfig): ManagedRuntime.Ma
  * @throws the squashed cause (rejection, as `Effect.runPromise`) on a typed failure, defect or interruption; a value the
  *   classifier marks as control flow is rethrown as-is.
  */
-export async function runEffect<A, E, R>(effect: Effect.Effect<A, E, R>, options: RunEffectOptions = {}): Promise<A> {
-  const slot = getSlot()
-  const config = slot.config
-  if (config === undefined) throw new RuntimeNotConfigured()
-  const runtime = runtimeFor(slot, config)
-  const disposing = slot.disposing
-  const isControlFlow = config.isControlFlow ?? (() => false)
-  const program = Effect.gen(function* () {
-    const scope = yield* Scope.make()
-    const exit = yield* Effect.exit(
-      Effect.gen(function* () {
-        const request: Context.Context<any> = options.request
-          ? yield* Layer.buildWithScope(options.request, scope)
-          : (Context.empty() as Context.Context<any>)
-        return yield* Effect.provide(effect, request as Context.Context<R>)
-      }),
-    )
-    const closeExit = yield* Effect.exit(Scope.close(scope, exit))
-    if (Exit.isFailure(closeExit)) report(config, closeExit.cause, 'finalizer')
-    return exit
-  })
-
-  // Registered synchronously, before the runtime finishes building, so a `configureRuntime()` issued right after
-  // this call starts can still interrupt it.
-  const fiber = Effect.runFork(
-    Effect.gen(function* () {
-      if (disposing) yield* Effect.promise(() => disposing)
-      const built = yield* Effect.exit(runtime.contextEffect)
-      if (Exit.isFailure(built)) return { buildFailure: built.cause } as const
-      return { exit: yield* Effect.provide(program, built.value) } as const
-    }),
-  )
-  slot.fibers.add(fiber)
-  const outcome = await new Promise<
-    Exit.Exit<{ buildFailure: Cause.Cause<unknown> } | { exit: Exit.Exit<A, unknown> }, never>
-  >((resolve) => fiber.addObserver(resolve as never))
-  slot.fibers.delete(fiber)
-  if (Exit.isSuccess(outcome) && 'buildFailure' in outcome.value) {
-    const failure = outcome.value.buildFailure
-    // A failed build is not cached: the next call builds again.
-    if (slot.runtime === runtime) slot.runtime = undefined
-    const controlFlow = findControlFlow(failure, isControlFlow)
-    if (controlFlow === undefined && !Cause.hasInterruptsOnly(failure)) report(config, failure, 'build')
-    await disposeReported(config, runtime)
-    if (controlFlow !== undefined) throw controlFlow.value
-    // Reject exactly as `Effect.runPromise` would.
-    await Effect.runPromise(Effect.failCause(failure))
-  }
-  // An interrupted fiber never reaches `return`; its own Exit is the outcome.
-  const exit: Exit.Exit<A, unknown> = Exit.isSuccess(outcome)
-    ? (outcome.value as { exit: Exit.Exit<A, unknown> }).exit
-    : (outcome as unknown as Exit.Exit<never, unknown>)
-  if (Exit.isSuccess(exit)) return exit.value
-  const cause = exit.cause
-  const controlFlow = findControlFlow(cause, isControlFlow)
-  if (controlFlow !== undefined) throw controlFlow.value
-  if (!Cause.hasInterruptsOnly(cause) && Cause.hasDies(cause)) report(config, cause, 'call')
-  throw Cause.squash(cause)
+export function runEffect<A, E, R>(effect: Effect.Effect<A, E, R>, options?: RunEffectOptions): Promise<A> {
+  return getSlot().runtime?.run(effect, options) ?? Promise.reject(new RuntimeNotConfigured())
 }

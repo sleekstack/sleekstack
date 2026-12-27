@@ -228,7 +228,7 @@ const scanSlots = (dir: string, files: readonly string[], layouts: ReadonlyMap<s
  * `global-error` is not at the root, or one has no default export.
  */
 export const scan = (dir: string): Scanned => {
-  const all = (fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }) : [])
+  const all = (fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true, encoding: 'utf8' }).sort() : [])
     .map((f) => normalizePath(f))
     .filter((f) => ROUTE_FILE.test(f) && !f.endsWith('.d.ts') && !f.split('/').some((s) => s.startsWith('_')))
   // Slot folders hold no routes of their own.

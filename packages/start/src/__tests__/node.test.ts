@@ -213,7 +213,8 @@ it('passes chunked multipart bytes to the handler without requiring a content le
     const response = await fetch(origin + '/uploads', {
       method: 'POST',
       headers: { origin, 'content-type': encoded.headers.get('content-type')! },
-      body: encoded.body,
+      // Bun knows the size of `encoded.body` itself and would send it.
+      body: encoded.body!.pipeThrough(new TransformStream()),
       duplex: 'half',
     } as RequestInit)
     expect(await response.text()).toBe('GIF89a')
